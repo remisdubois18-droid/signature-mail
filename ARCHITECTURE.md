@@ -127,3 +127,4 @@ Pourquoi cette structure plutôt que celle du §42 :
 | Paquets | ECDSA P-256, versions monotones, activation atomique | ADR-006 | POC |
 | Hébergement & packaging | Service Windows natif, pas de conteneur par défaut ; MSI pour postes | ADR-007 | Proposé |
 | Connecteur Outlook | Dépôt de fichiers + paramètres par défaut, sans complément chargé dans Outlook | ADR-008 | Proposé |
+| Licence du produit | Propriétaire recommandée | ADR-009 | Ouvert (Q-I01) |

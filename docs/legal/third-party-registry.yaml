@@ -1,0 +1,243 @@
+# Registre structuré des composants tiers.
+# Source de vérité machine ; THIRD_PARTY_COMPONENTS.md en est la vue lisible.
+# status: candidate | approved | rejected | integrated
+# category: A | B | C | D (cf. THIRD_PARTY_COMPONENTS.md)
+schema_version: 1
+verified_on: 2026-11-03
+product_license_assumption: proprietary   # H-012, en attente de Q-I01
+components:
+  - name: HtmlSanitizer
+    url: https://github.com/mganss/HtmlSanitizer
+    publisher: Michael Ganss
+    version: 10.0.1120
+    license_spdx: MIT
+    license_file: https://raw.githubusercontent.com/mganss/HtmlSanitizer/v10.0.1120/LICENSE.md
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: server-side HTML sanitization
+    status: candidate
+  - name: AngleSharp
+    url: https://github.com/AngleSharp/AngleSharp
+    publisher: AngleSharp contributors
+    version: 1.9.1
+    license_spdx: MIT
+    license_file: https://raw.githubusercontent.com/AngleSharp/AngleSharp/v1.9.1/LICENSE
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: dependency of HtmlSanitizer
+    status: candidate
+  - name: MimeKit
+    url: https://github.com/jstedfast/MimeKit
+    publisher: Jeffrey Stedfast
+    version: 4.18.2
+    license_spdx: MIT
+    license_file: https://raw.githubusercontent.com/jstedfast/MimeKit/4.18.1/LICENSE
+    license_note: no 4.18.2 tag; license verified at 4.18.1, identical to master
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: tests and tooling only (not loaded in Exchange)
+    status: candidate
+  - name: Microsoft.EntityFrameworkCore
+    url: https://github.com/dotnet/efcore
+    publisher: Microsoft / .NET Foundation
+    version: 10.0.14
+    license_spdx: MIT
+    license_file: https://raw.githubusercontent.com/dotnet/efcore/v10.0.14/LICENSE.txt
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: data access
+    status: candidate
+  - name: Npgsql
+    url: https://github.com/npgsql/npgsql
+    publisher: Npgsql contributors
+    version: 10.0.3
+    license_spdx: PostgreSQL
+    license_file: https://raw.githubusercontent.com/npgsql/npgsql/v10.0.3/LICENSE
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice, disclaimer]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: PostgreSQL driver
+    status: candidate
+  - name: Npgsql.EntityFrameworkCore.PostgreSQL
+    url: https://github.com/npgsql/efcore.pg
+    publisher: Npgsql contributors
+    version: 10.0.3
+    license_spdx: PostgreSQL
+    license_file: https://raw.githubusercontent.com/npgsql/efcore.pg/v10.0.3/LICENSE
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice, disclaimer]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: EF Core provider
+    status: candidate
+  - name: PostgreSQL
+    url: https://www.postgresql.org
+    publisher: PostgreSQL Global Development Group
+    version: "18.6"
+    license_spdx: PostgreSQL
+    license_file: https://raw.githubusercontent.com/postgres/postgres/REL_18_6/COPYRIGHT
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice, disclaimer]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: database (ADR-003)
+    status: candidate
+    notes: EDB Windows installer redistribution terms NOT verified; do not bundle until verified
+  - name: Serilog
+    url: https://github.com/serilog/serilog
+    publisher: Serilog contributors
+    version: 4.4.0
+    license_spdx: Apache-2.0
+    license_file: https://raw.githubusercontent.com/serilog/serilog/v4.4.0/LICENSE
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [license_copy, mark_modified_files, notice_if_present]
+    source_disclosure: false
+    patent_clause: apache-2.0-grant-with-termination
+    commercial_restrictions: none
+    usage: structured logging (server)
+    status: candidate
+  - name: React
+    url: https://github.com/react/react
+    publisher: Meta Platforms and contributors
+    version: 19.3.1
+    license_spdx: MIT
+    license_file: https://raw.githubusercontent.com/react/react/v19.3.1/LICENSE
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: admin console UI
+    status: candidate
+  - name: "@dnd-kit/core"
+    url: https://github.com/clauderic/dnd-kit
+    publisher: Claudéric Demers
+    version: 6.3.1
+    license_spdx: MIT
+    license_file: https://raw.githubusercontent.com/clauderic/dnd-kit/@dnd-kit/core@6.3.1/LICENSE
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: editor drag-and-drop
+    status: candidate
+    notes: last stable release 2024-12; maintenance to monitor
+  - name: "@tiptap/core"
+    url: https://github.com/ueberdosis/tiptap
+    publisher: überdosis GbR
+    version: 3.32.0
+    license_spdx: MIT
+    license_file: https://raw.githubusercontent.com/ueberdosis/tiptap/v3.32.0/LICENSE.md
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: "Pro extensions (@tiptap-pro/*) are proprietary and excluded"
+    usage: rich text inside editor blocks
+    status: candidate
+  - name: GrapesJS
+    url: https://github.com/GrapesJS/grapesjs
+    version: 0.23.9
+    license_spdx: BSD-3-Clause
+    category: A
+    status: rejected
+    reason: web-page oriented output, not conservative email HTML; commercial Studio SDK
+  - name: Fluid
+    url: https://github.com/sebastienros/fluid
+    version: 2.40.0
+    license_spdx: MIT
+    category: A
+    status: rejected
+    reason: block model with typed tokens preferred (POC 1)
+  - name: Scriban
+    url: https://github.com/scriban/scriban
+    version: 7.5.3
+    license_spdx: BSD-2-Clause
+    category: A
+    status: rejected
+    reason: block model with typed tokens preferred (POC 1)
+  - name: CycloneDX .NET
+    url: https://github.com/CycloneDX/cyclonedx-dotnet
+    version: 6.3.1
+    license_spdx: Apache-2.0
+    category: A
+    obligations: [license_copy, notice]
+    usage: build-time SBOM tool (not shipped)
+    status: candidate
+  - name: cyclonedx-npm
+    url: https://github.com/CycloneDX/cyclonedx-node-npm
+    version: 6.0.1
+    license_spdx: Apache-2.0
+    category: A
+    obligations: [license_copy, notice]
+    usage: build-time SBOM tool (not shipped)
+    status: candidate
+  - name: Syft
+    url: https://github.com/anchore/syft
+    version: 1.56.0
+    license_spdx: Apache-2.0
+    category: A
+    usage: build-time SBOM tool (not shipped)
+    status: candidate
+  - name: WiX Toolset
+    url: https://github.com/wixtoolset/wix
+    version: 7.0.1
+    license_spdx: MS-RL
+    category: B
+    obligations: [source_for_distributed_files_containing_wix_code]
+    commercial_restrictions: "v6+: Open Source Maintenance Fee EULA (fee, not a licence); v7 build fails (WIX7015) until EULA accepted; applies to revenue >= 10,000 USD/year"
+    usage: MSI authoring (Outlook connector, Exchange agent)
+    status: decision-required   # ADR-007, Q-I11
+  - name: Inno Setup
+    url: https://github.com/jrsoftware/issrc
+    version: 7.1.1
+    license_spdx: null   # custom zlib-like licence, SPDX id not confirmed
+    category: A
+    obligations: [keep_copyright_and_urls, mark_modified_versions]
+    commercial_restrictions: "commercial licence purchase requested since 6.5.0, not legally required"
+    usage: server installer (EXE)
+    status: candidate
+  - name: Set-OutlookSignatures
+    url: https://github.com/Set-OutlookSignatures/Set-OutlookSignatures
+    publisher: Markus Gruber / ExplicIT Consulting GmbH
+    version: 4.32.0
+    license_spdx: EUPL-1.2
+    license_file: https://raw.githubusercontent.com/Set-OutlookSignatures/Set-OutlookSignatures/v4.32.0/license.txt
+    category: B
+    additional: "mandatory proprietary DLL deps/Set-OutlookSignatures.Common (category D)"
+    status: rejected
+    reason: copyleft + mandatory proprietary component; clean-room CR-001 instead
+  - name: Microsoft Exchange transport assemblies
+    publisher: Microsoft
+    license_spdx: LicenseRef-Microsoft-Proprietary
+    category: D
+    usage: compile-time reference only, never redistributed (H-014)
+    status: approved-reference-only

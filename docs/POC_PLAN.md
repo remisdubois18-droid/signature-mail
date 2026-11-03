@@ -1,6 +1,6 @@
 # Plan des POC et critères GO / NO-GO
 
-> Statut : **PROPOSÉ** — les seuils chiffrés ci-dessous sont des **propositions** (voir `docs/QUESTIONS.md`, Q-I09).
+> Statut : **PROPOSÉ** — les seuils chiffrés ci-dessous sont des **propositions** (voir `docs/QUESTIONS.md`, Q-N03).
 > Ils ne deviennent contractuels qu'après validation explicite.
 
 ## Principes
@@ -89,7 +89,7 @@
 **Cas de test obligatoires** (repris du cahier §50, complétés) :
 installation, désinstallation, désactivation d'urgence, exception injectée, timeout interne dépassé, latence, charge, HTML, texte, **TNEF/RTF**, réponse, transfert, conversation multi-niveaux, boîte partagée, Send As, Send on behalf, alias, S/MIME signé, S/MIME chiffré, IRM/RMS si disponible, NDR, accusés, invitations calendrier, réponses automatiques, serveur central arrêté, base arrêtée, AD injoignable (pour notre service de synchro), configuration invalide/corrompue/non signée, redémarrage du service Transport, message resoumis, multi-serveurs (traitement idempotent).
 
-**Métriques / seuils proposés (à valider — Q-I09).**
+**Métriques / seuils proposés (à valider — Q-N03).**
 | Métrique | Seuil GO proposé |
 |---|---|
 | Messages bloqués / perdus / en file poison du fait de l'agent | **0** (absolu) |

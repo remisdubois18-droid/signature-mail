@@ -89,7 +89,7 @@ Règle : aucun développement massif (phases 2+) avant la porte **G1** (cf. `doc
 
 | ID | Chantier | Statut | Dépendances | Résultat attendu | Tests | Bloqueurs |
 |---|---|---|---|---|---|---|
-| P7.1 | Tests de charge (5 000 boîtes, pics, publication massive) | TODO | P3.x | p50/p95/p99 publiés | Charge | Q-I09 |
+| P7.1 | Tests de charge (5 000 boîtes, pics, publication massive) | TODO | P3.x | p50/p95/p99 publiés | Charge | Q-N03 |
 | P7.2 | Sécurité : SAST, DAST, fuzzing MIME, revue permissions | TODO | P2–P5 | Rapport | Sécurité | — |
 | P7.3 | PRA/PCA : tests de perte (base, clé, agent, serveur) | TODO | P6.4 | Procédures testées | Exercices | — |
 

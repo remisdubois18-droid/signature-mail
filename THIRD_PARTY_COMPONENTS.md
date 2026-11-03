@@ -1,0 +1,55 @@
+# Composants tiers
+
+> **Aucun composant tiers n'est encore intégré au produit** (aucun code à ce jour).
+> Ce document est le registre des **candidats** évalués en phase 0. Le registre structuré machine est `docs/legal/third-party-registry.yaml`.
+> Vérification : fichier LICENSE lu au tag de la version indiquée, le 2026-11-03 (détail : `docs/research/research-licenses.raw.md`).
+> Hypothèse de licence produit : **propriétaire** (H-012) tant que Q-I01 n'est pas tranchée.
+
+## Politique de catégories (cahier §36)
+
+| Catégorie | Définition | Règle |
+|---|---|---|
+| A | Licence clairement compatible (MIT, BSD, Apache-2.0, PostgreSQL, zlib-like…) | Utilisable ; respecter notices et obligations |
+| B | Licence copyleft / obligations potentiellement incompatibles (GPL, LGPL, MPL, EUPL, MS-RL pour les fichiers concernés…) | Pas d'intégration sans décision écrite sur la licence produit et analyse d'impact |
+| C | Licence ambiguë ou absente | Ni copie, ni modification |
+| D | Propriétaire | Jamais de copie/décompilation ; usage seulement si licence commerciale acquise et compatible |
+
+Règle complémentaire : un composant n'est **jamais** chargé dans le processus Exchange s'il n'est pas strictement nécessaire (ADR-002 : bibliothèque partagée sans dépendance tierce).
+
+## Candidats évalués
+
+| Composant | Usage envisagé | Version vérifiée | Licence (SPDX) | Cat. | Obligations principales | Statut |
+|---|---|---|---|---|---|---|
+| HtmlSanitizer (mganss) | Sanitization HTML des modèles (serveur) | 10.0.1120 | MIT | A | Notice | Candidat retenu |
+| AngleSharp | Dépendance d'HtmlSanitizer ; parsing HTML serveur | 1.9.1 | MIT | A | Notice | Candidat retenu |
+| MimeKit | Tests (génération/lecture de messages), outils ; **pas dans l'agent** (API Exchange native) | 4.18.2 (licence vérifiée au tag 4.18.1, identique à master) | MIT | A | Notice | Candidat |
+| EF Core | Accès base | 10.0.14 | MIT | A | Notice | Candidat retenu |
+| Npgsql + Npgsql.EntityFrameworkCore.PostgreSQL | Fournisseur PostgreSQL | 10.0.3 | PostgreSQL | A | Notice + clause de non-garantie dans toutes les copies | Candidat (si ADR-003 = PostgreSQL) |
+| PostgreSQL | Base de données | 18.6 (majeure supportée la plus récente) | PostgreSQL | A | Notice + non-garantie | Candidat ; **installateur EDB non redistribué** tant que ses conditions ne sont pas vérifiées |
+| Serilog | Journalisation structurée serveur | 4.4.0 | Apache-2.0 | A | Copie de licence, marquage des fichiers modifiés, NOTICE éventuel ; clause brevet | Candidat |
+| React | Console web | 19.3.1 | MIT | A | Notice | Candidat |
+| dnd-kit (`@dnd-kit/core`) | Glisser-déposer de l'éditeur | 6.3.1 (dernière stable : 2024-12) ; nouvelle ligne `@dnd-kit/react` en 0.x | MIT | A | Notice | Candidat **sous réserve** (activité de maintenance à surveiller) |
+| TipTap (cœur) | Édition de texte riche dans un bloc | 3.32.x | MIT | A | Notice | Candidat ; **extensions « Pro » propriétaires exclues** (cat. D) |
+| GrapesJS | Éditeur visuel générique | 0.23.9 (0.x) | BSD-3-Clause | A | Notice, pas d'usage du nom pour promotion | **Non retenu** : orienté pages web, sortie non conservatrice ; « Studio SDK » commercial |
+| Fluid | Moteur de templates Liquid | 2.40.0 | MIT | A | Notice | **Non retenu a priori** : modèle par blocs + jetons maison plus sûr et plus simple (POC 1) |
+| Scriban | Moteur de templates | 7.5.3 | BSD-2-Clause | A | Notice | **Non retenu a priori** (idem) |
+| CycloneDX .NET | Génération SBOM (build) | 6.3.1 | Apache-2.0 | A | NOTICE fourni | Outil de build retenu |
+| cyclonedx-npm | SBOM console (build) | 6.0.1 | Apache-2.0 | A | NOTICE fourni | Outil de build retenu |
+| Syft | SBOM / inventaire des artefacts (build) | 1.56.0 | Apache-2.0 | A | Notice | Outil de build candidat |
+| WiX Toolset | Création des MSI | v3 → v7.0.1 | MS-RL | **B (partiel)** | MS-RL : sources à fournir pour les fichiers contenant du code WiX distribués (ex. actions personnalisées WiX embarquées dans le MSI) ; nos propres fichiers non concernés. v6+ : EULA « Open Source Maintenance Fee » (frais de maintenance, **pas** une licence ; v7 bloque le build tant que l'EULA n'est pas acceptée ; applicable aux utilisateurs à revenus ≥ 10 000 USD/an) | **Décision requise** (ADR-007, Q-I11) |
+| Inno Setup | Installateur EXE (serveur) | 7.1.1 | Licence propre de type zlib (SPDX non confirmé) | A | Conserver copyright/URL, marquer les versions modifiées ; achat de licence commerciale **demandé, non obligatoire** depuis 6.5.0 | Candidat pour l'installateur serveur (pas de MSI) |
+| Set-OutlookSignatures | Référence fonctionnelle du connecteur Outlook | 4.32.0 (2026-10-08) | EUPL-1.2 **+ DLL propriétaire obligatoire** (`Set-OutlookSignatures.Common.dll`, ExplicIT Consulting GmbH) | **B + D** | Voir analyse ci-dessous | **Non intégrable** ; clean-room (CR-001) |
+| DLL Exchange (`Microsoft.Exchange.Data.Transport.dll`, `…Common.dll`) | Compilation de l'agent | Selon génération | Propriétaire Microsoft | D | Référencées à la compilation, **jamais redistribuées** (présentes sur le serveur Exchange cible) | Requis (H-014) |
+
+## Analyse : Set-OutlookSignatures
+
+1. Le script est sous EUPL-1.2 (fichier `license.txt` au tag v4.32.0). **Ce n'est pas MIT.**
+2. Il **charge obligatoirement** une DLL propriétaire (`deps/Set-OutlookSignatures.Common`), dont la licence interdit modification et rétro-ingénierie et n'autorise la redistribution « qu'en tant que partie intégrante de la distribution Set-OutlookSignatures ». Le script s'arrête si la DLL ne se charge pas.
+3. Une extension payante (« Benefactor Circle ») existe ; ses conditions n'ont pas pu être vérifiées.
+4. EUPL-1.2 : aucune obligation pour un usage interne ; en cas de modification et distribution, copyleft (œuvre dérivée sous EUPL, sources accessibles, marquage des modifications) ; la mise à disposition en réseau des fonctionnalités vaut distribution ; la liste de compatibilité ne contient **aucune licence permissive ni propriétaire** ; droit applicable : celui de l'État membre du concédant.
+
+**Conclusion** : quel que soit le modèle de licence retenu pour notre produit, l'intégration est **juridiquement et techniquement indésirable** : même un produit sous EUPL ne pourrait pas modifier ni redistribuer librement la DLL propriétaire dont dépend le script. Recommandation : **ne pas intégrer, ne pas forker** ; spécification clean-room à partir de la documentation publique et implémentation indépendante (CR-001, P4.1). Le client final peut, s'il le souhaite, utiliser Set-OutlookSignatures de son côté : ce n'est pas notre distribution.
+
+## Notices
+
+Le fichier `THIRD_PARTY_NOTICES.txt` (textes complets des licences des composants **effectivement livrés**) sera généré au build à partir du registre et de la SBOM, et inclus dans chaque bundle.
