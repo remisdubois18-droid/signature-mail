@@ -1,0 +1,22 @@
+# Registre clean-room
+
+Objectif : prouver que les composants inspirés d'outils existants ont été développés **indépendamment**, à partir de spécifications fonctionnelles, sans copie de code, de structure interne ou d'assets.
+
+## Règles
+
+1. **Phase A — Spécification** : seuls le comportement observable, la documentation publique, les entrées/sorties, l'UX, les cas limites et les protocoles/API publics sont décrits dans `docs/cleanroom/CLEANROOM_SPEC_<sujet>.md`. Aucun extrait de code, aucun nom interne non public.
+2. **Phase B — Implémentation** : réalisée à partir de la spécification **uniquement**. Toute consultation du code source de la référence pendant la phase B est interdite pour le composant concerné.
+3. Pour un logiciel propriétaire (catégorie D) : jamais de décompilation, de récupération de JavaScript, de contournement de protection.
+4. Pour un logiciel open source dont la licence n'est pas retenue (catégorie B/C) : la lecture de la **documentation** est autorisée pour la phase A ; la lecture du **code** est à éviter et, si elle a eu lieu, est déclarée ici et la personne concernée ne participe pas à la phase B du composant.
+5. Chaque entrée est datée et indique qui a fait quoi.
+
+## Entrées
+
+| ID | Référence étudiée | Catégorie | Ce qui a été consulté | Spécification produite | Implémentation | Statut |
+|---|---|---|---|---|---|---|
+| CR-001 | Set-OutlookSignatures (licence à confirmer : EUPL-1.2 selon la note, cf. `THIRD_PARTY_COMPONENTS.md`) | B (copyleft) tant que la licence produit n'est pas décidée | Documentation publique et page de licence uniquement (2026-11-03). **Aucun code consulté.** | `docs/cleanroom/CLEANROOM_SPEC_outlook-connector.md` (à rédiger, P4.1) | Connecteur Outlook (P4.2) | Phase A à démarrer |
+| CR-002 | Produits commerciaux de signatures pour Exchange on-premise (agents de transport du marché) | D (propriétaire) | Documentation commerciale et technique **publique** uniquement ; comportement observable | Intégrée à `docs/POC_PLAN.md` et ADR-004 sous forme d'exigences (ex. « signature sous la dernière réponse ») | Agent (P3.1) | Aucune consultation au-delà du public |
+
+## Déclarations de consultation de code
+
+Aucune à ce jour.

@@ -1,0 +1,33 @@
+# Build
+bin/
+obj/
+out/
+artifacts/
+*.user
+*.suo
+.vs/
+.idea/
+node_modules/
+dist/
+coverage/
+TestResults/
+
+# Secrets et clés : ne jamais committer
+*.pfx
+*.p12
+*.key
+*.pem
+*.snk
+secrets*.json
+appsettings.*.local.json
+.env
+.env.*
+
+# DLL Exchange propriétaires (non redistribuables, cf. docs/ASSUMPTIONS.md H-014)
+lib/exchange/
+**/Microsoft.Exchange.*.dll
+
+# Divers
+*.log
+.DS_Store
+Thumbs.db
