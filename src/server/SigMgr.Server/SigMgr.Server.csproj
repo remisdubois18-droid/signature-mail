@@ -14,7 +14,7 @@
     <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
     <RuntimeIdentifier Condition="'$(SigMgrRuntime)' != ''">$(SigMgrRuntime)</RuntimeIdentifier>
     <SelfContained Condition="'$(SigMgrRuntime)' != ''">true</SelfContained>
-    <PublishSingleFile>true</PublishSingleFile>
+    <PublishSingleFile Condition="'$(SigMgrRuntime)' != ''">true</PublishSingleFile>
     <!-- Pas de fichiers IIS ni de manifeste d actifs statiques : la console est embarquée. -->
     <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>

@@ -10,6 +10,12 @@ STAGE="$OUT/SignatureManager-win-x64"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 
+# La publication autonome ajoute des paquets propres au SDK (ILLink) au fichier de verrouillage du serveur :
+# on le restaure ensuite pour ne jamais committer une empreinte dépendante du SDK local.
+LOCK="$ROOT/src/server/SigMgr.Server/packages.lock.json"
+cp "$LOCK" "$OUT/packages.lock.json.bak"
+trap 'cp "$OUT/packages.lock.json.bak" "$LOCK"' EXIT
+
 dotnet publish "$ROOT/src/server/SigMgr.Server" -c Release -p:SigMgrRuntime=win-x64 \
   -p:IncludeNativeLibrariesForSelfExtract=true \
   -p:EnableCompressionInSingleFile=true -p:DebugType=none \
