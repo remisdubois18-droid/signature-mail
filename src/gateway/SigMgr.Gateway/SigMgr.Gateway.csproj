@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>SigMgr.Gateway.Host</RootNamespace>
+    <AssemblyName>SigMgr.Gateway</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SigMgr.Gateway.Core/SigMgr.Gateway.Core.csproj" />
+  </ItemGroup>
+</Project>

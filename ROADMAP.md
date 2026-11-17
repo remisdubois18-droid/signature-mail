@@ -33,9 +33,9 @@ Règle : aucun développement massif (phases 2+) avant la porte **G1** (passerel
 | P1.1 | Socle dépôt : solution .NET, CI Linux/Windows, lint, scan secrets, SCA, SBOM | **IN_PROGRESS** (solution, lockfiles, CI build/test/SCA faits ; SBOM et scan de secrets à ajouter) | — | CI verte | — |
 | P1.2 | POC 1 — Génération | **DONE** (`SigMgr.Rendering`, 41 tests) | P1.1 | Bibliothèque rendu + tests golden | — |
 | P1.3 | POC 6 — Paquet signé | **DONE** (`SigMgr.Signature.Core`, 56 tests) | P1.1 | `SigMgr.Signature.Core` + tests | — |
-| P1.4 | **POC G1 — Passerelle locale** (MTA + module, fail-open, corpus MIME) | TODO | P1.2, P1.3, ADR-011 | Passerelle de démonstration + rapport | Corpus de messages réels (Q-I13) |
-| P1.5 | POC G5 — MTA générique (Postfix en relayhost) | TODO | P1.4 | Rapport | — |
-| P1.6 | **Porte G1** | TODO | P1.4 | ADR-011 accepté | — |
+| P1.4 | **POC G1 — Passerelle locale** (MTA + module, fail-open, corpus MIME) | **DONE** (critères absolus OK avec Postfix réel ; endurance/HA/messages réels ouverts — `docs/research/POC_G1_RESULTATS.md`) | P1.2, P1.3, ADR-011 | Passerelle de démonstration + rapport | Corpus de messages réels (Q-I13) |
+| P1.5 | POC G5 — MTA générique (Postfix en relayhost) | **IN_PROGRESS** (couvert par le banc e2e Postfix ; Zimbra/BlueMind non testés) | P1.4 | Rapport | — |
+| P1.6 | **Porte G1** | **DONE** (GO, ADR-011 accepté) | P1.4 | ADR-011 accepté | — |
 | P1.7 | POC G2 — Microsoft 365 | BLOCKED | P1.6 | Rapport + guide de configuration | Tenant de test, domaine public, passerelle exposée (Q-B02, Q-B04) |
 | P1.8 | POC G3 — Google Workspace | BLOCKED | P1.6 | Rapport + guide | Domaine Workspace de test (Q-B02) |
 | P1.9 | POC G4 — Exchange on-premise | BLOCKED | P1.6 | Rapport + guide | Labo Exchange (Q-B02) |

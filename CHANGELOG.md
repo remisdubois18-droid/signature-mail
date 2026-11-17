@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-17) — passerelle de signature (POC G1)
+- `SigMgr.Gateway.Core` / `SigMgr.Gateway` : module milter C# pour Postfix ; application de la signature attendue (ajout, remplacement d'une signature modifiée ou d'un autre expéditeur, anti-doublon, placement sous la réponse) ; exclusions S/MIME, PGP, rapports, invitations, réponses automatiques ; contrôle d'intégrité des autres parties ; tampon anti-boucle authentifié (HMAC) ; fail-open (exception, budget de temps, module arrêté ou bloqué) ; rechargement à chaud de la politique signée.
+- Test de bout en bout avec Postfix réel (`tools/gateway-e2e.sh`) exécuté en CI.
+
 ### Ajouté (2026-11-17) — console « mode poste »
 - `SigMgr.Publishing` : compilateur de publication (règles + modèles + annuaire → variantes dédupliquées, empreintes, affectations par adresse, paquet signé).
 - `SigMgr.Server` / `SignatureManager.exe` : serveur local et console web (qui reçoit quoi, éditeur de modèles avec aperçu en direct, règles, import d'annuaire CSV Excel, publications), données de démonstration fictives, clé de publication protégée par DPAPI, protections locales (127.0.0.1, Host, anti-CSRF, CSP).

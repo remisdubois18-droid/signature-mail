@@ -1,0 +1,556 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using MimeKit;
+using MimeKit.IO;
+using SigMgr.Signature.Core.Fingerprinting;
+
+namespace SigMgr.Gateway;
+
+public sealed record HeaderField(string Name, string Value);
+
+/// <summary>Modification d'en-tête à appliquer par le MTA. Index 0 = ajout ; sinon n-ième occurrence (valeur nulle = suppression).</summary>
+public sealed record HeaderChange(string Name, int Index, string? Value);
+
+public sealed class MessageEnvelope
+{
+    public string? MailFrom { get; set; }
+
+    public List<string> Recipients { get; } = [];
+}
+
+/// <summary>Résultat du traitement d'un message. Aucune donnée de contenu n'est conservée.</summary>
+public enum ApplyOutcome
+{
+    AlreadyValid,
+    Inserted,
+    Replaced,
+    SkippedAlreadyProcessed,
+    SkippedNoSender,
+    SkippedNoAssignment,
+    SkippedNoSignatureRule,
+    SkippedFillOnly,
+    SkippedAllRecipientsInternal,
+    SkippedProtected,
+    SkippedReport,
+    SkippedCalendar,
+    SkippedAutoSubmitted,
+    SkippedTooLarge,
+    SkippedUnsupported,
+    SkippedIntegrityCheck,
+}
+
+public sealed class ApplyResult
+{
+    internal ApplyResult(ApplyOutcome outcome, string detail, byte[]? newBody, IReadOnlyList<HeaderChange> headerChanges, string? variantId)
+    {
+        Outcome = outcome;
+        Detail = detail;
+        NewBody = newBody;
+        HeaderChanges = headerChanges;
+        VariantId = variantId;
+    }
+
+    public ApplyOutcome Outcome { get; }
+
+    public string Detail { get; }
+
+    /// <summary>Nouveau corps complet (CRLF), ou <c>null</c> si le corps ne change pas.</summary>
+    public byte[]? NewBody { get; }
+
+    public IReadOnlyList<HeaderChange> HeaderChanges { get; }
+
+    public string? VariantId { get; }
+
+    public bool BodyChanged => NewBody is not null;
+}
+
+public sealed class SignatureApplierOptions
+{
+    public long MaxMessageBytes { get; set; } = 25L * 1024 * 1024;
+
+    /// <summary>Domaines internes : si tous les destinataires y appartiennent, la signature n'est pas imposée (H-006). Vide = toujours imposer.</summary>
+    public IReadOnlySet<string> InternalDomains { get; set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// Application de la signature attendue à un message (ADR-004, ADR-011). Ne modifie que les parties
+/// texte/HTML de la nouvelle rédaction ; vérifie après coup que toutes les autres parties sont restées
+/// identiques octet pour octet, sinon renonce à toute modification.
+/// </summary>
+public sealed class SignatureApplier
+{
+    private static readonly string[] ProtectedTypes = ["multipart/signed", "multipart/encrypted", "application/pkcs7-mime", "application/x-pkcs7-mime"];
+    private readonly GatewayPolicy policy;
+    private readonly ProcessedStamp stamp;
+    private readonly SignatureApplierOptions options;
+
+    public SignatureApplier(GatewayPolicy policy, ProcessedStamp stamp, SignatureApplierOptions? options = null)
+    {
+        this.policy = policy ?? throw new ArgumentNullException(nameof(policy));
+        this.stamp = stamp ?? throw new ArgumentNullException(nameof(stamp));
+        this.options = options ?? new SignatureApplierOptions();
+    }
+
+    public long PolicyVersion => policy.Version;
+
+    public ApplyResult Apply(IReadOnlyList<HeaderField> headers, byte[] body, MessageEnvelope envelope)
+    {
+        ArgumentNullException.ThrowIfNull(headers);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(envelope);
+
+        string messageId = (Header(headers, "Message-ID") ?? string.Empty).Trim();
+        var changes = new List<HeaderChange>();
+        int stampIndex = 0;
+        bool validStamp = false;
+        var forged = new List<int>();
+        foreach (HeaderField header in headers)
+        {
+            if (!header.Name.Equals(ProcessedStamp.HeaderName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            stampIndex++;
+            if (stamp.IsValid(messageId, header.Value.Trim()))
+            {
+                validStamp = true;
+            }
+            else
+            {
+                forged.Add(stampIndex);
+            }
+        }
+
+        if (validStamp)
+        {
+            return new ApplyResult(ApplyOutcome.SkippedAlreadyProcessed, "déjà traité par la passerelle", null, [], null);
+        }
+
+        // Tout en-tête de traitement non authentifié est retiré (du dernier au premier : les index restent valides).
+        foreach (int index in forged.OrderByDescending(i => i))
+        {
+            changes.Add(new HeaderChange(ProcessedStamp.HeaderName, index, null));
+        }
+
+        ApplyResult result = ApplyCore(headers, body, envelope, changes);
+        var withStamp = new List<HeaderChange>(result.HeaderChanges)
+        {
+            new(ProcessedStamp.HeaderName, 0, stamp.Create(messageId, policy.Version, result.Outcome.ToString())),
+        };
+        return new ApplyResult(result.Outcome, result.Detail, result.NewBody, withStamp, result.VariantId);
+    }
+
+    private ApplyResult ApplyCore(IReadOnlyList<HeaderField> headers, byte[] body, MessageEnvelope envelope, List<HeaderChange> changes)
+    {
+        ApplyResult Skip(ApplyOutcome outcome, string detail) => new(outcome, detail, null, changes, null);
+
+        if (body.LongLength > options.MaxMessageBytes)
+        {
+            return Skip(ApplyOutcome.SkippedTooLarge, "message trop volumineux");
+        }
+
+        string? autoSubmitted = Header(headers, "Auto-Submitted");
+        if (autoSubmitted is not null && !autoSubmitted.Trim().StartsWith("no", StringComparison.OrdinalIgnoreCase))
+        {
+            return Skip(ApplyOutcome.SkippedAutoSubmitted, "message automatique");
+        }
+
+        MimeMessage message;
+        try
+        {
+            message = Parse(headers, body);
+        }
+        catch (FormatException ex)
+        {
+            return Skip(ApplyOutcome.SkippedUnsupported, "MIME illisible : " + ex.Message);
+        }
+
+        string topType = message.Body?.ContentType.MimeType ?? "text/plain";
+        if (ProtectedTypes.Contains(topType, StringComparer.OrdinalIgnoreCase))
+        {
+            return Skip(ApplyOutcome.SkippedProtected, "message signé ou chiffré : jamais modifié");
+        }
+
+        if (topType.Equals("multipart/report", StringComparison.OrdinalIgnoreCase))
+        {
+            return Skip(ApplyOutcome.SkippedReport, "rapport de remise");
+        }
+
+        List<MimeEntity> leaves = Leaves(message.Body).ToList();
+        if (leaves.Any(l => l.ContentType.IsMimeType("text", "calendar") || l.ContentType.IsMimeType("application", "ics")))
+        {
+            return Skip(ApplyOutcome.SkippedCalendar, "invitation de calendrier (non modifiée en V1)");
+        }
+
+        if (leaves.Any(l => l.ContentType.IsMimeType("application", "ms-tnef")))
+        {
+            return Skip(ApplyOutcome.SkippedUnsupported, "contenu TNEF");
+        }
+
+        string? sender = message.From.Mailboxes.FirstOrDefault()?.Address?.Trim();
+        if (string.IsNullOrEmpty(sender))
+        {
+            return Skip(ApplyOutcome.SkippedNoSender, "expéditeur absent");
+        }
+
+        GatewayAssignment? assignment = policy.Find(sender);
+        if (assignment is null)
+        {
+            return Skip(ApplyOutcome.SkippedNoAssignment, "expéditeur non géré");
+        }
+
+        if (assignment.Action == GatewayAction.NoSignature || assignment.VariantId is null)
+        {
+            return Skip(ApplyOutcome.SkippedNoSignatureRule, "règle « aucune signature »");
+        }
+
+        if (assignment.Lock == GatewayLock.FillOnly)
+        {
+            return Skip(ApplyOutcome.SkippedFillOnly, "signature seulement remplie, non imposée");
+        }
+
+        if (options.InternalDomains.Count > 0 && envelope.Recipients.Count > 0 && envelope.Recipients.All(IsInternal))
+        {
+            return Skip(ApplyOutcome.SkippedAllRecipientsInternal, "destinataires tous internes");
+        }
+
+        GatewayVariant variant = policy.Variant(assignment.VariantId);
+        TextPart? html = leaves.OfType<TextPart>().FirstOrDefault(p => !p.IsAttachment && p.IsHtml);
+        TextPart? plain = leaves.OfType<TextPart>().FirstOrDefault(p => !p.IsAttachment && p.IsPlain);
+        if (html is null && plain is null)
+        {
+            return Skip(ApplyOutcome.SkippedUnsupported, "aucune partie texte modifiable");
+        }
+
+        // Clé : index de la feuille dans l'ordre de parcours de l'arbre d'origine.
+        var modified = new Dictionary<int, string>();
+        Decision htmlDecision = Decision.Valid;
+        if (html is not null)
+        {
+            (htmlDecision, string? newHtml) = DecideHtml(html.Text, variant);
+            if (newHtml is not null)
+            {
+                modified[leaves.IndexOf(html)] = newHtml;
+            }
+        }
+
+        Decision textDecision = Decision.Valid;
+        if (plain is not null)
+        {
+            (textDecision, string? newText) = DecideText(plain.Text, variant);
+            if (newText is not null)
+            {
+                modified[leaves.IndexOf(plain)] = newText;
+            }
+        }
+
+        if (modified.Count == 0)
+        {
+            return new ApplyResult(ApplyOutcome.AlreadyValid, "signature conforme", null, changes, variant.Id);
+        }
+
+        string? originalContentType = Header(headers, "Content-Type");
+        string? originalEncoding = Header(headers, "Content-Transfer-Encoding");
+        foreach ((int index, string text) in modified)
+        {
+            SetText((TextPart)leaves[index], text);
+        }
+
+        byte[] newBody = SerializeBody(message.Body!);
+        if (message.Body is not Multipart)
+        {
+            AddTopLevelChange(changes, headers, "Content-Type", originalContentType, message.Body!.Headers[HeaderId.ContentType]);
+            AddTopLevelChange(changes, headers, "Content-Transfer-Encoding", originalEncoding, message.Body!.Headers[HeaderId.ContentTransferEncoding]);
+        }
+
+        if (!IntegrityPreserved(headers, body, changes, newBody, modified))
+        {
+            changes.RemoveAll(c => c.Name is "Content-Type" or "Content-Transfer-Encoding");
+            return Skip(ApplyOutcome.SkippedIntegrityCheck, "contrôle d'intégrité en échec : message laissé intact");
+        }
+
+        bool replaced = htmlDecision == Decision.Replace || textDecision == Decision.Replace;
+        return new ApplyResult(replaced ? ApplyOutcome.Replaced : ApplyOutcome.Inserted, "signature appliquée", newBody, changes, variant.Id);
+    }
+
+    private enum Decision
+    {
+        Valid,
+        Insert,
+        Replace,
+    }
+
+    private static (Decision Decision, string? NewText) DecideHtml(string html, GatewayVariant variant)
+    {
+        int boundary = QuoteBoundary.FindInHtml(html);
+        int zoneEnd = boundary >= 0 ? boundary : QuoteBoundary.EndOfHtmlContent(html);
+        string zone = html[..zoneEnd];
+
+        MarkerSearchResult marker = SignatureMarkers.Find(zone);
+        if (marker.Status == MarkerSearchStatus.Found)
+        {
+            if (SignatureFingerprint.FromHtml(marker.InnerHtml!) == variant.HtmlFingerprint)
+            {
+                return (Decision.Valid, null);
+            }
+
+            // Obsolète, modifiée, d'un autre expéditeur ou marqueur recopié : remplacement en place.
+            return (Decision.Replace, html[..marker.BlockStart] + variant.Html + html[marker.BlockEnd..]);
+        }
+
+        if (marker.Status == MarkerSearchStatus.NotFound
+            && variant.CanonicalHtmlText.Length > 0
+            && SignatureFingerprint.CanonicalizeHtml(zone).Text.Contains(variant.CanonicalHtmlText, StringComparison.Ordinal))
+        {
+            // Signature présente mais marqueur perdu par l'éditeur : rien à faire (anti-doublon).
+            return (Decision.Valid, null);
+        }
+
+        return (Decision.Insert, html[..zoneEnd] + "<br>" + variant.Html + html[zoneEnd..]);
+    }
+
+    private static (Decision Decision, string? NewText) DecideText(string text, GatewayVariant variant)
+    {
+        string normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        int boundary = QuoteBoundary.FindInText(normalized);
+        int zoneEnd = boundary >= 0 ? boundary : normalized.Length;
+        string zone = normalized[..zoneEnd];
+        if (variant.CanonicalPlainText.Length == 0
+            || SignatureFingerprint.CanonicalizeText(zone).Contains(variant.CanonicalPlainText, StringComparison.Ordinal))
+        {
+            return (Decision.Valid, null);
+        }
+
+        string signature = variant.Text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        string before = zone.TrimEnd('\n', ' ');
+        string after = normalized[zoneEnd..];
+        string result = before + "\n\n" + signature + "\n" + (after.Length > 0 ? "\n" + after : string.Empty);
+        return (Decision.Insert, result);
+    }
+
+    private bool IsInternal(string recipient)
+    {
+        string address = recipient.Trim().Trim('<', '>');
+        int at = address.LastIndexOf('@');
+        return at > 0 && options.InternalDomains.Contains(address[(at + 1)..]);
+    }
+
+    private static void SetText(TextPart part, string text)
+    {
+        string crlf = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal);
+        Encoding encoding = part.ContentType.CharsetEncoding ?? Encoding.UTF8;
+        if (!CanRoundTrip(encoding, crlf))
+        {
+            encoding = Encoding.UTF8;
+        }
+
+        ContentEncoding current = part.ContentTransferEncoding;
+        part.SetText(encoding, crlf);
+        bool nonAscii = crlf.Any(c => c > 127);
+        bool longLines = crlf.Split("\r\n").Any(line => encoding.GetByteCount(line) > 900);
+        bool unencoded = current is ContentEncoding.Unspecified or ContentEncoding.SevenBit or ContentEncoding.EightBit or ContentEncoding.Binary;
+        if (unencoded && (longLines || (nonAscii && current != ContentEncoding.EightBit && current != ContentEncoding.Binary)))
+        {
+            part.ContentTransferEncoding = ContentEncoding.QuotedPrintable;
+        }
+        else
+        {
+            part.ContentTransferEncoding = current;
+        }
+    }
+
+    private static bool CanRoundTrip(Encoding encoding, string text)
+    {
+        try
+        {
+            Encoding strict = Encoding.GetEncoding(encoding.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+            return strict.GetString(strict.GetBytes(text)) == text;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static MimeMessage Parse(IReadOnlyList<HeaderField> headers, byte[] body)
+    {
+        using var stream = new MemoryStream(RawMessage(headers, [], body), writable: false);
+        return MimeMessage.Load(stream);
+    }
+
+    private static byte[] RawMessage(IReadOnlyList<HeaderField> headers, IReadOnlyList<HeaderChange> changes, byte[] body)
+    {
+        var list = headers.Select(h => (h.Name, Value: (string?)h.Value)).ToList();
+        foreach (HeaderChange change in changes)
+        {
+            if (change.Index == 0)
+            {
+                list.Add((change.Name, change.Value));
+                continue;
+            }
+
+            int seen = 0;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i].Name.Equals(change.Name, StringComparison.OrdinalIgnoreCase) && ++seen == change.Index)
+                {
+                    list[i] = (list[i].Name, change.Value);
+                    break;
+                }
+            }
+        }
+
+        var builder = new StringBuilder();
+        foreach ((string name, string? value) in list.Where(h => h.Value is not null))
+        {
+            builder.Append(name).Append(':');
+            if (value!.Length == 0 || (value[0] != ' ' && value[0] != '\t'))
+            {
+                builder.Append(' ');
+            }
+
+            builder.Append(value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal)).Append("\r\n");
+        }
+
+        builder.Append("\r\n");
+        byte[] head = Encoding.UTF8.GetBytes(builder.ToString());
+        var raw = new byte[head.Length + body.Length];
+        Buffer.BlockCopy(head, 0, raw, 0, head.Length);
+        Buffer.BlockCopy(body, 0, raw, head.Length, body.Length);
+        return raw;
+    }
+
+    private static byte[] SerializeBody(MimeEntity body)
+    {
+        FormatOptions format = FormatOptions.Default.Clone();
+        format.NewLineFormat = NewLineFormat.Dos;
+        using var stream = new MemoryStream();
+        body.WriteTo(format, stream, contentOnly: true);
+        return stream.ToArray();
+    }
+
+    private static void AddTopLevelChange(List<HeaderChange> changes, IReadOnlyList<HeaderField> headers, string name, string? original, string? updated)
+    {
+        if (updated is null || string.Equals(Normalize(original), Normalize(updated), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        bool exists = headers.Any(h => h.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        changes.Add(new HeaderChange(name, exists ? 1 : 0, " " + updated.Trim()));
+
+        static string Normalize(string? value) => string.Join(' ', (value ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    /// <summary>
+    /// Re-lit le message modifié et vérifie : même arborescence, parties non modifiées identiques octet pour
+    /// octet (contenu encodé), parties modifiées décodées conformes au texte voulu.
+    /// </summary>
+    private static bool IntegrityPreserved(IReadOnlyList<HeaderField> headers, byte[] originalBody, IReadOnlyList<HeaderChange> changes, byte[] newBody, Dictionary<int, string> modified)
+    {
+        MimeMessage before = Parse(headers, originalBody);
+        MimeMessage after;
+        using (var stream = new MemoryStream(RawMessage(headers, changes, newBody), writable: false))
+        {
+            after = MimeMessage.Load(stream);
+        }
+
+        List<MimeEntity> beforeLeaves = Leaves(before.Body).ToList();
+        List<MimeEntity> afterLeaves = Leaves(after.Body).ToList();
+        if (beforeLeaves.Count != afterLeaves.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < beforeLeaves.Count; i++)
+        {
+            if (!beforeLeaves[i].ContentType.MimeType.Equals(afterLeaves[i].ContentType.MimeType, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            bool ok = modified.TryGetValue(i, out string? expected)
+                ? afterLeaves[i] is TextPart text && SameText(text.Text, expected)
+                : SameEncodedContent(beforeLeaves[i], afterLeaves[i]);
+            if (!ok)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool SameText(string actual, string expected) =>
+        actual.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n') == expected.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n');
+
+    private static bool SameEncodedContent(MimeEntity before, MimeEntity after)
+    {
+        if (before is MimePart a && after is MimePart b)
+        {
+            return Hash(a) == Hash(b);
+        }
+
+        if (before is MessagePart ma && after is MessagePart mb)
+        {
+            return Serialize(ma) == Serialize(mb);
+        }
+
+        return false;
+
+        static string Hash(MimePart part)
+        {
+            Stream? raw = part.Content?.Stream;
+            if (raw is null)
+            {
+                return string.Empty;
+            }
+
+            using var copy = new MemoryStream();
+            raw.Position = 0;
+            raw.CopyTo(copy);
+            return Convert.ToHexString(SHA256.HashData(copy.ToArray()));
+        }
+
+        static string Serialize(MessagePart part)
+        {
+            FormatOptions format = FormatOptions.Default.Clone();
+            format.NewLineFormat = NewLineFormat.Dos;
+            using var stream = new MemoryStream();
+            part.Message?.WriteTo(format, stream);
+            return Convert.ToHexString(SHA256.HashData(stream.ToArray()));
+        }
+    }
+
+    /// <summary>Feuilles de l'arbre MIME, sans descendre dans les messages joints (message/rfc822).</summary>
+    private static IEnumerable<MimeEntity> Leaves(MimeEntity? root)
+    {
+        if (root is null)
+        {
+            yield break;
+        }
+
+        if (root is Multipart multipart)
+        {
+            foreach (MimeEntity child in multipart)
+            {
+                foreach (MimeEntity leaf in Leaves(child))
+                {
+                    yield return leaf;
+                }
+            }
+
+            yield break;
+        }
+
+        yield return root;
+    }
+
+    private static string? Header(IReadOnlyList<HeaderField> headers, string name) =>
+        headers.FirstOrDefault(h => h.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Value;
+}

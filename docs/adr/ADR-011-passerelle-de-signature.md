@@ -1,6 +1,6 @@
 # ADR-011 — Passerelle de signature : Postfix + module « milter » maison
 
-- **Statut** : Proposé — **à confirmer par POC G1** (porte G1)
+- **Statut** : **Accepté** (2026-11-17) — POC G1 concluant sur les critères absolus testables localement ; endurance, HA et messages réels restent à valider (voir `docs/research/POC_G1_RESULTATS.md`)
 - **Date** : 2026-11-17
 - **Liens** : ADR-010, ADR-004, ADR-005, ADR-006 ; `docs/research/research-gateway.raw.md` ; `THREAT_MODEL.md` T-25 → T-32
 
@@ -57,3 +57,11 @@ Configuration Postfix livrée et vérifiée par le diagnostic :
 ## Conditions de révision
 
 POC G1 : si l'implémentation du protocole en C# s'avère fragile (tests de conformité, interruptions), basculer sur l'option B en isolant la logique de signature dans un format partagé (paquet compilé contenant déjà le HTML à insérer et les empreintes) pour limiter la duplication.
+
+## Mise en œuvre et résultats (2026-11-17)
+
+- Implémentation : `src/gateway/SigMgr.Gateway.Core` (politique, application de la signature, protocole milter en C#) et `src/gateway/SigMgr.Gateway` (hôte : `run`, `import`). Dépendance : **MimeKit.Core 5.0.0** (MIT, sans dépendance pour .NET 10).
+- Interopérabilité vérifiée avec **Postfix 3.8.6 réel** (`tools/gateway-e2e.sh`, exécuté en CI) : 11/11 vérifications, dont passerelle arrêtée et passerelle bloquée → messages délivrés inchangés.
+- Traitement mesuré dans la passerelle : p50 0,97 ms, p95 1,51 ms, p99 3,12 ms (machine unique, indicatif).
+- Constat : un **redémarrage du module** laisse passer des messages non signés pendant quelques secondes (fail-open voulu). Risque R-22, mesures : rechargement à chaud de la politique (fait), activation par socket ou bascule HA pour les mises à jour (à faire).
+- Le tampon `X-SigMgr-Processed` est apposé même en cas d'échec du traitement, pour éviter les boucles de routage (Microsoft 365).

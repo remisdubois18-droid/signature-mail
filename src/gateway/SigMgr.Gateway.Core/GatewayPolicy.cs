@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using SigMgr.Signature.Core.Fingerprinting;
+
+namespace SigMgr.Gateway;
+
+/// <summary>Ce que la passerelle doit faire pour une adresse d'expédition.</summary>
+public enum GatewayAction
+{
+    ApplyTemplate,
+    NoSignature,
+}
+
+public enum GatewayLock
+{
+    /// <summary>La passerelle impose la signature.</summary>
+    Enforced,
+
+    /// <summary>Signature seulement remplie dans les logiciels : la passerelle n'intervient pas.</summary>
+    FillOnly,
+}
+
+/// <summary>Variante de signature prête à insérer, avec ses formes canoniques précalculées.</summary>
+public sealed class GatewayVariant
+{
+    internal GatewayVariant(string id, string html, string text, string htmlFingerprint)
+    {
+        Id = id;
+        Html = html;
+        Text = text;
+        HtmlFingerprint = htmlFingerprint;
+        MarkerSearchResult marker = SignatureMarkers.Find(html);
+        string inner = marker.Status == MarkerSearchStatus.Found ? marker.InnerHtml! : html;
+        CanonicalHtmlText = SignatureFingerprint.CanonicalizeHtml(inner).Text;
+        PlainSignature = StripSeparator(text);
+        CanonicalPlainText = SignatureFingerprint.CanonicalizeText(PlainSignature);
+    }
+
+    public string Id { get; }
+
+    /// <summary>HTML avec marqueurs de bloc (ADR-004).</summary>
+    public string Html { get; }
+
+    /// <summary>Texte brut, séparateur « -- » compris.</summary>
+    public string Text { get; }
+
+    public string HtmlFingerprint { get; }
+
+    internal string CanonicalHtmlText { get; }
+
+    internal string PlainSignature { get; }
+
+    internal string CanonicalPlainText { get; }
+
+    private static string StripSeparator(string text)
+    {
+        string normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        return normalized.StartsWith("-- \n", StringComparison.Ordinal) ? normalized[4..] : normalized;
+    }
+}
+
+public sealed record GatewayAssignment(GatewayAction Action, GatewayLock Lock, string? VariantId);
+
+/// <summary>
+/// Politique locale de la passerelle, construite depuis un paquet de publication <b>déjà vérifié</b>
+/// (signature, intégrité, version : ADR-006). Immuable : un rechargement crée une nouvelle instance.
+/// </summary>
+public sealed class GatewayPolicy
+{
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private readonly Dictionary<string, GatewayAssignment> assignments;
+    private readonly Dictionary<string, GatewayVariant> variants;
+
+    private GatewayPolicy(long version, Dictionary<string, GatewayAssignment> assignments, Dictionary<string, GatewayVariant> variants)
+    {
+        Version = version;
+        this.assignments = assignments;
+        this.variants = variants;
+    }
+
+    public long Version { get; }
+
+    public int AddressCount => assignments.Count;
+
+    /// <summary>Charge la politique depuis le répertoire d'un paquet vérifié.</summary>
+    public static GatewayPolicy Load(string packageDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(packageDirectory);
+        AssignmentsFile assignmentsFile = JsonSerializer.Deserialize<AssignmentsFile>(
+            File.ReadAllBytes(Path.Combine(packageDirectory, "data", "assignments.json")), Json)
+            ?? throw new InvalidDataException("assignments.json vide");
+        VariantsFile variantsFile = JsonSerializer.Deserialize<VariantsFile>(
+            File.ReadAllBytes(Path.Combine(packageDirectory, "data", "variants.json")), Json)
+            ?? throw new InvalidDataException("variants.json vide");
+
+        return Create(assignmentsFile.Version, assignmentsFile.Assignments, variantsFile.Variants);
+    }
+
+    internal static GatewayPolicy Create(long version, IEnumerable<AssignmentDto> assignmentDtos, IEnumerable<VariantDto> variantDtos)
+    {
+        var variants = new Dictionary<string, GatewayVariant>(StringComparer.Ordinal);
+        foreach (VariantDto v in variantDtos)
+        {
+            variants[v.Id] = new GatewayVariant(v.Id, v.Html, v.Text, v.HtmlFingerprint);
+        }
+
+        var assignments = new Dictionary<string, GatewayAssignment>(StringComparer.OrdinalIgnoreCase);
+        foreach (AssignmentDto a in assignmentDtos)
+        {
+            if (a.VariantId is not null && !variants.ContainsKey(a.VariantId))
+            {
+                throw new InvalidDataException("Variante inconnue référencée : " + a.VariantId);
+            }
+
+            assignments[a.Address.Trim()] = new GatewayAssignment(a.Action, a.Lock, a.VariantId);
+        }
+
+        return new GatewayPolicy(version, assignments, variants);
+    }
+
+    public GatewayAssignment? Find(string address) =>
+        assignments.TryGetValue(address.Trim(), out GatewayAssignment? assignment) ? assignment : null;
+
+    public GatewayVariant Variant(string id) => variants[id];
+
+    internal sealed record AssignmentsFile(long Version, List<AssignmentDto> Assignments);
+
+    internal sealed record VariantsFile(long Version, List<VariantDto> Variants);
+
+    internal sealed record AssignmentDto(string Address, GatewayAction Action, GatewayLock Lock, string? VariantId);
+
+    internal sealed record VariantDto(string Id, string Html, string Text, string HtmlFingerprint);
+}

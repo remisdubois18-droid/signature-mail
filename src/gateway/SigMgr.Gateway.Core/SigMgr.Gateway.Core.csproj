@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Cœur de la passerelle de signature (ADR-011) : politique locale, application de la signature,
+       protocole milter. Dépendances minimales : bibliothèque partagée + MimeKit.Core (MIT). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>SigMgr.Gateway</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MimeKit.Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../shared/SigMgr.Signature.Core/SigMgr.Signature.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SigMgr.Gateway.Tests" />
+  </ItemGroup>
+</Project>

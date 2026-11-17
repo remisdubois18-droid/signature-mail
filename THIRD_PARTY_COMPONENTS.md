@@ -1,6 +1,6 @@
 # Composants tiers
 
-> **Composants intégrés à ce jour (2026-11-17)** : `System.Text.Json` 10.0.15 (MIT, Microsoft — cible netstandard2.0 de la bibliothèque partagée uniquement), `System.Security.Cryptography.ProtectedData` 10.0.15 (MIT, Microsoft — protection DPAPI de la clé en mode poste), le runtime .NET 10 / ASP.NET Core embarqué dans l'exécutable Windows (MIT) et, pour les tests seulement, `xunit.v3` 4.0.3 (Apache-2.0, jamais livré). Licences lues dans les métadonnées NuGet ; tout le reste ci-dessous est au stade **candidat**.
+> **Composants intégrés à ce jour (2026-11-17)** : `System.Text.Json` 10.0.15 (MIT, Microsoft — cible netstandard2.0 de la bibliothèque partagée uniquement), `System.Security.Cryptography.ProtectedData` 10.0.15 (MIT, Microsoft — protection DPAPI de la clé en mode poste), le runtime .NET 10 / ASP.NET Core embarqué dans l'exécutable Windows (MIT), `MimeKit.Core` 5.0.0 (MIT, passerelle — fichier LICENSE vérifié au tag 5.0.0) et, pour les tests seulement, `xunit.v3` 4.0.3 (Apache-2.0, jamais livré). Licences lues dans les métadonnées NuGet ; tout le reste ci-dessous est au stade **candidat**.
 > Ce document est le registre des **candidats** évalués en phase 0. Le registre structuré machine est `docs/legal/third-party-registry.yaml`.
 > Vérification : fichier LICENSE lu au tag de la version indiquée, le 2026-11-03 (détail : `docs/research/research-licenses.raw.md`).
 > Hypothèse de licence produit : **propriétaire** (H-012) tant que Q-I01 n'est pas tranchée.
@@ -45,7 +45,7 @@ Règle complémentaire : le module de signature de la passerelle n'embarque que 
 
 | Composant | Usage envisagé | Version vérifiée | Licence | Cat. | Obligations principales | Statut |
 |---|---|---|---|---|---|---|
-| Postfix | MTA de la passerelle (programme séparé, **non modifié**) | 3.11.7 (2026-09-07) | EPL-2.0 **ou** IPL-1.0 (au choix) | B (programme séparé) | Redistribution des binaires : sources disponibles + mention de leur obtention, notices conservées, EPL §4 (défense/indemnisation par un distributeur commercial) ; notice TLS_LICENSE. Notre module (socket milter) n'est pas une œuvre dérivée — **à valider juridiquement** | Candidat retenu (ADR-011) |
+| Postfix | MTA de la passerelle (programme séparé, **non modifié**) — utilisé à ce jour **uniquement dans les tests** (paquet Ubuntu 3.8.6), non redistribué | 3.11.7 (2026-09-07) | EPL-2.0 **ou** IPL-1.0 (au choix) | B (programme séparé) | Redistribution des binaires : sources disponibles + mention de leur obtention, notices conservées, EPL §4 (défense/indemnisation par un distributeur commercial) ; notice TLS_LICENSE. Notre module (socket milter) n'est pas une œuvre dérivée — **à valider juridiquement** | Candidat retenu (ADR-011) |
 | emersion/go-milter | Repli si milter C# trop fragile | v0.5.0 (2026-11-04) | BSD-2-Clause | A | Notice | Repli |
 | Sendmail libmilter | — | 8.18.1 | Licence Sendmail (redistribution « freeware / open source ») | B | Incompatible avec un bundle propriétaire | Rejeté |
 | pymilter | — | 1.0.5 | GPL-2.0-or-later | B | Copyleft | Rejeté |

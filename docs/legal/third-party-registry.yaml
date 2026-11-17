@@ -34,6 +34,20 @@ components:
     commercial_restrictions: none
     usage: dependency of HtmlSanitizer
     status: candidate
+  - name: MimeKit.Core
+    url: https://github.com/jstedfast/MimeKit
+    publisher: .NET Foundation and Contributors
+    version: 5.0.0
+    license_spdx: MIT
+    license_file: https://raw.githubusercontent.com/jstedfast/MimeKit/5.0.0/LICENSE
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: gateway MIME parsing and rewriting (no dependency on net10.0)
+    status: integrated
   - name: MimeKit
     url: https://github.com/jstedfast/MimeKit
     publisher: Jeffrey Stedfast
@@ -47,7 +61,7 @@ components:
     source_disclosure: false
     patent_clause: none
     commercial_restrictions: none
-    usage: gateway MIME parsing/rewriting and DKIM signing; tests
+    usage: meta-package (MimeKit.Core + MimeKit.Cryptography/BouncyCastle) — not used; DKIM signing candidate later
     status: candidate
   - name: Microsoft.EntityFrameworkCore
     url: https://github.com/dotnet/efcore

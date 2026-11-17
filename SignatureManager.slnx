@@ -1,5 +1,9 @@
 <Solution>
   <Folder Name="/src/" />
+  <Folder Name="/src/gateway/">
+    <Project Path="src/gateway/SigMgr.Gateway.Core/SigMgr.Gateway.Core.csproj" />
+    <Project Path="src/gateway/SigMgr.Gateway/SigMgr.Gateway.csproj" />
+  </Folder>
   <Folder Name="/src/server/">
     <Project Path="src/server/SigMgr.Publishing/SigMgr.Publishing.csproj" />
     <Project Path="src/server/SigMgr.Rendering/SigMgr.Rendering.csproj" />
@@ -10,6 +14,7 @@
     <Project Path="src/shared/SigMgr.Signature.Core/SigMgr.Signature.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/SigMgr.Gateway.Tests/SigMgr.Gateway.Tests.csproj" />
     <Project Path="tests/SigMgr.Publishing.Tests/SigMgr.Publishing.Tests.csproj" />
     <Project Path="tests/SigMgr.Rendering.Tests/SigMgr.Rendering.Tests.csproj" />
     <Project Path="tests/SigMgr.Rules.Tests/SigMgr.Rules.Tests.csproj" />

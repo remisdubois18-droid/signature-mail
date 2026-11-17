@@ -4,6 +4,7 @@
   <ItemGroup>
     <PackageVersion Include="System.Text.Json" Version="10.0.15" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+    <PackageVersion Include="MimeKit.Core" Version="5.0.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.3" />
   </ItemGroup>
 </Project>

@@ -9,11 +9,21 @@ Plateforme **auto-hébergée** de gestion centralisée des signatures de mail, *
 
 ## État
 
-Deuxième incrément (2026-11-17) : console web locale « mode poste » exécutable sous Windows (modèles, règles, annuaire CSV, aperçu, publication signée), 144 tests automatisés dont un test de fumée sur un vrai Windows en CI. Voir `STATUS.md`.
+État au 2026-11-17 : console web locale « mode poste » exécutable sous Windows, et **passerelle de signature** validée avec un vrai Postfix (fail-open compris). 183 tests automatisés + tests de bout en bout Windows et Postfix en CI. Voir `STATUS.md`.
 
 ## Essayer la console (Windows)
 
 Téléchargez l'artefact **SignatureManager-win-x64** de la dernière exécution CI réussie, extrayez-le, double-cliquez sur `SignatureManager.exe`. Guide : `docs/GUIDE_DEMO_WINDOWS.md`.
+
+## Passerelle (aperçu technique)
+
+Module milter pour Postfix qui impose la signature à l'envoi (ADR-011). Test complet avec un vrai Postfix (machine de test uniquement, réécrit la configuration Postfix) :
+
+```bash
+sudo tools/gateway-e2e.sh /tmp/e2e
+```
+
+Résultats : `docs/research/POC_G1_RESULTATS.md`.
 
 ## Construire et tester
 

@@ -136,4 +136,6 @@ Nouveaux risques (registre) :
 | R-18 | Exposition Internet de la passerelle refusée par certaines DSI | Moyenne | Élevé | Déploiement dans le cloud du client ; documentation sécurité ; décision Q-I12 |
 | R-19 | Le marqueur ne survit pas aux éditeurs Gmail / complément Outlook ⇒ remplacements inutiles ou doublons | Moyenne | Élevé | Empreinte attendue en repli (ADR-004), POC C1/C2 |
 | R-20 | Plateformes « autres » sans API de signature ⇒ imposition seule | Élevée | Faible | Documenté plateforme par plateforme |
+| R-21 | Défauts découverts seulement en phase pilote (pas de labo) | Élevée | Moyen | Pilote limité à un groupe, fail-open, retour arrière en une action (ADR-015) |
+| R-22 | Redémarrage / mise à jour du module de passerelle ⇒ quelques secondes de messages non signés (fail-open) | Certaine | Faible à moyen | Rechargement à chaud de la politique (fait) ; activation par socket ou bascule HA pour les mises à jour ; supervision du taux de fail-open |
 
