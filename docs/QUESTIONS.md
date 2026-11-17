@@ -1,87 +1,96 @@
 # Questions au commanditaire
 
-- **Date** : 2026-11-03
-- Chaque question indique ma recommandation. Sans réponse à une question IMPORTANTE ou NON BLOQUANTE, l'hypothèse indiquée s'applique (`docs/ASSUMPTIONS.md`).
+- **Mise à jour** : 2026-11-17, après la réorientation multi-plateforme (ADR-010).
+- Les identifiants sont **stables** : une question résolue garde son numéro et passe en « Résolues / closes ». Les nouvelles questions prennent les numéros suivants.
+- Sans réponse à une question IMPORTANTE ou NON BLOQUANTE, l'hypothèse indiquée s'applique (`docs/ASSUMPTIONS.md`).
 
-## BLOQUANT
+## Résolues le 2026-11-17
 
-**Q-B01 — Note de cadrage V3 absente.**
-Elle n'est ni dans le dépôt ni dans les pièces jointes de la session. L'audit actuel porte uniquement sur le cahier des charges.
-→ Merci de la déposer (par exemple dans `docs/reference/`) ou de la joindre. Je l'auditerai ligne à ligne et compléterai `docs/AUDIT_CADRAGE.md`.
+| ID | Question | Réponse / décision |
+|---|---|---|
+| — | Où tourne la passerelle ? | **Chez le client** (ADR-010) |
+| — | Plateformes V1 ? | **Microsoft 365, Google Workspace, Exchange on-premise, autres SMTP** |
+| — | Sens de « bloquer » ? | **Les deux** : réécrite dans les logiciels **et** imposée à l'envoi |
+| — | Visible à la rédaction en V1 ? | **Oui** |
+| Q-B03 | DLL Exchange pour compiler l'agent | **Close** : plus d'agent Exchange en V1 |
+| Q-I05 | PostgreSQL ou SQL Server | **Close** : PostgreSQL (ADR-003 révisé) |
+| Q-I06 | Hébergement Windows Server | **Résolue** : conteneurs Linux d'abord, service Windows possible (ADR-007 révisé) |
+| Q-I09 | Ordre des POC Exchange 2013 / 2019 | **Close** : sans objet (la passerelle passe en premier) |
+| Q-I10 | Multi-forêts | **Résolue** : plusieurs sources d'annuaire par installation (ADR-013) ; une seule organisation cliente |
+| Q-N06 | Edge Transport | **Close** : sans objet |
 
-**Q-B02 — Laboratoire Exchange et moyen d'y exécuter du code.**
-Je travaille dans un conteneur Linux sans Windows ni Exchange. Les POC 2, 3, 4 et 5 sont donc impossibles ici.
-- Disposez-vous d'une infrastructure de labo (Hyper-V, VMware, cloud) avec licences Windows Server et Exchange ?
-- Avez-vous légalement les médias d'Exchange 2013 CU23, 2016 CU23, 2019 CU15 et SE ? Pour 2013, les médias peuvent être difficiles à obtenir aujourd'hui.
-- Comment le code produit ici sera-t-il exécuté au labo ?
-  - Option 1 (recommandée) : un runner GitHub Actions auto-hébergé, sous Windows, dans le labo.
-  - Option 2 : vous exécutez des scripts fournis et me renvoyez les rapports.
+## BLOQUANT (pour les POC d'intégration ; les POC locaux avancent sans)
 
-Rappel : SE ne peut pas coexister avec Exchange 2013. Il faut donc **au moins deux forêts AD** : labo A pour 2013 (+2016), labo B pour 2019 + SE.
+**Q-B02 — Environnements de test.**
+Les POC d'intégration ne peuvent pas tourner dans mon environnement de développement. Il me faut :
+- un **tenant Microsoft 365 de test**, avec un compte administrateur pour créer les connecteurs, la règle de flux et déployer le complément ;
+- un **domaine Google Workspace de test**, avec un super administrateur pour le routage et la délégation au niveau du domaine ;
+- plus tard, un **labo Exchange on-premise** (2019 ou SE) et un **Zimbra** de test (priorité plus basse) ;
+- un moyen d'y exécuter le code : par exemple un runner GitHub Actions auto-hébergé, ou des scripts que vous lancez.
 
-**Q-B03 — Assemblies Exchange de référence pour compiler l'agent.**
-`Microsoft.Exchange.Data.Transport.dll` et `Microsoft.Exchange.Data.Common.dll` sont propriétaires Microsoft. Elles ne sont pas redistribuables et aucun paquet officiel ne les fournit. Les paquets NuGet non officiels qui les republient sont exclus.
-→ Pouvez-vous les copier depuis vos serveurs Exchange sous licence (une copie par génération) vers un emplacement de build privé (runner du labo), hors Git ?
+**Q-B04 — Domaine public et hôte exposé pour la passerelle de test.**
+Microsoft 365 et Google ne peuvent remettre le courrier qu'à une passerelle **joignable depuis Internet**. Il faut :
+- un nom DNS public sous un domaine que vous contrôlez ;
+- le port 25 entrant ouvert ;
+- un certificat TLS public ;
+- la possibilité de publier les enregistrements SPF et DKIM du domaine de test.
+
+Mon environnement de développement ne peut pas recevoir de SMTP entrant.
 
 ## IMPORTANT
 
-**Q-I01 — Licence du produit.** Propriétaire commerciale, open source permissive ou copyleft ?
-→ Recommandation : **propriétaire** (ADR-009). Ce choix ne change rien pour Set-OutlookSignatures : son intégration est exclue dans tous les cas à cause de sa DLL propriétaire obligatoire.
+**Q-B01 — Note de cadrage V3** *(reclassée en IMPORTANT)*. Elle n'a jamais été fournie. Est-elle encore pertinente après la réorientation ? Si oui, merci de la déposer dans `docs/reference/`.
 
-**Q-I02 — Périmètre de l'enforcement.** Faut-il forcer la signature uniquement pour les messages ayant au moins un destinataire externe, ou aussi pour les messages internes ?
-→ Hypothèse H-006 : externe uniquement. Un message mixte (internes + externes) reçoit la signature pour tous ses destinataires.
+**Q-I01 — Licence du produit.** Je recommande une licence **propriétaire** (ADR-009). Nouveau point : la passerelle embarquerait Postfix, sous EPL-2.0 ou IPL-1.0. C'est un programme séparé et non modifié, mais une **validation juridique** est nécessaire avant toute distribution.
 
-**Q-I03 — Send As / Send on behalf.** Quelle signature appliquer quand Jean envoie depuis la boîte partagée « RH » ?
-- (a) Signature de la boîte RH (H-007).
-- (b) Signature de Jean.
-- (c) Signature combinée, par exemple « Jean Dupont — pour le Service RH ».
+**Q-I02 — Périmètre de l'imposition.** Faut-il imposer la signature seulement si le message a au moins un destinataire externe (H-006, mon choix par défaut) ? Ou faut-il aussi faire passer les messages internes par la passerelle ?
 
-Le choix peut-il différer entre Send As et Send on behalf ?
+**Q-I03 — Envoyer en tant que / de la part de.** Quelle signature appliquer depuis une boîte partagée ?
+- celle de la boîte (H-007) ;
+- celle de la personne ;
+- une signature combinée.
 
 **Q-I04 — Comportements de messagerie.**
-- (a) Quand l'utilisateur a supprimé la signature dans une réponse, faut-il la réinsérer sous sa réponse ? C'est mon choix par défaut, mais il repose sur une heuristique imparfaite selon le client. L'alternative est de l'ajouter en fin de message, sous l'historique.
-- (b) Faut-il une signature courte pour les réponses et transferts ?
-- (c) Les invitations de calendrier doivent-elles recevoir la signature ? Par défaut, non en V1 (H-009).
+- Où réinsérer la signature dans une réponse : sous la réponse (mon choix par défaut) ou en fin de message ?
+- Faut-il une signature courte pour les réponses ?
+- Les invitations de calendrier doivent-elles être signées ? Par défaut : non (H-009).
 
-**Q-I05 — Base de données.** Vos clients cibles ont-ils plutôt SQL Server (avec des DBA et une sauvegarde déjà en place) ou acceptent-ils PostgreSQL ?
-→ Je recommande **un seul moteur qualifié en V1** (ADR-003). PostgreSQL reste le choix par défaut, mais je passerais à SQL Server si votre panel de clients est majoritairement équipé.
+**Q-I07 — Certificat de signature de code.** Il sert à signer l'agent Outlook classique, le MSI, les scripts et les images de conteneurs. Qui le fournit ?
 
-**Q-I06 — Hébergement du serveur central.** Le serveur central peut-il être hébergé sur un Windows Server joint au domaine, en service natif sans conteneur ?
-→ Recommandation : oui (ADR-007). Y a-t-il une exigence Linux ou conteneurs chez certains clients ?
+**Q-I08 — Images de la signature.** Deux possibilités :
+- images embarquées dans le message ;
+- images hébergées sur un serveur public du client, que les destinataires chargent.
 
-**Q-I07 — Certificat de signature de code (Authenticode).**
-Il est requis pour l'agent, le connecteur, les MSI et les scripts PowerShell. Qui le fournit ?
-- Une autorité publique (certificat OV ou EV : coût annuel, stockage matériel imposé).
-- Un service de signature managé.
-- La PKI interne de chaque client (cas plus rare pour un éditeur).
+Je recommande que ce soit configurable par le client, avec les images embarquées par défaut.
 
-**Q-I08 — Images.** Est-il acceptable, chez vos clients, d'exposer sur Internet un point HTTPS public servant les images de signature (DMZ ou reverse proxy) ?
-→ Sinon, mode « images embarquées » uniquement. Je recommande de rendre le mode configurable et de mettre par défaut les images embarquées côté Outlook (à confirmer au POC).
+**Q-I11 — Outillage MSI (WiX).** Le MSI ne concerne plus que l'agent Outlook classique. Acceptez-vous le coût récurrent de la « maintenance fee » de WiX ?
 
-**Q-I09 — Ordre des POC : Exchange 2013 d'abord ?**
-- Pour : c'est la version la plus contrainte.
-- Contre : elle est hors support depuis 2023, sur un OS hors support, non coexistante avec SE et ses médias sont difficiles à obtenir. L'API d'agent est la même sur toute la lignée 15.x.
+**Q-I12 — Exposition Internet de la passerelle chez les clients.** Pour Microsoft 365 et Google, la passerelle doit recevoir le courrier depuis Internet (DMZ ou cloud du client). Est-ce acceptable pour vos clients cibles, ou faut-il prévoir une variante, par exemple une passerelle dans le cloud du client uniquement ?
 
-→ Avez-vous des clients 2013 réels et prioritaires ? Si non, je recommande de commencer par **2019 CU15 / SE**, puis de descendre vers 2016 et 2013.
+**Q-I13 — Corpus de messages réels anonymisés.** Pouvez-vous fournir des exemples de messages produits par vos clients, en HTML, réponses et transferts, depuis Outlook, Gmail et mobiles ? Ils servent à tester la passerelle. À défaut, je les génèrerai depuis les environnements de test (Q-B02).
 
-**Q-I10 — Multi-forêts / multi-organisations.** Une installation doit-elle gérer plusieurs forêts AD ou organisations Exchange ?
-→ Hypothèse H-003 : non en V1.
+**Q-I14 — Remise des messages après la passerelle.**
+- Pour Google Workspace, la passerelle doit **remettre elle-même** les messages et les **signer en DKIM**, car Google déconseille le retour par son relais.
+- Pour Microsoft 365 et Exchange, je recommande le **retour vers la plateforme**.
 
-**Q-I11 — Outillage MSI (WiX).** WiX est la seule chaîne MSI complète et maintenue identifiée. Elle est sous MS-RL et, depuis la v6, demande des « Open Source Maintenance Fee » aux utilisateurs générant du revenu. La v7 bloque le build tant que l'EULA n'est pas acceptée.
-→ Acceptez-vous ce coût récurrent ? C'est ma recommandation, plutôt qu'une version ancienne non maintenue.
+Validez-vous ce mode, sachant qu'il implique de gérer des clés DKIM par domaine dans le produit ?
+
+**Q-I15 — « Autres » messageries visées.** Lesquelles précisément : Zimbra, BlueMind, hébergeurs (OVH, Infomaniak, IONOS…), autres ? Le blocage à l'envoi fonctionne dès qu'un relais sortant est configurable. Le remplissage dans le logiciel dépend de l'API de chaque plateforme.
 
 ## NON BLOQUANT
 
-**Q-N01 — Nom du produit.** Nom de travail : « Signature Manager », préfixe `SigMgr` (H-001).
+**Q-N01 — Nom du produit** (nom de travail « Signature Manager », H-001).
 
-**Q-N02 — Langue de l'interface.** Français d'abord, traduisible (H-002).
+**Q-N02 — Langue de la console** : français d'abord, traduisible (H-002).
 
-**Q-N03 — Seuils de performance.** Les seuils proposés sont dans `docs/POC_PLAN.md`, par exemple une latence ajoutée de p95 < 50 ms pour un message < 1 Mo. Ce sont des propositions de travail ; je redemanderai validation s'ils doivent devenir contractuels. Volumétrie supposée : H-011.
+**Q-N03 — Seuils de performance** : propositions dans `docs/POC_PLAN.md`. Je redemanderai validation s'ils doivent devenir contractuels.
 
-**Q-N04 — Rétention par défaut.** Audit 1 an, journaux techniques de l'agent 30 jours (H-015). Le DPO a-t-il des exigences particulières ?
+**Q-N04 — Rétention par défaut** : audit 1 an, journaux de la passerelle 30 jours (H-015).
 
-**Q-N05 — Double validation des publications.** Faut-il un workflow de validation dès la V1 ? Il réduit le risque d'une publication malveillante ou erronée. Par défaut : V1.x.
+**Q-N05 — Double validation des publications** dès la V1 ? Par défaut : après V1.
 
-**Q-N06 — Edge Transport.** L'agent n'est pas installé sur les serveurs Edge (H-010). Un client impose-t-il le contraire ?
+**Q-N07 — Accès réseau de l'environnement de développement.** Ces sites ne sont pas joignables d'ici :
+- learn.microsoft.com, support.google.com, developers.google.com ;
+- postfix.org, doc.bluemind.net, wiki.zimbra.com.
 
-**Q-N07 — Accès réseau de l'environnement de développement.** learn.microsoft.com, support.microsoft.com et techcommunity.microsoft.com ne sont pas joignables depuis cet environnement. Les vérifications sont passées par les dépôts sources publics de la documentation Microsoft. Autoriser ces domaines dans les paramètres réseau de l'environnement permettrait de relire les pages exactes. C'est souhaitable avant toute décision contractuelle.
+Les vérifications sont passées par des sources secondaires fidèles : dépôts sources, miroirs, extraits. Les autoriser permettrait de relire les pages exactes avant toute décision contractuelle.

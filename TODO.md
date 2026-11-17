@@ -1,21 +1,22 @@
 # TODO
 
-Tâches de court terme. La vision d'ensemble est dans `ROADMAP.md`.
+Tâches de court terme. Vision d'ensemble : `ROADMAP.md`.
 
 ## En attente du commanditaire
-- [ ] Recevoir la note de cadrage V3 (Q-B01) → l'auditer ligne à ligne contre `docs/AUDIT_CADRAGE.md`
-- [ ] Réponses aux questions BLOQUANTES et IMPORTANTES (`docs/QUESTIONS.md`)
+- [ ] Q-B02 environnements de test ; Q-B04 domaine public + hôte exposé
+- [ ] Réponses IMPORTANTES (`docs/QUESTIONS.md`), en particulier Q-I12 (exposition Internet) et Q-I14 (remise directe + DKIM)
 
-## Prochaines actions (dès G0)
-- [ ] P1.2 Créer la solution .NET (`src/`, `tests/`), CI GitHub Actions Linux + Windows, lockfiles NuGet (`packages.lock.json`), scan de secrets, SCA, génération SBOM CycloneDX
-- [ ] P1.3 POC 1 : modèle de blocs JSON → HTML email-safe + texte ; tests golden ; linter liste blanche
-- [ ] P1.4 POC 6 : `SigMgr.Signature.Core` (netstandard2.0) — manifeste, signature ECDSA, vérification, activation atomique ; tests de corruption/rejeu
-- [ ] P1.1 Rédiger `lab/README.md` : topologie labo A (Exchange 2013 [+2016]) et labo B (2019 + SE), prérequis, scripts
-- [ ] Tableau de capture : corps de messages réels produits par Outlook/OWA (anonymisés) pour tester l'agent hors Exchange
-- [ ] P4.1 Démarrer la spécification clean-room du connecteur Outlook (documentation publique uniquement)
-- [ ] Créer `tests/matrix/messaging-cases.md` (matrice §11 avec statut par version)
+## Prochaines actions (réalisables maintenant)
+- [ ] P1.1 Solution .NET 10 (`src/`, `tests/`), CI GitHub Actions Linux + Windows, `packages.lock.json`, scan de secrets, SCA, SBOM CycloneDX
+- [ ] P1.2 POC 1 : modèle de blocs → profils de sortie (passerelle, Outlook, complément, Gmail, texte) avec **empreinte canonique identique** entre profils
+- [ ] P1.3 POC 6 : `SigMgr.Signature.Core` — manifeste, ECDSA P-256, activation atomique, tests de corruption/rejeu
+- [ ] P1.4 POC G1 : conteneurs Postfix (`milter_default_action = accept` explicite) + milter C# ; banc d'essai SMTP ; corpus MIME ; injection de pannes ; mesures p50/p95/p99
+- [ ] Rédiger la spécification clean-room de l'agent Outlook classique (CR-001) — documentation publique uniquement
+- [ ] `tests/matrix/messaging-cases.md` (matrice des cas avec statut par plateforme)
 
 ## À vérifier à nouveau avant décision
-- [ ] Ed25519 dans la BCL .NET 10 (non bloquant : ECDSA P-256 retenu)
-- [ ] Compatibilité binaire d'un agent compilé contre Exchange 2019 CU15 sur Exchange SE (même lignée 15.2 ?) — **à tester, ne pas supposer**
-- [ ] Rôle RBAC Exchange minimal pour `Set-MailboxMessageConfiguration` sur d'autres boîtes
+- [ ] Pages officielles Microsoft/Google/Postfix lues directement (Q-N07)
+- [ ] DKIM après retour vers Exchange Online (POC G2)
+- [ ] Comportement de la signature Gmail sur les réponses et sur mobile (POC C1)
+- [ ] Comportement de Postfix si le milter s'interrompt au milieu d'un remplacement de corps (POC G1)
+- [ ] Fichier LICENSE de MimeKit au tag 5.0.0

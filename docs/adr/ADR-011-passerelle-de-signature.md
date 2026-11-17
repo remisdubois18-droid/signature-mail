@@ -1,0 +1,59 @@
+# ADR-011 — Passerelle de signature : Postfix + module « milter » maison
+
+- **Statut** : Proposé — **à confirmer par POC G1** (porte G1)
+- **Date** : 2026-11-17
+- **Liens** : ADR-010, ADR-004, ADR-005, ADR-006 ; `docs/research/research-gateway.raw.md` ; `THREAT_MODEL.md` T-25 → T-32
+
+## Contexte
+
+La passerelle reçoit le courrier sortant routé par la plateforme (Microsoft 365, Google Workspace, Exchange, MTA), vérifie/ajoute/restaure la signature, puis renvoie le message. Elle est **sur le chemin du mail** : une erreur de notre code ne doit jamais bloquer un message. Le cahier interdit de réimplémenter inutilement des composants standardisés complexes : on ne réécrit pas un MTA (files, nouvelles tentatives, TLS, limites).
+
+## Faits vérifiés (source : miroir source Postfix v3.11.7, à revérifier sur postfix.org)
+
+- Postfix supporte les **milters** (protocole Sendmail 8.14) : un milter peut **remplacer le corps** du message (en une fois, en fin de message) et ajouter/modifier des en-têtes.
+- `milter_default_action` accepte `accept` : « Proceed as if the mail filter was not present ». Les erreurs de communication et **les dépassements de délai** déclenchent cette action. ⇒ **fail-open natif**.
+- **Piège** : la valeur par défaut est `tempfail` jusqu'à Postfix 3.10 et **`shutdown` à partir de 3.11** ; la documentation MILTER_README n'est pas à jour. ⇒ `accept` doit être **configuré explicitement**, et vérifié par le diagnostic d'installation.
+- Délais par défaut : connexion 30 s, commande 30 s, contenu 300 s ; réglables, et surchargeables par milter.
+- Un filtre « après file » (`content_filter`) **n'est pas fail-open** : si le filtre est indisponible, le courrier est différé. Écarté.
+- Licence Postfix : double licence **EPL-2.0 / IPL-1.0** au choix du destinataire. Redistribuer des binaires non modifiés impose : mise à disposition des sources + mention indiquant comment les obtenir, conservation des notices, et (EPL §4) engagement de défense/indemnisation des contributeurs par un distributeur commercial. Un programme séparé communiquant par la socket milter n'est pas une œuvre dérivée (lecture argumentée, **à valider juridiquement**).
+- Bibliothèques milter : `libmilter` (licence Sendmail : redistributions « freeware / open source » — gênant pour un produit propriétaire), `pymilter` (GPL), bibliothèque .NET existante sous **EUPL-1.2** (copyleft) ; aucune bibliothèque .NET permissive et maintenue. Go : `emersion/go-milter` (BSD-2-Clause). Pas de spécification officielle du protocole ; spécification non officielle publique (Vierling, « The Sendmail Milter Protocol, version 2 » + extensions v6) ; Postfix lui-même est une implémentation indépendante.
+- MimeKit (MIT, 5.0.0) : pas de garantie officielle d'aller-retour octet pour octet ; fin de ligne par défaut LF sous Linux (forcer CRLF).
+
+## Options
+
+| Option | Fail-open | Robustesse MTA | Licences | Partage du code de signature avec les connecteurs | Avis |
+|---|---|---|---|---|---|
+| **A. Postfix + milter écrit en C#** (protocole implémenté par nous, ~quelques centaines de lignes, testé massivement) | Natif (`accept`) | Postfix | Postfix EPL/IPL (programme séparé) ; notre code propriétaire | **Oui** (`SigMgr.Signature.Core`) | **Proposé** |
+| B. Postfix + milter en Go (`emersion/go-milter`, BSD-2) | Natif | Postfix | Permissives | **Non** : logique d'insertion/empreinte à dupliquer en Go ⇒ risque de divergence avec les connecteurs | Repli si A échoue |
+| C. Serveur SMTP maison en .NET (SmtpServer MIT) + file maison | À construire | **À construire** (files, reprises, TLS) | MIT | Oui | Rejeté : réimplémente un MTA |
+| D. Haraka (Node.js, MIT) + plugin | Plugin à rendre fail-open | Bonne | MIT | Non (JavaScript) | Rejeté : second langage serveur, duplication |
+| E. Postfix + `content_filter` après file | **Non** (différé si filtre KO) | Postfix | — | Oui | Rejeté |
+
+## Décision (proposée)
+
+**Option A.** Une instance de passerelle = un conteneur contenant Postfix (non modifié, paquet de distribution) + le service `SigMgr.Gateway` (C#, .NET 10) exposant un milter sur socket locale.
+
+Règles de conception du module :
+1. **Ne rien modifier en cas de doute** : toute exception, tout dépassement du budget temps interne (ex. 2 s, inférieur aux délais Postfix), tout message non reconnu ⇒ réponse « continuer sans modification ». Les délais Postfix + `default_action=accept` couvrent le cas où le module lui-même ne répond plus.
+2. **Construire le corps complet avant d'envoyer la moindre requête de remplacement** (le remplacement de corps ne peut pas être mélangé à d'autres requêtes ; comportement en cas d'interruption à mi-envoi à tester).
+3. **Ne toucher qu'aux parties texte/HTML concernées** ; vérifier après re-sérialisation que toutes les autres parties (pièces jointes, images, signatures) sont **identiques octet pour octet** à l'original ; sinon, ne pas modifier. CRLF forcé.
+4. **Messages exclus** sans analyse approfondie : `multipart/signed`, `application/pkcs7-mime`, PGP/MIME, `multipart/report`, `text/calendar`, réponses automatiques (en-têtes `Auto-Submitted`), taille au-delà du seuil.
+5. **Anti-boucle** : en-tête de traitement contenant une valeur authentifiée (HMAC avec un secret propre aux instances de passerelle, jamais distribué aux postes) ; tout en-tête de ce type arrivant de l'extérieur est supprimé.
+6. **Aucun appel réseau** pendant le traitement : la configuration vient du paquet signé local (ADR-006).
+7. Journal minimal sans contenu (identifiant, règle, version, décision, durée, erreur).
+
+Configuration Postfix livrée et vérifiée par le diagnostic :
+- `milter_default_action = accept` (et surcharge par milter) ;
+- `smtpd_milters` pointant vers le module ; délais réduits et documentés ;
+- **pas de relais ouvert** : acceptation limitée aux émetteurs autorisés (plages des plateformes du client, TLS, éventuellement certificat client) ;
+- relais sortant vers la plateforme (retour, pour signature DKIM par la plateforme) ou remise directe avec signature DKIM par le module (MimeKit `DkimSigner`, MIT) selon le mode choisi (Q-I14).
+
+## Conséquences
+
+- Le protocole milter est implémenté par nous à partir de la spécification publique non officielle et de l'observation du comportement de Postfix (interopérabilité) ; tests contre Postfix réel en CI (conteneur).
+- Distribution de Postfix dans nos images : fournir l'offre de sources et les notices EPL/IPL ; inscrire Postfix au registre (catégorie B « programme séparé non modifié ») ; validation juridique avant release.
+- HA : ≥ 2 instances derrière les mécanismes de la plateforme (plusieurs smart hosts / plusieurs enregistrements DNS) ; supervision de la file Postfix et du taux de fail-open.
+
+## Conditions de révision
+
+POC G1 : si l'implémentation du protocole en C# s'avère fragile (tests de conformité, interruptions), basculer sur l'option B en isolant la logique de signature dans un format partagé (paquet compilé contenant déjà le HTML à insérer et les empreintes) pour limiter la duplication.

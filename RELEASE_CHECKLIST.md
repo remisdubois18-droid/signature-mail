@@ -9,14 +9,14 @@ Une release n'est publiée que si **toutes** les cases applicables sont cochées
 - [ ] Notes de migration DB + procédure de mise à jour + procédure de retour arrière (`UPGRADE.md`)
 
 ## 2. Fonctionnel (cahier §65)
-- [ ] Modèles, règles, synchro AD, Outlook, OWA, enforcement, boîtes partagées, alias, rollback
+- [ ] Modèles, règles utilisateur/groupe/tous, annuaires, connecteurs de remplissage, passerelle, boîtes partagées, alias, rollback
 - [ ] Test d'acceptation §66 rejoué sur chaque canal ; canaux non couverts documentés
 - [ ] Test de continuité §67 rejoué
 - [ ] Test de panne du filet §68 rejoué (mail envoyé + erreur + alerte)
 
-## 3. Exchange
-- [ ] 2013 · [ ] 2016 · [ ] 2019 · [ ] SE — matrice POC 4 rejouée sur chaque build déclaré
-- [ ] Installation / désactivation / désinstallation de l'agent rejouées
+## 3. Plateformes
+- [ ] Microsoft 365 · [ ] Google Workspace · [ ] Exchange on-premise · [ ] autres plateformes déclarées — routage, anti-boucle, DKIM/DMARC et connecteurs rejoués sur chaque environnement déclaré
+- [ ] Passerelle : `milter_default_action = accept` vérifié, HA (arrêt d'une instance), contournement d'urgence chronométré, absence de relais ouvert
 
 ## 4. Sécurité
 - [ ] Authentification, RBAC (matrice rôle × endpoint), secrets (aucun en clair : scan OK), XSS, CSRF, en-têtes

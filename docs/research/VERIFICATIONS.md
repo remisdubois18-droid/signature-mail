@@ -125,3 +125,47 @@ La matrice Microsoft précise : « Versions of .NET Framework that aren't listed
 | Aucune chaîne MSI complète sous licence permissive confirmée | 🟡 |
 | Bibliothèques candidates (MimeKit, HtmlSanitizer, AngleSharp, EF Core, Npgsql, React, dnd-kit, TipTap cœur, Serilog, CycloneDX, Syft) : MIT / BSD / PostgreSQL / Apache-2.0 | ✅ |
 | TipTap Pro, GrapesJS Studio SDK : commerciaux | ✅ / conditions ❌ |
+
+## 12. Passerelle (vérifications du 2026-11-17)
+
+Source : miroir source de Postfix (github.com/vdukhovni/postfix, tag v3.11.7 : `postconf.proto`, `README_FILES`, `LICENSE`, code C) — postfix.org n'étant pas joignable, **à revérifier sur l'archive officielle**. Détail : `research-gateway.raw.md`.
+
+| Fait | Niveau |
+|---|---|
+| `milter_default_action` : `accept` (« Proceed as if the mail filter was not present »), `reject`, `tempfail`, `shutdown` (3.11+), `quarantine` | ✅ (source) |
+| Valeur par défaut : `tempfail` ≤ 3.10, **`shutdown` ≥ 3.11** ; MILTER_README non à jour | ✅ (source + notes de version) |
+| Erreurs de communication et dépassements de délai ⇒ action par défaut | ✅ (code `milter8.c`) |
+| Délais par défaut : connexion 30 s, commande 30 s, contenu 300 s ; surcharge par milter depuis 3.0 | ✅ |
+| Remplacement du corps (SMFIR_REPLBODY) et modification d'en-têtes supportés ; remplacement en fin de message, non mélangeable avec d'autres requêtes | ✅ |
+| `content_filter` après file : courrier différé si le filtre est indisponible (pas de fail-open) | ✅ |
+| Licence Postfix : EPL-2.0 **ou** IPL-1.0 ; dernière stable 3.11.7 (07/09/2026) | ✅ (miroir) |
+| Programme séparé via socket milter non couvert par les obligations EPL/IPL | 🟡 (lecture des textes, avis juridique requis) |
+| `emersion/go-milter` v0.5.0 : BSD-2-Clause ; `libmilter` : licence Sendmail ; `pymilter` : GPL ; bibliothèque .NET disponible : EUPL-1.2 | ✅ |
+| Spécification officielle du protocole milter | ❌ inexistante ; spécification publique non officielle disponible |
+| MimeKit 5.0.0 (MIT) : aller-retour octet pour octet garanti | ❌ (non documenté ; tests obligatoires, repli sur l'original) |
+| Plateformes re-signant DKIM après retour d'un service externe | ❌ → voir §13 |
+
+## 13. Plateformes (vérifications du 2026-11-17)
+
+Détail et URL : `research-platforms.raw.md`. Pages Learn lues via un miroir Markdown à jour (15/11/2026) et les dépôts sources Microsoft ; aides Google en extraits (🟡 au mieux).
+
+| Fait | Niveau |
+|---|---|
+| Microsoft documente l'intégration d'un « email add-on service » (exemple « Contoso Signature Service ») : connecteur sortant limité par règle + TLS validé, règle « expéditeur interne → connecteur, sauf en-tête », domaine de certificat accepté, connecteur entrant à certificat pour le retour | ✅ |
+| « For security reasons, we don't allow third-party email add-on services to be installed in Exchange Online » | ✅ |
+| Connecteur sortant M365 : plusieurs smart hosts possibles | ✅ |
+| M365 : smart host injoignable ⇒ nouvelles tentatives 24 h puis NDR | ✅ |
+| M365 : relais exigeant un domaine accepté dans le certificat ou l'expéditeur d'enveloppe (depuis 01/11/2023) | ✅ |
+| M365 : DKIM appliqué après retour d'un service externe | ❌ (à mesurer) |
+| Microsoft recommande aux éditeurs l'API de signature des compléments événementiels ; « no plans to support roaming signature management in the Microsoft Graph API » | ✅ |
+| `Set-MailboxMessageConfiguration -SignatureHtml` inopérant si les signatures itinérantes sont actives (report possible via `PostponeRoamingSignaturesUntilLater`) | ✅ |
+| Complément événementiel `OnNewMessageCompose` + `setSignatureAsync` : Outlook classique (2104+), New Outlook, web, Mac, iOS/Android (4.2352.0+) ; déploiement par l'administrateur ; pas de SVG ni CSS inline | ✅ |
+| Google : routage via « Outbound gateway » (OU racine) ou règle de routage « Change route » ; une passerelle qui modifie les messages casse DKIM ; SPF à adapter | 🟡 |
+| Google : « SMTP relay should not be used as a relay for email that originates from Gmail » (best effort) | 🟡 |
+| Google : passerelle injoignable ⇒ nouvelles tentatives jusqu'à 7 jours | 🟡 (faible) |
+| Google : pied de page de conformité (statique, 10 000 caractères, externe par défaut) | 🟡 |
+| API Gmail `sendAs.update/patch` : HTML assaini ; signature des **nouveaux** messages de l'interface web ; compte de service avec délégation pour les alias ; ≈ 100 unités par mise à jour | ✅ (document de découverte) / 🟡 (quotas) |
+| Google : aucun réglage d'administration n'empêche la modification de la signature | 🟡 (absence constatée) |
+| Exchange on-premise : connecteur d'envoi avec plusieurs smart hosts (2010 → SE) | ✅ |
+| Zimbra : `zmprov csig/msig`, SOAP `ModifySignatureRequest`, attribut `zimbraFeatureSignaturesEnabled` ; relais MTA unique | ✅ (dépôts Zimbra) |
+| BlueMind : API d'identités avec signature ; relais SMTP configurable ; fonction de signatures d'entreprise intégrée | 🟡 |

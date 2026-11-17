@@ -1,37 +1,34 @@
 # Signature Manager (nom de travail)
 
-Plateforme **on-premise** de gestion centralisée des signatures de mail pour **Active Directory + Microsoft Exchange Server (2013, 2016, 2019, Subscription Edition) + Outlook classique / OWA**.
+Plateforme **auto-hébergée** de gestion centralisée des signatures de mail, **indépendante de la messagerie** : Microsoft 365, Google Workspace, Exchange on-premise et autres serveurs SMTP.
 
-- La DSI installe l'infrastructure ; le service communication gère ensuite seul les modèles, les règles et la publication.
-- Le connecteur Outlook affiche la signature pendant la rédaction ; un mécanisme Exchange sert de **filet de sécurité** pour qu'un message externe ne parte pas sans la signature institutionnelle.
-- **Aucune panne du produit ne doit bloquer la messagerie** (fail-open, configuration locale signée, aucun appel réseau pendant le traitement d'un mail).
+- Le service communication définit les modèles et les cible sur **un utilisateur, un groupe ou tous**.
+- Des **connecteurs** remplissent automatiquement la signature dans les logiciels (Outlook, OWA, Gmail…) et la réécrivent si l'utilisateur la modifie.
+- Une **passerelle de signature**, installée chez le client, **impose** la bonne signature à l'envoi : l'utilisateur ne peut pas envoyer sans elle, quel que soit son logiciel ou son appareil.
+- Une erreur du produit ne bloque jamais un message (fail-open) ; la passerelle est déployée en haute disponibilité.
 
 ## État
 
-**Phase 0 — cadrage.** Aucun code produit à ce jour : la consigne est de lever d'abord les risques structurants par des POC (enforcement Exchange en premier). Voir `STATUS.md`.
+**Fin de phase 0, après réorientation multi-plateforme (2026-11-17).** Aucun code à ce jour : le premier POC porte sur la passerelle. Voir `STATUS.md`.
 
 ## Carte de la documentation
 
 | Document | Contenu |
 |---|---|
-| `STATUS.md` | État courant, prochaine étape — **à lire en premier pour reprendre le projet** |
-| `ROADMAP.md` | Phases, chantiers, dépendances, statuts |
-| `TODO.md` | Actions de court terme |
-| `docs/QUESTIONS.md` | Questions au commanditaire (BLOQUANT / IMPORTANT / NON BLOQUANT) |
-| `docs/AUDIT_CADRAGE.md` | Décisions inventoriées, incohérences, risques |
-| `docs/research/VERIFICATIONS.md` | Faits vérifiés (sources primaires) et niveau de confiance |
-| `docs/POC_PLAN.md` | POC, métriques, seuils GO/NO-GO, portes de décision |
-| `docs/ASSUMPTIONS.md` | Hypothèses de travail (jamais des faits) |
-| `docs/adr/` | Décisions d'architecture (ADR-001 à ADR-009) |
-| `ARCHITECTURE.md` | Architecture cible proposée et structure du dépôt |
-| `COMPATIBILITY.md` | Matrice de compatibilité (rien n'est déclaré compatible sans test) |
-| `THREAT_MODEL.md` | Modèle de menaces STRIDE |
-| `TEST_STRATEGY.md` | Stratégie de test |
-| `THIRD_PARTY_COMPONENTS.md`, `docs/legal/third-party-registry.yaml` | Licences des composants tiers |
-| `CLEANROOM_REGISTER.md` | Traçabilité clean-room |
-| `SECURITY.md`, `RELEASE_CHECKLIST.md`, `CHANGELOG.md` | Politique de sécurité, contrôle de release, historique |
+| `STATUS.md` | État courant, prochaine étape — **à lire en premier** |
+| `ROADMAP.md` · `TODO.md` | Phases et chantiers · actions de court terme |
+| `docs/QUESTIONS.md` | Questions au commanditaire |
+| `docs/adr/` | Décisions d'architecture — commencer par **ADR-010** (réorientation), 011 (passerelle), 012 (plateformes), 013 (ciblage) |
+| `ARCHITECTURE.md` | Architecture cible |
+| `docs/POC_PLAN.md` | POC, seuils GO/NO-GO, portes de décision |
+| `COMPATIBILITY.md` | Matrice par plateforme (rien n'est déclaré compatible sans test) |
+| `docs/research/VERIFICATIONS.md` | Faits vérifiés et niveau de confiance (+ notes brutes) |
+| `docs/AUDIT_CADRAGE.md` · `docs/ASSUMPTIONS.md` | Audit et risques · hypothèses |
+| `THREAT_MODEL.md` · `SECURITY.md` | Menaces · politique de sécurité |
+| `THIRD_PARTY_COMPONENTS.md` · `docs/legal/third-party-registry.yaml` · `CLEANROOM_REGISTER.md` | Licences et clean-room |
+| `TEST_STRATEGY.md` · `RELEASE_CHECKLIST.md` · `CHANGELOG.md` | Tests · contrôle de release · historique |
 
-Documents prévus plus tard (rédigés avec les chantiers concernés, cf. ROADMAP) : `INSTALLATION.md`, `ADMIN_GUIDE.md`, `OPERATIONS.md`, `TROUBLESHOOTING.md`, `BACKUP_RESTORE.md`, `UPGRADE.md`.
+Documents prévus avec les chantiers concernés : `INSTALLATION.md`, `ADMIN_GUIDE.md`, `OPERATIONS.md`, `TROUBLESHOOTING.md`, `BACKUP_RESTORE.md`, `UPGRADE.md`.
 
 ## Licence
 

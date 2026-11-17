@@ -14,7 +14,7 @@
 | C | Licence ambiguë ou absente | Ni copie, ni modification |
 | D | Propriétaire | Jamais de copie/décompilation ; usage seulement si licence commerciale acquise et compatible |
 
-Règle complémentaire : un composant n'est **jamais** chargé dans le processus Exchange s'il n'est pas strictement nécessaire (ADR-002 : bibliothèque partagée sans dépendance tierce).
+Règle complémentaire : le module de signature de la passerelle n'embarque que des dépendances strictement nécessaires et de catégorie A (ADR-011).
 
 ## Candidats évalués
 
@@ -22,7 +22,7 @@ Règle complémentaire : un composant n'est **jamais** chargé dans le processus
 |---|---|---|---|---|---|---|
 | HtmlSanitizer (mganss) | Sanitization HTML des modèles (serveur) | 10.0.1120 | MIT | A | Notice | Candidat retenu |
 | AngleSharp | Dépendance d'HtmlSanitizer ; parsing HTML serveur | 1.9.1 | MIT | A | Notice | Candidat retenu |
-| MimeKit | Tests (génération/lecture de messages), outils ; **pas dans l'agent** (API Exchange native) | 4.18.2 (licence vérifiée au tag 4.18.1, identique à master) | MIT | A | Notice | Candidat |
+| MimeKit | **Passerelle** : analyse et réécriture MIME, signature DKIM (`DkimSigner`) ; tests | 5.0.0 (2026-11-10) | MIT | A | Notice ; aller-retour octet pour octet **non garanti** : tests + repli sur l'original (ADR-011) | Candidat retenu |
 | EF Core | Accès base | 10.0.14 | MIT | A | Notice | Candidat retenu |
 | Npgsql + Npgsql.EntityFrameworkCore.PostgreSQL | Fournisseur PostgreSQL | 10.0.3 | PostgreSQL | A | Notice + clause de non-garantie dans toutes les copies | Candidat (si ADR-003 = PostgreSQL) |
 | PostgreSQL | Base de données | 18.6 (majeure supportée la plus récente) | PostgreSQL | A | Notice + non-garantie | Candidat ; **installateur EDB non redistribué** tant que ses conditions ne sont pas vérifiées |
@@ -39,7 +39,21 @@ Règle complémentaire : un composant n'est **jamais** chargé dans le processus
 | WiX Toolset | Création des MSI | v3 → v7.0.1 | MS-RL | **B (partiel)** | MS-RL : sources à fournir pour les fichiers contenant du code WiX distribués (ex. actions personnalisées WiX embarquées dans le MSI) ; nos propres fichiers non concernés. v6+ : EULA « Open Source Maintenance Fee » (frais de maintenance, **pas** une licence ; v7 bloque le build tant que l'EULA n'est pas acceptée ; applicable aux utilisateurs à revenus ≥ 10 000 USD/an) | **Décision requise** (ADR-007, Q-I11) |
 | Inno Setup | Installateur EXE (serveur) | 7.1.1 | Licence propre de type zlib (SPDX non confirmé) | A | Conserver copyright/URL, marquer les versions modifiées ; achat de licence commerciale **demandé, non obligatoire** depuis 6.5.0 | Candidat pour l'installateur serveur (pas de MSI) |
 | Set-OutlookSignatures | Référence fonctionnelle du connecteur Outlook | 4.32.0 (2026-10-08) | EUPL-1.2 **+ DLL propriétaire obligatoire** (`Set-OutlookSignatures.Common.dll`, ExplicIT Consulting GmbH) | **B + D** | Voir analyse ci-dessous | **Non intégrable** ; clean-room (CR-001) |
-| DLL Exchange (`Microsoft.Exchange.Data.Transport.dll`, `…Common.dll`) | Compilation de l'agent | Selon génération | Propriétaire Microsoft | D | Référencées à la compilation, **jamais redistribuées** (présentes sur le serveur Exchange cible) | Requis (H-014) |
+| DLL Exchange (`Microsoft.Exchange.Data.Transport.dll`, `…Common.dll`) | Compilation de l'agent | Selon génération | Propriétaire Microsoft | D | Référencées à la compilation, **jamais redistribuées** (présentes sur le serveur Exchange cible) | **Plus nécessaire en V1** (ADR-010) |
+
+## Candidats passerelle (évalués le 2026-11-17, détail : `docs/research/research-gateway.raw.md`)
+
+| Composant | Usage envisagé | Version vérifiée | Licence | Cat. | Obligations principales | Statut |
+|---|---|---|---|---|---|---|
+| Postfix | MTA de la passerelle (programme séparé, **non modifié**) | 3.11.7 (2026-09-07) | EPL-2.0 **ou** IPL-1.0 (au choix) | B (programme séparé) | Redistribution des binaires : sources disponibles + mention de leur obtention, notices conservées, EPL §4 (défense/indemnisation par un distributeur commercial) ; notice TLS_LICENSE. Notre module (socket milter) n'est pas une œuvre dérivée — **à valider juridiquement** | Candidat retenu (ADR-011) |
+| emersion/go-milter | Repli si milter C# trop fragile | v0.5.0 (2026-11-04) | BSD-2-Clause | A | Notice | Repli |
+| Sendmail libmilter | — | 8.18.1 | Licence Sendmail (redistribution « freeware / open source ») | B | Incompatible avec un bundle propriétaire | Rejeté |
+| pymilter | — | 1.0.5 | GPL-2.0-or-later | B | Copyleft | Rejeté |
+| Josupeit.Mail.Milter (.NET) | — | 0.5.1 | EUPL-1.2 | B | Copyleft | Rejeté |
+| Nager.MtaMilter (.NET) | — | aucune release | Pas de fichier LICENSE (README « MIT ») | C | — | Rejeté (licence non établie) |
+| cosullivan/SmtpServer (.NET) | — | 11.1.0 | MIT | A | Notice | Rejeté (réimplémenterait un MTA ; peu actif) |
+| Haraka (Node.js) | — | 3.4.0 | MIT | A | Notice | Rejeté (second langage serveur) |
+| OpenDKIM | — | 2.10.3 (2015) | BSD-3 + parties Sendmail | B | — | Rejeté (non maintenu, libmilter) ; DKIM par MimeKit |
 
 ## Analyse : Set-OutlookSignatures
 

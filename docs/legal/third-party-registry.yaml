@@ -37,17 +37,17 @@ components:
   - name: MimeKit
     url: https://github.com/jstedfast/MimeKit
     publisher: Jeffrey Stedfast
-    version: 4.18.2
+    version: 5.0.0
     license_spdx: MIT
     license_file: https://raw.githubusercontent.com/jstedfast/MimeKit/4.18.1/LICENSE
-    license_note: no 4.18.2 tag; license verified at 4.18.1, identical to master
+    license_note: license verified at 4.18.1 (2026-11-03); 5.0.0 reported MIT on 2026-11-17 - re-verify LICENSE at 5.0.0 tag before integration
     category: A
     rights: {use: true, modify: true, redistribute: true}
     obligations: [notice]
     source_disclosure: false
     patent_clause: none
     commercial_restrictions: none
-    usage: tests and tooling only (not loaded in Exchange)
+    usage: gateway MIME parsing/rewriting and DKIM signing; tests
     status: candidate
   - name: Microsoft.EntityFrameworkCore
     url: https://github.com/dotnet/efcore
@@ -239,5 +239,64 @@ components:
     publisher: Microsoft
     license_spdx: LicenseRef-Microsoft-Proprietary
     category: D
-    usage: compile-time reference only, never redistributed (H-014)
-    status: approved-reference-only
+    usage: no longer needed in V1 (ADR-010)
+    status: rejected
+  - name: Postfix
+    url: https://www.postfix.org
+    publisher: Wietse Venema / Postfix contributors
+    version: 3.11.7
+    license_spdx: EPL-2.0 OR IPL-1.0
+    license_file: "LICENSE file of Postfix 3.11.7 (mirror github.com/vdukhovni/postfix, tag v3.11.7)"
+    license_note: read from source mirror; re-verify against official tarball
+    category: B
+    obligations: [source_availability_statement, keep_notices, epl_commercial_distributor_indemnification, tls_license_acknowledgement]
+    usage: gateway MTA, unmodified, separate program (milter socket)
+    status: candidate
+  - name: emersion/go-milter
+    url: https://github.com/emersion/go-milter
+    version: 0.5.0
+    license_spdx: BSD-2-Clause
+    category: A
+    usage: fallback milter implementation (ADR-011 option B)
+    status: candidate
+  - name: libmilter
+    version: 8.18.1
+    license_spdx: Sendmail
+    category: B
+    status: rejected
+    reason: redistribution limited to freeware/open source
+  - name: pymilter
+    version: 1.0.5
+    license_spdx: GPL-2.0-or-later
+    category: B
+    status: rejected
+  - name: Josupeit.Mail.Milter
+    version: 0.5.1
+    license_spdx: EUPL-1.2
+    category: B
+    status: rejected
+  - name: Nager.MtaMilter
+    license_spdx: null
+    category: C
+    status: rejected
+    reason: no LICENSE file
+  - name: SmtpServer
+    url: https://github.com/cosullivan/SmtpServer
+    version: 11.1.0
+    license_spdx: MIT
+    category: A
+    status: rejected
+    reason: would reimplement an MTA
+  - name: Haraka
+    url: https://github.com/haraka/Haraka
+    version: 3.4.0
+    license_spdx: MIT
+    category: A
+    status: rejected
+    reason: second server language, logic duplication
+  - name: OpenDKIM
+    version: 2.10.3
+    license_spdx: BSD-3-Clause AND Sendmail
+    category: B
+    status: rejected
+    reason: unmaintained since 2015; DKIM via MimeKit
