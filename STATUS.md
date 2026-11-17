@@ -34,7 +34,10 @@ Rien d'exécutable à ce jour (choix délibéré : lever d'abord le risque de la
 ## Risques principaux
 R-14 (passerelle indisponible ⇒ retard), R-15 (DKIM/DMARC), R-16 (contournement anti-boucle), R-18 (exposition Internet refusée), R-19 (marqueur détruit par les éditeurs ⇒ doublons). Détail : `docs/AUDIT_CADRAGE.md` §4.
 
-## Prochaine étape
+## Mise à jour (fin de session 2) — recentrage proposé
+Le commanditaire n'a **pas de laboratoire**. Proposition (ADR-014, à confirmer) : **V1 = mode poste**, signature forcée directement dans Outlook (complément web, complément COM, agent poste), **sans passerelle** ; la passerelle passe en V2. Un tenant d'essai Microsoft 365 gratuit (1 mois) et un PC Windows suffisent : guide pas à pas `lab/GUIDE_LABO_M365.md`.
+
+## Prochaine étape (avant le recentrage, conservée pour l'historique)
 Sans attendre les environnements externes :
 1. **P1.1** socle du dépôt (solution .NET 10, CI, scan de secrets, SBOM) ;
 2. **P1.2 / P1.3** POC 1 (rendu HTML/texte) et POC 6 (paquet signé) ;

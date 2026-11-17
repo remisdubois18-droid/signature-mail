@@ -19,6 +19,16 @@
 | Q-I10 | Multi-forêts | **Résolue** : plusieurs sources d'annuaire par installation (ADR-013) ; une seule organisation cliente |
 | Q-N06 | Edge Transport | **Close** : sans objet |
 
+## À CONFIRMER EN PRIORITÉ
+
+**Q-I16 — Priorité V1.** Proposition (ADR-014) :
+- **V1 = mode poste** : signature forcée dans Outlook par des compléments et un agent, sans passerelle ;
+- **V2 = passerelle**, pour les autres logiciels.
+
+Confirmez-vous ce recentrage ?
+
+**Q-B05 — Laboratoire minimal.** Pouvez-vous créer le tenant d'essai Microsoft 365 et préparer un PC Windows avec Outlook, en suivant `lab/GUIDE_LABO_M365.md` ? Comptez environ 1 heure, gratuit pendant 1 mois.
+
 ## BLOQUANT (pour les POC d'intégration ; les POC locaux avancent sans)
 
 **Q-B02 — Environnements de test.**

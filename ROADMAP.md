@@ -5,6 +5,15 @@ Dernière mise à jour : 2026-11-17 — **réorientation multi-plateforme (ADR-0
 
 Règle : aucun développement massif (phases 2+) avant la porte **G1** (passerelle sûre, cf. `docs/POC_PLAN.md`).
 
+> **Priorisation proposée (ADR-014, en attente de confirmation)** : V1 = **mode poste** (signature forcée dans Outlook, sans passerelle), testable avec un simple tenant d'essai Microsoft 365 (`lab/GUIDE_LABO_M365.md`). La passerelle (P1.4 → P1.9, phase 3) passe en V2. Ordre de travail : P1.1 → P1.3 (sans labo), puis POC O1/O2/O3 sur le tenant d'essai, puis phases 2, 4 (connecteurs Outlook) et 5.
+
+| ID | Chantier (mode poste) | Statut | Dépendances | Résultat attendu | Bloqueurs |
+|---|---|---|---|---|---|
+| PO.1 | Tenant d'essai Microsoft 365 + PC Windows | TODO | — | Labo selon `lab/GUIDE_LABO_M365.md` | Commanditaire |
+| PO.2 | POC O1 — complément web Outlook (insertion + contrôle à l'envoi) | TODO | P1.2, PO.1 | Rapport + complément prototype | PO.1 |
+| PO.3 | POC O2 — complément COM Outlook classique (`ItemSend`) | TODO | P1.2, PO.1 | Rapport + prototype | PO.1 |
+| PO.4 | POC O3 — agent poste (fichiers, signatures par défaut, réécriture) | TODO | P1.2, PO.1 | Rapport + prototype | PO.1 |
+
 ## Phase 0 — Cadrage
 
 | ID | Chantier | Statut | Résultat | Bloqueurs |
