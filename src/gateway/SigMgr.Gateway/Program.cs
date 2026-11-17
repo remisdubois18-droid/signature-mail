@@ -18,12 +18,16 @@ namespace SigMgr.Gateway.Host;
 /// Passerelle de signature (ADR-011) — module milter à brancher sur Postfix.
 /// <code>
 /// SigMgr.Gateway run    --listen 127.0.0.1:8892 --store DIR --trusted-key FICHIER --installation ID
-///                       [--secret-file FICHIER] [--internal-domains a.fr,b.fr] [--budget-ms 2000]
+///                       [--secret-file FICHIER] [--submission-token-file FICHIER] [--internal-domains a.fr,b.fr]
+///                       [--budget-ms 2000] [--dkim off]
 /// SigMgr.Gateway import --store DIR --package DIR --trusted-key FICHIER --installation ID
-/// SigMgr.Gateway dkim-keygen --store DIR --domain exemple.fr --selector sigmgr-gw1 [--bits 2048]
-/// SigMgr.Gateway dkim-records --store DIR
+/// SigMgr.Gateway token  --store DIR [--file FICHIER]                    (affiche le jeton de soumission, le crée au besoin)
+/// SigMgr.Gateway dkim-keygen   --store DIR --domain exemple.fr [--selector S] [--bits 2048] [--rotate] [--if-missing]
+/// SigMgr.Gateway dkim-activate --store DIR --domain exemple.fr          (met en service la clé de rotation)
+/// SigMgr.Gateway dkim-records  --store DIR
 /// </code>
-/// La signature DKIM est active dès qu'une clé existe pour le domaine de l'expéditeur (désactivable : --dkim off).
+/// La signature DKIM est active dès qu'une clé existe pour le domaine de l'expéditeur (désactivable : --dkim off) ;
+/// les clés sont rechargées à chaud. Avec --submission-token-file, tout message sans jeton valide est refusé (T-33).
 /// </summary>
 public static class Program
 {
@@ -40,7 +44,9 @@ public static class Program
             {
                 "run" => await RunAsync(options).ConfigureAwait(false),
                 "import" => Import(options),
+                "token" => Token(options),
                 "dkim-keygen" => DkimKeygen(options),
+                "dkim-activate" => DkimActivate(options),
                 "dkim-records" => DkimRecords(options),
                 _ => Usage(),
             };
@@ -49,6 +55,11 @@ public static class Program
         {
             await Console.Error.WriteLineAsync(ex.Message).ConfigureAwait(false);
             return 2;
+        }
+        catch (InvalidOperationException ex)
+        {
+            await Console.Error.WriteLineAsync(ex.Message).ConfigureAwait(false);
+            return 1;
         }
     }
 
@@ -60,6 +71,8 @@ public static class Program
         var internalDomains = new HashSet<string>(
             (options.GetValueOrDefault("internal-domains") ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             StringComparer.OrdinalIgnoreCase);
+        string? tokenFile = options.GetValueOrDefault("submission-token-file");
+        SubmissionToken? token = tokenFile is null ? null : SubmissionToken.LoadOrCreate(tokenFile);
 
         using var provider = new PolicyProvider(store, packagePolicy, Log);
         provider.Reload();
@@ -69,9 +82,17 @@ public static class Program
             Log(new GatewayEvent("warning", "policy", "None", 0, null, null, "aucune politique active : les messages sont transmis inchangés"));
         }
 
-        using DkimSigningService? dkim = LoadDkim(options);
+        using DkimProvider? dkim = string.Equals(options.GetValueOrDefault("dkim"), "off", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : new DkimProvider(Required(options, "store"), Log);
+        dkim?.Reload();
+        dkim?.StartWatching(TimeSpan.FromSeconds(10));
+        Log(token is null
+            ? new GatewayEvent("warning", "submission", "Open", 0, null, null, "aucun jeton de soumission exigé : seul Postfix (adresses, certificats) contrôle le relais")
+            : new GatewayEvent("info", "submission", "TokenRequired", 0, null, null, "jeton de soumission exigé (en-tête " + SubmissionToken.HeaderName + ")"));
 
-        var processor = new PolicyMessageProcessor(() => provider.Current, new ProcessedStamp(secret), new SignatureApplierOptions { InternalDomains = internalDomains }, dkim);
+        var applierOptions = new SignatureApplierOptions { InternalDomains = internalDomains, SubmissionToken = token };
+        var processor = new PolicyMessageProcessor(() => provider.Current, new ProcessedStamp(secret), applierOptions, dkim is null ? null : () => dkim.Current);
         var milterOptions = new MilterOptions
         {
             ProcessingBudget = TimeSpan.FromMilliseconds(int.Parse(options.GetValueOrDefault("budget-ms") ?? "2000", CultureInfo.InvariantCulture)),
@@ -96,29 +117,6 @@ public static class Program
         return 0;
     }
 
-    private static DkimSigningService? LoadDkim(Dictionary<string, string> options)
-    {
-        if (string.Equals(options.GetValueOrDefault("dkim"), "off", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        IReadOnlyList<DkimKey> keys = DkimKeyStore.LoadAll(Required(options, "store"));
-        if (keys.Count == 0)
-        {
-            return null;
-        }
-
-        var dkim = new DkimSigningService(keys);
-        foreach ((string domain, string reason) in dkim.UnusableKeys)
-        {
-            Log(new GatewayEvent("critical", "dkim", "Unusable", 0, null, null, domain + " : " + reason + " — messages de ce domaine transmis sans modification"));
-        }
-
-        Log(new GatewayEvent("info", "dkim", "Loaded", 0, null, null, "domaines signés : " + string.Join(", ", dkim.Domains)));
-        return dkim;
-    }
-
     private static int Import(Dictionary<string, string> options)
     {
         var store = new PackageStore(Required(options, "store"));
@@ -131,31 +129,75 @@ public static class Program
         return result.IsValid ? 0 : 1;
     }
 
+    private static int Token(Dictionary<string, string> options)
+    {
+        string file = options.GetValueOrDefault("file") ?? Path.Combine(Required(options, "store"), "submission.token");
+        SubmissionToken token = SubmissionToken.LoadOrCreate(file);
+        Console.WriteLine("En-tête à ajouter par la règle de routage de la plateforme, avant l'envoi à la passerelle :");
+        Console.WriteLine("  " + SubmissionToken.HeaderName + ": " + token.Value);
+        return 0;
+    }
+
     private static int DkimKeygen(Dictionary<string, string> options)
     {
+        string store = Required(options, "store");
+        string domain = Required(options, "domain").Trim().TrimEnd('.').ToLowerInvariant();
+        if (options.ContainsKey("if-missing"))
+        {
+            DkimKey[] existing = DkimKeyStore.ListWithPending(store).Where(k => k.Domain == domain).ToArray();
+            if (existing.Length > 0)
+            {
+                Console.WriteLine("Clé DKIM déjà présente pour " + domain + " :");
+                PrintRecords(existing);
+                return 0;
+            }
+        }
+
         int bits = int.Parse(options.GetValueOrDefault("bits") ?? "2048", CultureInfo.InvariantCulture);
-        (DkimKey key, string txt) = DkimKeyStore.Generate(Required(options, "store"), Required(options, "domain"), Required(options, "selector"), bits);
-        Console.WriteLine("Clé créée : " + key.PrivateKeyPath);
+        string selector = options.GetValueOrDefault("selector") ?? DkimKeyStore.DefaultSelector(DateTimeOffset.UtcNow);
+        (DkimKey key, string txt) = DkimKeyStore.Generate(store, domain, selector, bits, options.ContainsKey("rotate"));
+        Console.WriteLine((key.IsPending ? "Clé de rotation créée (pas encore utilisée) : " : "Clé créée et active : ") + key.PrivateKeyPath);
         Console.WriteLine("Enregistrement DNS à publier (type TXT) :");
         Console.WriteLine("  " + key.DnsName);
         Console.WriteLine("  \"" + txt + "\"");
+        if (key.IsPending)
+        {
+            Console.WriteLine("Une fois l'enregistrement publié et visible : dkim-activate --domain " + domain);
+        }
+
+        return 0;
+    }
+
+    private static int DkimActivate(Dictionary<string, string> options)
+    {
+        (DkimKey activated, DkimKey? retired) = DkimKeyStore.Activate(Required(options, "store"), Required(options, "domain"));
+        Console.WriteLine("Clé " + activated.Selector + " en service pour " + activated.Domain + " (prise en compte par la passerelle sous 10 s).");
+        if (retired is not null)
+        {
+            Console.WriteLine("Ancienne clé " + retired.Selector + " retirée : laissez son enregistrement DNS (" + retired.DnsName + ") publié quelques jours.");
+        }
+
         return 0;
     }
 
     private static int DkimRecords(Dictionary<string, string> options)
     {
-        IReadOnlyList<DkimKey> keys = DkimKeyStore.LoadAll(Required(options, "store"));
+        IReadOnlyList<DkimKey> keys = DkimKeyStore.ListWithPending(Required(options, "store"));
         if (keys.Count == 0)
         {
             Console.WriteLine("Aucune clé DKIM.");
         }
 
+        PrintRecords(keys);
+        return 0;
+    }
+
+    private static void PrintRecords(IEnumerable<DkimKey> keys)
+    {
         foreach (DkimKey key in keys)
         {
-            Console.WriteLine(key.DnsName + " TXT \"" + DkimKeyStore.DnsTxtValue(key) + "\"");
+            Console.WriteLine(key.DnsName + " TXT \"" + DkimKeyStore.DnsTxtValue(key) + "\"" + (key.IsPending ? "   (rotation en attente)" : string.Empty));
         }
-
-        return 0;
     }
 
     private static PackagePolicy Policy(Dictionary<string, string> options)
@@ -208,12 +250,14 @@ public static class Program
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
         {
-            if (!args[i].StartsWith("--", StringComparison.Ordinal) || i + 1 >= args.Length)
+            if (!args[i].StartsWith("--", StringComparison.Ordinal) || args[i].Length == 2)
             {
                 throw new ArgumentException("Argument invalide : " + args[i]);
             }
 
-            options[args[i][2..]] = args[++i];
+            // Option sans valeur (--rotate, --if-missing) si l'argument suivant est une autre option.
+            bool flag = i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal);
+            options[args[i][2..]] = flag ? "true" : args[++i];
         }
 
         return options;
@@ -224,7 +268,7 @@ public static class Program
 
     private static int Usage()
     {
-        Console.Error.WriteLine("Usage : SigMgr.Gateway run|import|dkim-keygen|dkim-records --store DIR [...] (voir docs/GUIDE_PASSERELLE.md)");
+        Console.Error.WriteLine("Usage : SigMgr.Gateway run|import|token|dkim-keygen|dkim-activate|dkim-records --store DIR [...] (voir docs/GUIDE_PASSERELLE.md)");
         return 2;
     }
 

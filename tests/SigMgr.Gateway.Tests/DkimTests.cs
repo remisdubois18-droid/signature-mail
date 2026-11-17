@@ -74,10 +74,10 @@ public sealed class DkimTests : IDisposable
     }
 
     /// <summary>Signe un message brut tel quel (sans la logique de signature de mail) puis le vérifie.</summary>
-    private bool SignAndVerifyRaw(string raw)
+    private bool SignAndVerifyRaw(string raw, DkimSigningService? with = null)
     {
         var mail = new RawMail(raw);
-        string? value = service.Sign(mail.Headers, mail.Body);
+        string? value = (with ?? service).Sign(mail.Headers, mail.Body);
         Assert.NotNull(value);
         string signed = "DKIM-Signature: " + value!.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n" + raw;
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(signed));
@@ -221,6 +221,53 @@ public sealed class DkimTests : IDisposable
         using var dkim = new DkimSigningService(DkimKeyStore.LoadAll(store));
         Assert.Contains("repris.example", dkim.Domains);
         Assert.Equal(DkimKeyStore.DnsTxtValue(new DkimKey("repris.example", "ancien", Path.Combine(directory, "ancien.pem"))), "v=DKIM1; k=rsa; p=" + Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo()));
+    }
+
+    [Fact]
+    public void Rotation_cle_en_attente_puis_activation_rechargee_a_chaud()
+    {
+        var events = new List<SigMgr.Gateway.Milter.GatewayEvent>();
+        using var provider = new DkimProvider(store, events.Add);
+        Assert.True(provider.Reload());
+        Assert.False(provider.Reload());
+        Assert.Equal("sigmgr-gw1", Tag(SignWith(provider.Current!), "s"));
+
+        // Deuxième clé : refusée sans --rotate, créée « en attente » avec, sans effet sur la signature.
+        Assert.Throws<InvalidOperationException>(() => DkimKeyStore.Generate(store, "exemple.fr", "sigmgr-gw2"));
+        (DkimKey next, string txt) = DkimKeyStore.Generate(store, "exemple.fr", "sigmgr-gw2", rotate: true);
+        Assert.True(next.IsPending);
+        Assert.Throws<InvalidOperationException>(() => DkimKeyStore.Generate(store, "exemple.fr", "sigmgr-gw3", rotate: true));
+        Assert.Equal(["sigmgr-gw1", "sigmgr-gw2"], DkimKeyStore.ListWithPending(store).Select(k => k.Selector));
+        Assert.False(provider.Reload());
+
+        // Activation (après publication DNS) : la nouvelle clé signe, l'ancienne est rangée.
+        dns[next.DnsName] = txt;
+        (DkimKey activated, DkimKey? retired) = DkimKeyStore.Activate(store, "exemple.fr");
+        Assert.Equal("sigmgr-gw2", activated.Selector);
+        Assert.Equal("sigmgr-gw1", retired!.Selector);
+        Assert.True(File.Exists(retired.PrivateKeyPath));
+        Assert.True(provider.Reload());
+        Assert.Equal("sigmgr-gw2", Tag(SignWith(provider.Current!), "s"));
+        Assert.True(SignAndVerifyRaw("From: alice@exemple.fr\r\nSubject: s\r\n\r\nBonjour\r\n", provider.Current));
+
+        // Un sélecteur ne se réutilise jamais ; pas d'activation sans clé en attente.
+        Assert.Throws<InvalidOperationException>(() => DkimKeyStore.Generate(store, "exemple.fr", "sigmgr-gw1", rotate: true));
+        Assert.Throws<InvalidOperationException>(() => DkimKeyStore.Activate(store, "exemple.fr"));
+        Assert.Contains(events, e => e.Event == "dkim" && e.Detail!.Contains("exemple.fr (sigmgr-gw2)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Selecteur_par_defaut_unique_et_valide()
+    {
+        string a = DkimKeyStore.DefaultSelector(new DateTimeOffset(2026, 11, 17, 0, 0, 0, TimeSpan.Zero));
+        Assert.Matches("^sigmgr-202611-[0-9a-f]{4}$", a);
+        DkimKeyStore.Generate(store, "autre.example", a);
+    }
+
+    private static string SignWith(DkimSigningService dkim)
+    {
+        var mail = new RawMail("From: alice@exemple.fr\r\nSubject: s\r\n\r\nBonjour\r\n");
+        return dkim.Sign(mail.Headers, mail.Body)!;
     }
 
     [Fact]

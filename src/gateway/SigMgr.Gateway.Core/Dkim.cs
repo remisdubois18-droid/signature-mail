@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using MimeKit;
 
 namespace SigMgr.Gateway;
@@ -13,37 +14,51 @@ namespace SigMgr.Gateway;
 /// <summary>Clé DKIM d'un domaine, identifiée par son sélecteur.</summary>
 /// <param name="Domain">Domaine signataire (d=).</param>
 /// <param name="Selector">Sélecteur (s=) : un par instance de passerelle, la clé privée ne quitte jamais sa machine.</param>
-/// <param name="PrivateKeyPath">Fichier PEM PKCS#8, lisible par le seul compte de la passerelle.</param>
+/// <param name="PrivateKeyPath">Fichier PEM, lisible par le seul compte de la passerelle.</param>
 public sealed record DkimKey(string Domain, string Selector, string PrivateKeyPath)
 {
     /// <summary>Nom de l'enregistrement DNS TXT à publier.</summary>
     public string DnsName => Selector + "._domainkey." + Domain;
+
+    /// <summary>Clé de rotation générée, pas encore utilisée pour signer (en attente de publication DNS).</summary>
+    public bool IsPending => PrivateKeyPath.EndsWith(DkimKeyStore.PendingExtension, StringComparison.Ordinal);
 }
 
 /// <summary>
-/// Clés DKIM de la passerelle : <c>&lt;stockage&gt;/dkim/&lt;domaine&gt;/&lt;sélecteur&gt;.pem</c>.
+/// Clés DKIM de la passerelle : <c>&lt;stockage&gt;/dkim/&lt;domaine&gt;/&lt;sélecteur&gt;.pem</c> (clé active),
+/// <c>&lt;sélecteur&gt;.pem.next</c> (rotation en attente), <c>retired/</c> (anciennes clés, conservées).
 /// Une paire de clés par domaine et par instance (sélecteur distinct) : en haute disponibilité, chaque instance
 /// publie son propre enregistrement DNS, aucune clé privée n'est copiée d'une machine à l'autre.
+/// <para>
+/// Rotation sans interruption : <c>dkim-keygen --rotate</c> crée la clé en attente et affiche l'enregistrement DNS ;
+/// une fois celui-ci publié, <c>dkim-activate</c> la met en service (la passerelle la recharge à chaud) et range
+/// l'ancienne, dont l'enregistrement DNS doit rester publié quelques jours (messages en transit).
+/// </para>
 /// </summary>
 public static partial class DkimKeyStore
 {
+    public const string PendingExtension = ".pem.next";
+    private const string ActiveExtension = ".pem";
+
     [GeneratedRegex("^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$", RegexOptions.CultureInvariant)]
     private static partial Regex DomainPattern();
 
     [GeneratedRegex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", RegexOptions.CultureInvariant)]
     private static partial Regex SelectorPattern();
 
-    /// <summary>Génère une clé RSA (2048 bits par défaut) et renvoie la valeur TXT à publier dans le DNS.</summary>
-    public static (DkimKey Key, string DnsTxtValue) Generate(string storeRoot, string domain, string selector, int bits = 2048)
+    /// <summary>Sélecteur par défaut, unique par génération (pas de collision entre instances) : sigmgr-AAAAMM-xxxx.</summary>
+    public static string DefaultSelector(DateTimeOffset now) =>
+        "sigmgr-" + now.ToString("yyyyMM", CultureInfo.InvariantCulture) + "-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(2));
+
+    /// <summary>
+    /// Génère une clé RSA (2048 bits par défaut) et renvoie la valeur TXT à publier dans le DNS. Si le domaine a déjà
+    /// une clé active, <paramref name="rotate"/> est exigé : la nouvelle clé est alors créée « en attente ».
+    /// </summary>
+    public static (DkimKey Key, string DnsTxtValue) Generate(string storeRoot, string domain, string selector, int bits = 2048, bool rotate = false)
     {
         ArgumentNullException.ThrowIfNull(storeRoot);
-        domain = (domain ?? string.Empty).Trim().ToLowerInvariant();
+        domain = NormalizeDomain(domain);
         selector = (selector ?? string.Empty).Trim().ToLowerInvariant();
-        if (!DomainPattern().IsMatch(domain))
-        {
-            throw new ArgumentException("Domaine invalide : " + domain, nameof(domain));
-        }
-
         if (!SelectorPattern().IsMatch(selector))
         {
             throw new ArgumentException("Sélecteur invalide (lettres minuscules, chiffres, tirets) : " + selector, nameof(selector));
@@ -56,25 +71,72 @@ public static partial class DkimKeyStore
 
         string directory = Path.Combine(storeRoot, "dkim", domain);
         Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, selector + ".pem");
-        if (File.Exists(path))
+        if (File.Exists(Path.Combine(directory, selector + ActiveExtension)) || File.Exists(Path.Combine(directory, selector + PendingExtension))
+            || File.Exists(Path.Combine(directory, "retired", selector + ActiveExtension)))
         {
-            throw new InvalidOperationException("Une clé existe déjà pour ce domaine et ce sélecteur : " + path);
+            throw new InvalidOperationException("Sélecteur déjà utilisé pour " + domain + " : " + selector + " (un sélecteur ne se réutilise jamais).");
         }
 
+        List<string> active = Files(directory, ActiveExtension);
+        if (active.Count > 0 && !rotate)
+        {
+            throw new InvalidOperationException("Le domaine " + domain + " a déjà une clé active (sélecteur " + SelectorOf(active[0], ActiveExtension)
+                + "). Pour la remplacer : --rotate, puis dkim-activate une fois l'enregistrement DNS publié.");
+        }
+
+        if (active.Count > 0 && Files(directory, PendingExtension).Count > 0)
+        {
+            throw new InvalidOperationException("Une rotation est déjà en attente pour " + domain + " : terminez-la avec dkim-activate.");
+        }
+
+        string path = Path.Combine(directory, selector + (active.Count > 0 ? PendingExtension : ActiveExtension));
+        string temporary = Path.Combine(directory, "." + selector + ".tmp");
         using RSA rsa = RSA.Create(bits);
-        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         {
             if (!OperatingSystem.IsWindows())
             {
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }
 
             stream.Write(Encoding.ASCII.GetBytes(rsa.ExportPkcs8PrivateKeyPem()));
         }
 
-        var key = new DkimKey(domain, selector, path);
-        return (key, DnsTxtValue(rsa));
+        File.Move(temporary, path); // la passerelle ne voit jamais un fichier à moitié écrit
+        return (new DkimKey(domain, selector, path), DnsTxtValue(rsa));
+    }
+
+    /// <summary>
+    /// Met en service la clé en attente du domaine et range l'ancienne dans <c>retired/</c>. La nouvelle est activée
+    /// avant le retrait de l'ancienne : le domaine n'est jamais sans clé.
+    /// </summary>
+    public static (DkimKey Activated, DkimKey? Retired) Activate(string storeRoot, string domain)
+    {
+        ArgumentNullException.ThrowIfNull(storeRoot);
+        domain = NormalizeDomain(domain);
+        string directory = Path.Combine(storeRoot, "dkim", domain);
+        List<string> pending = Directory.Exists(directory) ? Files(directory, PendingExtension) : [];
+        if (pending.Count == 0)
+        {
+            throw new InvalidOperationException("Aucune clé en attente pour " + domain + " (dkim-keygen --rotate d'abord).");
+        }
+
+        List<string> previous = Files(directory, ActiveExtension);
+        string selector = SelectorOf(pending[0], PendingExtension);
+        string target = Path.Combine(directory, selector + ActiveExtension);
+        File.Move(pending[0], target);
+
+        DkimKey? retired = null;
+        foreach (string file in previous)
+        {
+            string retiredDirectory = Path.Combine(directory, "retired");
+            Directory.CreateDirectory(retiredDirectory);
+            string destination = Path.Combine(retiredDirectory, Path.GetFileName(file));
+            File.Move(file, destination);
+            retired = new DkimKey(domain, SelectorOf(file, ActiveExtension), destination);
+        }
+
+        return (new DkimKey(domain, selector, target), retired);
     }
 
     /// <summary>Valeur TXT (v=DKIM1) correspondant à une clé existante.</summary>
@@ -86,16 +148,23 @@ public static partial class DkimKeyStore
         return DnsTxtValue(rsa);
     }
 
-    public static IReadOnlyList<DkimKey> LoadAll(string storeRoot)
+    /// <summary>Clés actives (celles qui signent), par domaine puis par sélecteur.</summary>
+    public static IReadOnlyList<DkimKey> LoadAll(string storeRoot) => Enumerate(storeRoot, ActiveExtension);
+
+    /// <summary>Clés actives et clés en attente (affichage des enregistrements DNS à publier).</summary>
+    public static IReadOnlyList<DkimKey> ListWithPending(string storeRoot) =>
+        [.. Enumerate(storeRoot, ActiveExtension), .. Enumerate(storeRoot, PendingExtension)];
+
+    private static List<DkimKey> Enumerate(string storeRoot, string extension)
     {
         ArgumentNullException.ThrowIfNull(storeRoot);
         string root = Path.Combine(storeRoot, "dkim");
+        var keys = new List<DkimKey>();
         if (!Directory.Exists(root))
         {
-            return [];
+            return keys;
         }
 
-        var keys = new List<DkimKey>();
         foreach (string domainDirectory in Directory.GetDirectories(root).OrderBy(d => d, StringComparer.Ordinal))
         {
             string domain = Path.GetFileName(domainDirectory);
@@ -104,20 +173,113 @@ public static partial class DkimKeyStore
                 continue;
             }
 
-            foreach (string file in Directory.GetFiles(domainDirectory, "*.pem").OrderBy(f => f, StringComparer.Ordinal))
+            foreach (string file in Files(domainDirectory, extension))
             {
-                string selector = Path.GetFileNameWithoutExtension(file);
-                if (SelectorPattern().IsMatch(selector))
-                {
-                    keys.Add(new DkimKey(domain, selector, file));
-                }
+                keys.Add(new DkimKey(domain, SelectorOf(file, extension), file));
             }
         }
 
         return keys;
     }
 
+    /// <summary>Fichiers de clé d'un répertoire de domaine portant exactement cette extension et un sélecteur valide.</summary>
+    private static List<string> Files(string directory, string extension) =>
+        Directory.GetFiles(directory)
+            .Where(f => f.EndsWith(extension, StringComparison.Ordinal) && SelectorPattern().IsMatch(SelectorOf(f, extension)))
+            .OrderBy(f => f, StringComparer.Ordinal)
+            .ToList();
+
+    private static string SelectorOf(string file, string extension)
+    {
+        string name = Path.GetFileName(file);
+        return name[..^extension.Length];
+    }
+
+    private static string NormalizeDomain(string domain)
+    {
+        domain = (domain ?? string.Empty).Trim().TrimEnd('.').ToLowerInvariant();
+        return DomainPattern().IsMatch(domain) ? domain : throw new ArgumentException("Domaine invalide : " + domain, nameof(domain));
+    }
+
     private static string DnsTxtValue(RSA rsa) => "v=DKIM1; k=rsa; p=" + Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo());
+}
+
+/// <summary>
+/// Clés DKIM rechargées à chaud (génération, rotation, retrait), hors du chemin des messages : la passerelle
+/// n'a pas à redémarrer, donc aucune fenêtre sans signature (R-22).
+/// </summary>
+public sealed class DkimProvider : IDisposable
+{
+    private readonly string storeRoot;
+    private readonly Action<Milter.GatewayEvent> log;
+    private readonly object gate = new();
+    private string? fingerprint;
+    private volatile DkimSigningService? current;
+    private Timer? timer;
+
+    public DkimProvider(string storeRoot, Action<Milter.GatewayEvent> log)
+    {
+        this.storeRoot = storeRoot ?? throw new ArgumentNullException(nameof(storeRoot));
+        this.log = log ?? throw new ArgumentNullException(nameof(log));
+    }
+
+    public DkimSigningService? Current => current;
+
+    /// <returns>Vrai si l'ensemble des clés actives a changé et a été rechargé.</returns>
+    public bool Reload()
+    {
+        lock (gate)
+        {
+            IReadOnlyList<DkimKey> keys = DkimKeyStore.LoadAll(storeRoot);
+            var print = new StringBuilder();
+            foreach (DkimKey key in keys)
+            {
+                var info = new FileInfo(key.PrivateKeyPath);
+                print.Append(key.PrivateKeyPath).Append(':').Append(info.Length).Append(':').Append(info.LastWriteTimeUtc.Ticks).Append('|');
+            }
+
+            string next = print.ToString();
+            if (next == fingerprint)
+            {
+                return false;
+            }
+
+            DkimSigningService? service = keys.Count == 0 ? null : new DkimSigningService(keys);
+            foreach ((string domain, string reason) in service?.UnusableKeys ?? new Dictionary<string, string>())
+            {
+                log(new Milter.GatewayEvent("critical", "dkim", "Unusable", 0, null, null, domain + " : " + reason + " — messages de ce domaine transmis sans modification"));
+            }
+
+            // L'instance précédente n'est pas libérée : un message peut être en cours de signature avec elle.
+            // Ses clés seront libérées par le ramasse-miettes (changement rare : génération ou rotation).
+            current = service;
+            fingerprint = next;
+            log(new Milter.GatewayEvent("info", "dkim", "Loaded", 0, null, null,
+                service is null ? "aucune clé DKIM" : "domaines signés : " + string.Join(", ", keys.Where(k => service.Domains.Contains(k.Domain)).Select(k => k.Domain + " (" + k.Selector + ")"))));
+            return true;
+        }
+    }
+
+    public void StartWatching(TimeSpan interval)
+    {
+        timer = new Timer(_ =>
+        {
+            try
+            {
+                Reload();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                log(new Milter.GatewayEvent("critical", "dkim", "Error", 0, null, null, ex.GetType().Name + " : " + ex.Message));
+            }
+        }, null, interval, interval);
+    }
+
+    public void Dispose()
+    {
+        timer?.Dispose();
+        current?.Dispose();
+    }
 }
 
 /// <summary>

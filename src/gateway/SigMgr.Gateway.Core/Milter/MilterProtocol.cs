@@ -42,6 +42,7 @@ internal static class MilterProtocol
     public const byte ReplyAddHeader = (byte)'h';
     public const byte ReplyChangeHeader = (byte)'m';
     public const byte ReplyInsertHeader = (byte)'i';
+    public const byte ReplyReplyCode = (byte)'y';
 
     // Actions demandées.
     public const uint ActionAddHeaders = 0x01;

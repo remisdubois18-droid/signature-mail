@@ -47,6 +47,9 @@ public enum ApplyOutcome
 
     /// <summary>Le domaine attend une signature DKIM impossible à produire : message laissé intact.</summary>
     SkippedDkimFailure,
+
+    /// <summary>Jeton de soumission absent ou invalide : message refusé (550 5.7.1), jamais signé.</summary>
+    RejectedUnauthorized,
 }
 
 public sealed class ApplyResult
@@ -80,6 +83,9 @@ public sealed class SignatureApplierOptions
 
     /// <summary>Domaines internes : si tous les destinataires y appartiennent, la signature n'est pas imposée (H-006). Vide = toujours imposer.</summary>
     public IReadOnlySet<string> InternalDomains { get; set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Jeton de soumission exigé (T-33) ; <c>null</c> = relais autorisé sur la seule base de Postfix (IP, certificat).</summary>
+    public SubmissionToken? SubmissionToken { get; set; }
 }
 
 /// <summary>
@@ -112,7 +118,8 @@ public sealed class SignatureApplier
         ArgumentNullException.ThrowIfNull(envelope);
 
         string messageId = (Header(headers, "Message-ID") ?? string.Empty).Trim();
-        var changes = new List<HeaderChange>();
+        // Le jeton de soumission ne doit jamais sortir de la passerelle (son contrôle a lieu avant, IMessageProcessor.IsAuthorized).
+        List<HeaderChange> changes = options.SubmissionToken is null ? [] : SubmissionToken.Removals(headers);
         int stampIndex = 0;
         bool validStamp = false;
         var forged = new List<int>();
@@ -136,7 +143,7 @@ public sealed class SignatureApplier
 
         if (validStamp)
         {
-            return new ApplyResult(ApplyOutcome.SkippedAlreadyProcessed, "déjà traité par la passerelle", null, [], null);
+            return new ApplyResult(ApplyOutcome.SkippedAlreadyProcessed, "déjà traité par la passerelle", null, changes, null);
         }
 
         // Tout en-tête de traitement non authentifié est retiré (du dernier au premier : les index restent valides).

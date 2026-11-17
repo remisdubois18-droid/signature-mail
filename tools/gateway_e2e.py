@@ -36,6 +36,8 @@ POSTFIX_LOG = "/var/log/sigmgr-e2e-postfix.log"  # Postfix n'accepte que /var ou
 RESULTS = []
 DKIM_SELECTOR = "sigmgr-e2e"
 DKIM_DNS = {}  # nom -> enregistrement TXT publié (DNS simulé)
+TOKEN = None  # jeton de soumission exigé par la passerelle (T-33), ajouté par message()
+HEADER_CHECKS = "/etc/postfix/sigmgr_smtp_header_checks"
 
 
 def dkim_valid(raw):
@@ -155,7 +157,11 @@ def configure_postfix(work):
         "local_header_rewrite_clients": "",
         "maillog_file": POSTFIX_LOG,
         "compatibility_level": "3.6",
+        # Le jeton de soumission ne sort jamais, même passerelle arrêtée (filet de sécurité en sortie).
+        "smtp_header_checks": "regexp:" + HEADER_CHECKS,
     }
+    with open(HEADER_CHECKS, "w", encoding="ascii") as f:
+        f.write("/^X-SigMgr-Token:/ IGNORE\n")
     if not os.path.exists("/etc/postfix/main.cf"):
         open("/etc/postfix/main.cf", "w").close()  # installation « sans configuration » : valeurs par défaut
     for key, value in settings.items():
@@ -197,6 +203,10 @@ class Gateway:
     def args(self):
         return ["--store", self.store, "--trusted-key", self.key, "--installation", self.installation]
 
+    def token(self):
+        out = run(["dotnet", self.dll, "token", "--store", self.store]).stdout
+        return next(l.split(":", 1)[1].strip() for l in out.splitlines() if l.strip().startswith("X-SigMgr-Token:"))
+
     def dkim_keygen(self, domain, selector):
         out = run(["dotnet", self.dll, "dkim-keygen", "--store", self.store, "--domain", domain, "--selector", selector]).stdout
         lines = [l.strip() for l in out.splitlines()]
@@ -210,7 +220,8 @@ class Gateway:
 
     def start(self):
         offset = os.path.getsize(self.log) if os.path.exists(self.log) else 0
-        self.proc = subprocess.Popen(["dotnet", self.dll, "run", "--listen", "127.0.0.1:%d" % MILTER_PORT] + self.args(),
+        self.proc = subprocess.Popen(["dotnet", self.dll, "run", "--listen", "127.0.0.1:%d" % MILTER_PORT,
+                                      "--submission-token-file", os.path.join(self.store, "submission.token")] + self.args(),
                                      stdout=open(self.log, "a"), stderr=subprocess.STDOUT)
         # Prêt = la passerelle elle-même a annoncé son écoute (et non un autre processus sur le port).
         deadline = time.time() + 30
@@ -269,10 +280,12 @@ def send(raw, sender, recipient="client@externe.example"):
         smtp.sendmail(sender, [recipient], raw.encode("utf-8") if isinstance(raw, str) else raw)
 
 
-def message(case, sender, body_headers, body, extra_headers=""):
-    return ("From: %s\r\nTo: client@externe.example\r\nSubject: Test %s\r\nMessage-ID: <%s-%d@exemple.fr>\r\n"
+def message(case, sender, body_headers, body, extra_headers="", token=True):
+    # Le jeton est ajouté comme le ferait la règle de routage de la plateforme du client.
+    token_header = "X-SigMgr-Token: %s\r\n" % TOKEN if token and TOKEN else ""
+    return ("%sFrom: %s\r\nTo: client@externe.example\r\nSubject: Test %s\r\nMessage-ID: <%s-%d@exemple.fr>\r\n"
             "X-Test-Case: %s\r\nMIME-Version: 1.0\r\n%s%s\r\n%s" % (
-                sender, case, case, random.randint(0, 10**9), case, extra_headers, body_headers, body))
+                token_header, sender, case, case, random.randint(0, 10**9), case, extra_headers, body_headers, body))
 
 
 def parts(raw):
@@ -297,6 +310,21 @@ def scenarios(gateway, sink_timeout=30):
     check("nouveau message HTML signé", "Alice Martin" in html and "sm1-b." in html)
     check("tampon de traitement présent", msg.get("X-SigMgr-Processed", "").startswith("v1;"))
     check("DKIM valide chez le destinataire (message modifié)", dkim_valid(SINK.wait_for("X-Test-Case: html", sink_timeout)))
+    check("jeton de soumission retiré", b"X-SigMgr-Token" not in SINK.wait_for("X-Test-Case: html", sink_timeout))
+
+    # Relais refusé sans jeton (autre client de la même plateforme, T-33) : 550, rien n'est délivré.
+    try:
+        send(message("notoken", "Usurpateur <pdg@exemple.fr>", "Content-Type: text/plain\r\n", "Relais ?\r\n", token=False), "pdg@exemple.fr")
+        refused = ""
+    except smtplib.SMTPDataError as ex:
+        refused = "%d %s" % (ex.smtp_code, ex.smtp_error.decode(errors="replace"))
+    check("message sans jeton refusé (550 5.7.1)", refused.startswith("550 5.7.1"), refused or "accepté")
+    try:
+        SINK.wait_for("X-Test-Case: notoken", 3)
+        delivered = True
+    except TimeoutError:
+        delivered = False
+    check("message sans jeton jamais délivré", not delivered)
 
     alt = ("Content-Type: multipart/alternative; boundary=\"alt\"\r\n", "--alt\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nBonjour\r\n"
            "--alt\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Bonjour</p>\r\n--alt--\r\n")
@@ -360,6 +388,7 @@ def fail_open(gateway):
     send(message("down", ALICE, "Content-Type: text/plain; charset=utf-8\r\n", "Passerelle arrêtée\r\n"), "alice.martin@exemple.fr")
     msg, _, text = parts(SINK.wait_for("X-Test-Case: down", 60))
     check("message délivré malgré la passerelle arrêtée", "Passerelle arrêtée" in text and "Alice Martin" not in text, "%.1fs" % (time.time() - t0))
+    check("jeton retiré par Postfix quand la passerelle est arrêtée", msg.get("X-SigMgr-Token") is None)
 
     print("Passerelle bloquée (ne répond plus) :")
     hang = HangingMilter()
@@ -439,6 +468,8 @@ def main():
     gateway = Gateway(args.gateway_dll, args.work, installation, key)
     print("  " + gateway.import_package(os.path.join(ws, "publications", str(version), "package")))
     print("  clé DKIM : " + gateway.dkim_keygen("exemple.fr", DKIM_SELECTOR))
+    global TOKEN
+    TOKEN = gateway.token()
     gateway.start()
     configure_postfix(args.work)
     try:

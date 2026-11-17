@@ -85,29 +85,46 @@ public sealed class PolicyMessageProcessor : IMessageProcessor
     private readonly Func<GatewayPolicy?> policy;
     private readonly ProcessedStamp stamp;
     private readonly SignatureApplierOptions options;
-    private readonly DkimSigningService? dkim;
+    private readonly Func<DkimSigningService?> dkim;
     private SignatureApplier? applier;
+    private DkimSigningService? applierDkim;
 
-    public PolicyMessageProcessor(Func<GatewayPolicy?> policy, ProcessedStamp stamp, SignatureApplierOptions options, DkimSigningService? dkim = null)
+    /// <param name="dkim">Signature DKIM courante (rechargée à chaud par <see cref="DkimProvider"/>) ; <c>null</c> = sans DKIM.</param>
+    public PolicyMessageProcessor(Func<GatewayPolicy?> policy, ProcessedStamp stamp, SignatureApplierOptions options, Func<DkimSigningService?>? dkim = null)
     {
-        this.dkim = dkim;
+        this.dkim = dkim ?? (static () => null);
         this.policy = policy ?? throw new ArgumentNullException(nameof(policy));
         this.stamp = stamp ?? throw new ArgumentNullException(nameof(stamp));
         this.options = options ?? throw new ArgumentNullException(nameof(options));
     }
+
+    public bool IsAuthorized(IReadOnlyList<HeaderField> headers) => options.SubmissionToken?.IsValid(headers) ?? true;
 
     public ApplyResult Process(IReadOnlyList<HeaderField> headers, byte[] body, MessageEnvelope envelope)
     {
         GatewayPolicy? currentPolicy = policy();
         if (currentPolicy is null)
         {
+            List<HeaderChange> changes = options.SubmissionToken is null ? [] : SubmissionToken.Removals(headers);
             HeaderChange? stampOnly = FailureStamp(headers);
-            return new ApplyResult(ApplyOutcome.SkippedNoAssignment, "aucune politique active : message transmis inchangé", null, stampOnly is null ? [] : [stampOnly], null);
+            if (stampOnly is not null)
+            {
+                changes.Add(stampOnly);
+            }
+
+            return new ApplyResult(ApplyOutcome.SkippedNoAssignment, "aucune politique active : message transmis inchangé", null, changes, null);
         }
 
-        SignatureApplier current = applier is not null && applier.PolicyVersion == currentPolicy.Version
-            ? applier
-            : applier = new SignatureApplier(currentPolicy, stamp, options, dkim);
+        // Une instance d'applicateur par couple (politique, clés DKIM) ; remplacée quand l'un des deux change.
+        DkimSigningService? currentDkim = dkim();
+        SignatureApplier? current = applier;
+        if (current is null || current.PolicyVersion != currentPolicy.Version || !ReferenceEquals(applierDkim, currentDkim))
+        {
+            current = new SignatureApplier(currentPolicy, stamp, options, currentDkim);
+            applierDkim = currentDkim;
+            applier = current;
+        }
+
         return current.Apply(headers, body, envelope);
     }
 

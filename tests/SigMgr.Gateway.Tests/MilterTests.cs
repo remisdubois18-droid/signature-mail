@@ -77,7 +77,7 @@ public sealed class MilterTests
         {
             DkimKeyStore.Generate(store, "exemple.fr", "sigmgr-gw1");
             using var dkim = new DkimSigningService(DkimKeyStore.LoadAll(store));
-            var processor = new PolicyMessageProcessor(() => TestPolicy.Policy, new ProcessedStamp(TestPolicy.Secret), new SignatureApplierOptions(), dkim);
+            var processor = new PolicyMessageProcessor(() => TestPolicy.Policy, new ProcessedStamp(TestPolicy.Secret), new SignatureApplierOptions(), () => dkim);
             (MilterServer server, _) = await StartAsync(processor);
             await using (server)
             {

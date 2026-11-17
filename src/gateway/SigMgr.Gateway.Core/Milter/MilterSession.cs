@@ -13,6 +13,12 @@ namespace SigMgr.Gateway.Milter;
 /// <summary>Traitement d'un message par la passerelle (abstraction testable de la politique courante).</summary>
 public interface IMessageProcessor
 {
+    /// <summary>
+    /// Autorisation de relais (jeton de soumission, T-33), contrôlée avant tout traitement, y compris pour un
+    /// message trop volumineux. Un refus n'est pas un échec : c'est le seul cas où la passerelle rejette un message.
+    /// </summary>
+    bool IsAuthorized(IReadOnlyList<HeaderField> headers) => true;
+
     ApplyResult Process(IReadOnlyList<HeaderField> headers, byte[] body, MessageEnvelope envelope);
 
     /// <summary>Tampon à apposer quand le traitement a échoué (évite les boucles de routage, ADR-012).</summary>
@@ -170,6 +176,24 @@ internal sealed class MilterSession : IDisposable
         IReadOnlyList<HeaderField> snapshotHeaders = headers.ToList();
         MessageEnvelope snapshotEnvelope = envelope;
         byte[] snapshotBody = body.ToArray();
+
+        bool authorized;
+        try
+        {
+            authorized = processor.IsAuthorized(snapshotHeaders);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            authorized = false;
+            detail = ex.GetType().Name;
+        }
+
+        if (!authorized)
+        {
+            await MilterProtocol.WriteAsync(stream, MilterProtocol.ReplyReplyCode, MilterProtocol.JoinNul("550 5.7.1 Relay denied: missing or invalid submission token"), cancellationToken).ConfigureAwait(false);
+            log(new GatewayEvent("warning", "message", nameof(ApplyOutcome.RejectedUnauthorized), watch.Elapsed.TotalMilliseconds, null, queueId, "jeton de soumission absent ou invalide : message refusé" + (detail is null ? string.Empty : " (" + detail + ")")));
+            return;
+        }
 
         if (tooLarge)
         {
