@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+using SigMgr.Publishing;
+using SigMgr.Rendering;
+using SigMgr.Rules;
+using SigMgr.Signature.Core.Packaging;
+
+namespace SigMgr.Server.Workspace;
+
+/// <summary>
+/// Stockage local en fichiers JSON (mode poste, ADR-016). Écritures atomiques (fichier temporaire puis
+/// renommage) et sérialisées par un verrou : aucune corruption en cas d'arrêt brutal.
+/// La base PostgreSQL du mode serveur (ADR-003) remplacera cette implémentation derrière la même façade.
+/// </summary>
+public sealed class WorkspaceStore : IDisposable
+{
+    public static readonly JsonSerializerOptions Json = CreateJsonOptions();
+
+    private readonly SemaphoreSlim gate = new(1, 1);
+    private readonly KeyStore keys;
+
+    public WorkspaceStore(string root)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        Root = Path.GetFullPath(root);
+        Directory.CreateDirectory(Root);
+        Directory.CreateDirectory(PublicationsRoot);
+        keys = new KeyStore(Path.Combine(Root, "keys"));
+        Initialize();
+    }
+
+    public string Root { get; }
+
+    private string PublicationsRoot => Path.Combine(Root, "publications");
+
+    public static JsonSerializerOptions CreateJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            WriteIndented = true,
+            AllowOutOfOrderMetadataProperties = true,
+        };
+        options.Converters.Add(new JsonStringEnumConverter());
+        return options;
+    }
+
+    public void Dispose() => gate.Dispose();
+
+    public WorkspaceInfo Info => Read<WorkspaceInfo>("workspace.json") ?? throw new InvalidOperationException("Espace de travail non initialisé.");
+
+    public List<DirectoryRecord> GetDirectory() => Read<List<DirectoryRecord>>("directory.json") ?? [];
+
+    public Dictionary<string, SignatureTemplate> GetTemplates() =>
+        Read<Dictionary<string, SignatureTemplate>>("templates.json") ?? new Dictionary<string, SignatureTemplate>(StringComparer.Ordinal);
+
+    public List<SignatureRule> GetRules() => Read<List<SignatureRule>>("rules.json") ?? [];
+
+    public async Task ReplaceDirectoryAsync(IReadOnlyList<DirectoryRecord> records)
+    {
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Write("directory.json", records);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public async Task SaveTemplateAsync(SignatureTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Dictionary<string, SignatureTemplate> templates = GetTemplates();
+            templates[template.Id] = template;
+            Write("templates.json", templates);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <returns>Faux si le modèle est encore utilisé par une règle.</returns>
+    public async Task<bool> DeleteTemplateAsync(string id)
+    {
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (GetRules().Any(r => string.Equals(r.TemplateId, id, StringComparison.Ordinal)))
+            {
+                return false;
+            }
+
+            Dictionary<string, SignatureTemplate> templates = GetTemplates();
+            templates.Remove(id);
+            Write("templates.json", templates);
+            return true;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public async Task SaveRulesAsync(IReadOnlyList<SignatureRule> rules)
+    {
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Write("rules.json", rules);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public PublicationInput BuildInput(long version) => new()
+    {
+        InstallationId = Info.InstallationId,
+        Version = version,
+        Templates = GetTemplates(),
+        Rules = GetRules(),
+        Directory = GetDirectory().Select(r => r.ToEntry()).ToList(),
+    };
+
+    /// <summary>Compile, signe et enregistre une nouvelle publication (version précédente + 1).</summary>
+    public async Task<PublicationSummary> PublishAsync()
+    {
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            WorkspaceInfo info = Info;
+            long version = info.LastPublishedVersion + 1;
+            PublicationResult result = PublicationCompiler.Compile(BuildInput(version));
+
+            string versionDir = Path.Combine(PublicationsRoot, version.ToString(CultureInfo.InvariantCulture));
+            string staging = versionDir + ".tmp-" + Guid.NewGuid().ToString("N");
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            using (ECDsa key = keys.LoadOrCreate(out string keyId))
+            {
+                PublicationCompiler.WritePackage(result, Path.Combine(staging, "package"), info.InstallationId, key, keyId, now);
+            }
+
+            var summary = new PublicationSummary
+            {
+                Version = version,
+                PublishedAtUtc = now,
+                Addresses = result.Assignments.Count,
+                Variants = result.Variants.Count,
+                WithoutSignature = result.Assignments.Count(a => a.VariantId is null),
+                Warnings = [.. result.Warnings],
+            };
+            File.WriteAllText(Path.Combine(staging, "summary.json"), JsonSerializer.Serialize(summary, Json));
+            Directory.Move(staging, versionDir);
+
+            info.LastPublishedVersion = version;
+            Write("workspace.json", info);
+            return summary;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public List<PublicationSummary> GetPublications()
+    {
+        var list = new List<PublicationSummary>();
+        foreach (string dir in Directory.GetDirectories(PublicationsRoot))
+        {
+            string file = Path.Combine(dir, "summary.json");
+            if (File.Exists(file) && JsonSerializer.Deserialize<PublicationSummary>(File.ReadAllText(file), Json) is { } summary)
+            {
+                list.Add(summary);
+            }
+        }
+
+        return [.. list.OrderByDescending(p => p.Version)];
+    }
+
+    public string PackageDirectory(long version) =>
+        Path.Combine(PublicationsRoot, version.ToString(CultureInfo.InvariantCulture), "package");
+
+    public TrustedKey PublicKey() => keys.PublicKey();
+
+    private void Initialize()
+    {
+        if (File.Exists(Path.Combine(Root, "workspace.json")))
+        {
+            return;
+        }
+
+        using (keys.LoadOrCreate(out string keyId))
+        {
+            Write("workspace.json", new WorkspaceInfo
+            {
+                InstallationId = "inst-" + Guid.NewGuid().ToString("N"),
+                KeyId = keyId,
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+            });
+        }
+
+        Write("directory.json", DemoData.Directory());
+        Write("templates.json", DemoData.Templates());
+        Write("rules.json", DemoData.Rules());
+    }
+
+    private T? Read<T>(string file)
+    {
+        string path = Path.Combine(Root, file);
+        return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) : default;
+    }
+
+    private void Write<T>(string file, T value)
+    {
+        string path = Path.Combine(Root, file);
+        string temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(value, Json));
+        File.Move(temp, path, overwrite: true);
+    }
+}

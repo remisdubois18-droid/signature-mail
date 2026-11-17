@@ -54,7 +54,7 @@ Règle : aucun développement massif (phases 2+) avant la porte **G1** (passerel
 | P2.3 | Connecteurs d'annuaire : LDAP/AD, Entra ID, Google Directory, CSV | TODO | ADR-013 | Annuaire normalisé |
 | P2.4 | Moteur de templates (industrialisation POC 1) | TODO | P1.2 | Bibliothèque v1 |
 | P2.5 | Moteur de règles utilisateur / groupe / tous + exceptions + niveau de verrouillage | **DONE** (cœur ; `SigMgr.Rules`, 22 tests) | P2.4, ADR-013 | Décisions déterministes, tests massifs |
-| P2.6 | Versionnement, publication signée, rollback | TODO | P1.3 | Publications monotones |
+| P2.6 | Versionnement, publication signée, rollback | **IN_PROGRESS** (compilation + publication signée versionnée faites ; rollback à faire) | P1.3 | Publications monotones |
 | P2.7 | Audit chaîné, gestion des secrets | TODO | P2.1 | — |
 
 ## Phase 3 — Passerelle de production (après G1)
@@ -82,7 +82,7 @@ Règle : aucun développement massif (phases 2+) avant la porte **G1** (passerel
 |---|---|---|---|
 | P5.1 | UX : parcours métier, maquettes | TODO | Maquettes validées |
 | P5.2 | Éditeur par blocs (glisser-déposer) | TODO | Éditeur |
-| P5.3 | Règles (utilisateur / groupe / tous), verrouillage, publication, aperçu | TODO | Écrans |
+| P5.3 | Règles (utilisateur / groupe / tous), verrouillage, publication, aperçu | **IN_PROGRESS** (console v0 « mode poste », ADR-016) | Écrans |
 | P5.4 | Écrans d'exploitation : passerelles, connecteurs, annuaires | TODO | Écrans |
 
 ## Phase 6 — Packaging, installation, mise à jour, sauvegarde

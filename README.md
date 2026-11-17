@@ -9,7 +9,11 @@ Plateforme **auto-hébergée** de gestion centralisée des signatures de mail, *
 
 ## État
 
-Premier incrément de code (2026-11-17) : bibliothèques de rendu, de règles et de paquets signés, 119 tests automatisés. Pas encore d'application exécutable. Voir `STATUS.md`.
+Deuxième incrément (2026-11-17) : console web locale « mode poste » exécutable sous Windows (modèles, règles, annuaire CSV, aperçu, publication signée), 144 tests automatisés dont un test de fumée sur un vrai Windows en CI. Voir `STATUS.md`.
+
+## Essayer la console (Windows)
+
+Téléchargez l'artefact **SignatureManager-win-x64** de la dernière exécution CI réussie, extrayez-le, double-cliquez sur `SignatureManager.exe`. Guide : `docs/GUIDE_DEMO_WINDOWS.md`.
 
 ## Construire et tester
 
@@ -19,6 +23,18 @@ Prérequis : SDK .NET 10.
 dotnet restore SignatureManager.slnx --locked-mode
 dotnet build SignatureManager.slnx -c Release --no-restore
 dotnet test --solution SignatureManager.slnx -c Release --no-build
+```
+
+Lancer la console localement (toute plateforme) :
+
+```bash
+dotnet run --project src/server/SigMgr.Server -- --port 5080
+```
+
+Construire le paquet Windows :
+
+```bash
+tools/package-windows.sh out
 ```
 
 Après une modification volontaire du rendu, régénérer les fichiers de référence puis relire le diff :

@@ -1,0 +1,640 @@
+// Console Signature Manager — JavaScript natif, sans dépendance.
+// Règle de sécurité : aucune donnée n'est insérée via innerHTML ; tout passe par textContent / attributs.
+// Le HTML des signatures (déjà assaini par le serveur) n'est affiché que dans une iframe « sandbox ».
+
+const CSRF_HEADER = 'X-SigMgr-Csrf';
+const FIELDS = [
+  ['displayName', 'Nom affiché'], ['givenName', 'Prénom'], ['surname', 'Nom'], ['jobTitle', 'Fonction'],
+  ['department', 'Service'], ['company', 'Société'], ['email', 'E-mail'], ['telephone', 'Téléphone'],
+  ['mobile', 'Mobile'], ['office', 'Bureau'], ['street', 'Adresse'], ['postalCode', 'Code postal'],
+  ['city', 'Ville'], ['country', 'Pays'], ['website', 'Site web'],
+];
+const FONTS = [
+  'Arial, Helvetica, sans-serif', 'Calibri, Arial, sans-serif', 'Verdana, Geneva, sans-serif',
+  'Tahoma, Geneva, sans-serif', 'Trebuchet MS, Arial, sans-serif', 'Georgia, serif', 'Times New Roman, Times, serif',
+];
+const BLOCK_TYPES = {
+  text: 'Texte',
+  field: 'Ligne « libellé : valeur »',
+  image: 'Image / logo',
+  separator: 'Séparateur',
+  spacer: 'Espace',
+  links: 'Liens',
+  disclaimer: 'Mentions légales',
+  columns: 'Colonnes',
+};
+const LINK_KINDS = { None: 'Pas de lien', Phone: 'Téléphone', Email: 'E-mail', Url: 'Site web' };
+
+const state = { status: null, directory: [], templates: [], rules: [], lastInput: null };
+
+// ---------- utilitaires ----------
+
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === 'class') el.className = value;
+    else if (key === 'text') el.textContent = value;
+    else if (key.startsWith('on')) el.addEventListener(key.slice(2).toLowerCase(), value);
+    else if (key === 'value') el.value = value;
+    else if (key === 'checked') el.checked = Boolean(value);
+    else el.setAttribute(key, value === true ? '' : String(value));
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+
+async function api(method, path, body, raw = false) {
+  const options = { method, headers: {} };
+  if (method !== 'GET') options.headers[CSRF_HEADER] = '1';
+  if (body !== undefined) {
+    if (raw) {
+      options.body = body;
+    } else {
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+  }
+  const response = await fetch(path, options);
+  const text = await response.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { message: text }; }
+  return { ok: response.ok, status: response.status, data };
+}
+
+let toastTimer;
+function toast(message, isError = false) {
+  const el = document.getElementById('toast');
+  el.textContent = message;
+  el.className = isError ? 'error' : '';
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 5000);
+}
+
+function debounce(fn, delay) {
+  let timer;
+  return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), delay); };
+}
+
+function issuesList(issues) {
+  if (!issues || issues.length === 0) return h('div', { class: 'ok-box', text: 'Aucun problème détecté.' });
+  return h('ul', { class: 'issues' }, issues.map((i) => {
+    const severity = String(i.severity).toLowerCase();
+    const where = i.location || i.subject || i.ruleId || '';
+    return h('li', { class: severity === 'error' ? 'error' : 'warning' },
+      (severity === 'error' ? 'Erreur' : 'Attention') + (where ? ' — ' + where : '') + ' : ' + i.message);
+  }));
+}
+
+function previewFrame(html) {
+  const doc = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:12px;font-family:Arial,sans-serif">'
+    + '<p style="color:#555;font-size:13px;margin:0 0 12px">Bonjour,<br><br>Voici les éléments demandés.<br><br>Cordialement,</p>'
+    + (html || '<p style="color:#999">Aucune signature.</p>') + '</body></html>';
+  // « allow-same-origin » sans « allow-scripts » : aucun script ne peut s'exécuter dans l'aperçu,
+  // mais la console peut mesurer la hauteur du contenu pour afficher la signature en entier.
+  const frame = h('iframe', { class: 'preview-frame', sandbox: 'allow-same-origin', title: 'Aperçu de la signature', srcdoc: doc });
+  frame.addEventListener('load', () => {
+    const body = frame.contentDocument && frame.contentDocument.documentElement;
+    if (body) frame.style.height = (body.scrollHeight + 8) + 'px';
+  });
+  return frame;
+}
+
+function groupsFromDirectory() {
+  return [...new Set(state.directory.flatMap((p) => p.groups || []))].sort((a, b) => a.localeCompare(b, 'fr'));
+}
+
+function personName(p) {
+  return (p.fields && p.fields.displayName) || p.email;
+}
+
+async function refreshStatus() {
+  const res = await api('GET', '/api/status');
+  if (!res.ok) return;
+  state.status = res.data;
+  const s = res.data;
+  document.getElementById('status-line').textContent =
+    (s.lastPublishedVersion > 0 ? 'Version publiée : ' + s.lastPublishedVersion : 'Jamais publié')
+    + ' · ' + s.persons + ' personnes · ' + s.templates + ' modèles · ' + s.rules + ' règles';
+}
+
+async function loadAll() {
+  const [directory, templates, rules] = await Promise.all([api('GET', '/api/directory'), api('GET', '/api/templates'), api('GET', '/api/rules')]);
+  state.directory = directory.data || [];
+  state.templates = templates.data || [];
+  state.rules = (rules.data && rules.data.rules) || [];
+}
+
+// ---------- navigation ----------
+
+const views = { result: renderResult, templates: renderTemplates, rules: renderRules, directory: renderDirectory, publications: renderPublications };
+
+async function navigate() {
+  const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'result').split('/');
+  const view = views[name] ? name : 'result';
+  document.querySelectorAll('.nav-item').forEach((b) => {
+    if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  const main = document.getElementById('view');
+  main.replaceChildren(h('p', { class: 'muted', text: 'Chargement…' }));
+  await loadAll();
+  await views[view](main, arg ? decodeURIComponent(arg) : undefined);
+  main.focus();
+}
+
+// ---------- vue : qui reçoit quoi ----------
+
+async function renderResult(main) {
+  const res = await api('GET', '/api/assignments');
+  const detail = h('div', { class: 'card stack' }, h('p', { class: 'muted', text: 'Cliquez sur une personne pour voir sa signature.' }));
+  const head = h('div', { class: 'page-head' },
+    h('div', {}, h('h1', { text: 'Qui reçoit quoi' }),
+      h('p', { class: 'muted', text: 'Résultat des règles actuelles, avant publication. Rien n\'est envoyé tant que vous n\'avez pas publié.' })));
+  if (!res.data || !res.data.ok) {
+    main.replaceChildren(head, h('div', { class: 'card stack' }, h('h2', { text: 'Corrections nécessaires avant publication' }), issuesList(res.data && res.data.issues)));
+    return;
+  }
+
+  const rows = res.data.rows;
+  const tbody = h('tbody');
+  for (const row of rows) {
+    const tr = h('tr', { class: 'selectable', tabindex: '0' },
+      h('td', {}, h('strong', { text: row.displayName }), h('div', { class: 'muted small-text', text: row.address })),
+      h('td', { class: 'small-text', text: row.ruleName }),
+      h('td', {}, row.action === 'NoSignature' ? h('span', { class: 'pill none', text: 'Aucune signature' }) : row.templateName),
+      h('td', {}, row.action === 'NoSignature' ? '' : h('span', { class: 'pill' + (row.lock === 'Enforced' ? ' enforced' : ''), text: row.lock === 'Enforced' ? 'Imposée' : 'Remplie seulement' })));
+    const select = async () => {
+      tbody.querySelectorAll('tr').forEach((r) => r.classList.remove('selected'));
+      tr.classList.add('selected');
+      const sig = await api('GET', '/api/signature?address=' + encodeURIComponent(row.address));
+      detail.replaceChildren(
+        h('h2', { text: row.displayName + ' — ' + row.address }),
+        previewFrame(sig.data && sig.data.html),
+        h('h3', { text: 'Version texte' }),
+        h('pre', { class: 'preview-text', text: (sig.data && sig.data.text) || '—' }));
+    };
+    tr.addEventListener('click', select);
+    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(); } });
+    tbody.append(tr);
+  }
+
+  const warnings = res.data.warnings && res.data.warnings.length ? h('div', { class: 'card' }, h('h3', { text: 'Points d\'attention' }), issuesList(res.data.warnings)) : null;
+  main.replaceChildren(head, h('div', { class: 'grid-2' },
+    h('div', { class: 'stack' },
+      h('div', { class: 'table-wrap' }, h('table', {},
+        h('thead', {}, h('tr', {}, h('th', { text: 'Personne' }), h('th', { text: 'Règle appliquée' }), h('th', { text: 'Modèle' }), h('th', { text: 'Verrouillage' }))),
+        tbody)),
+      warnings),
+    detail));
+  if (rows.length) tbody.querySelector('tr').click();
+}
+
+// ---------- vue : modèles ----------
+
+async function renderTemplates(main, id) {
+  if (id) {
+    await renderTemplateEditor(main, id);
+    return;
+  }
+
+  const list = h('div', { class: 'stack' });
+  for (const t of state.templates) {
+    list.append(h('div', { class: 'card row', style: 'justify-content:space-between' },
+      h('div', {}, h('strong', { text: t.name }), h('div', { class: 'muted', text: t.blocks + ' blocs' + (t.errors ? ' · ' + t.errors + ' erreur(s) à corriger' : '') })),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', onclick: () => { location.hash = '#/templates/' + encodeURIComponent(t.id); }, text: 'Modifier' }),
+        h('button', { type: 'button', onclick: () => createTemplate(t.id, 'Copie de ' + t.name), text: 'Dupliquer' }))));
+  }
+
+  main.replaceChildren(
+    h('div', { class: 'page-head' },
+      h('div', {}, h('h1', { text: 'Modèles de signature' }), h('p', { class: 'muted', text: 'Un modèle décrit la mise en page ; les informations de chaque personne viennent de l\'annuaire.' })),
+      h('button', { type: 'button', class: 'primary', onclick: () => createTemplate(null, 'Nouveau modèle'), text: 'Nouveau modèle' })),
+    state.templates.length ? list : h('p', { class: 'empty', text: 'Aucun modèle.' }));
+}
+
+async function createTemplate(copyFrom, name) {
+  const res = await api('POST', '/api/templates', { name, copyFrom });
+  if (res.ok) {
+    toast('Modèle créé.');
+    location.hash = '#/templates/' + encodeURIComponent(res.data.id);
+  } else {
+    toast('Création impossible.', true);
+  }
+}
+
+function newBlock(type) {
+  switch (type) {
+    case 'text': return { type, text: 'Votre texte', bold: false, italic: false };
+    case 'field': return { type, label: 'Tél. :', value: '{{telephone}}', link: 'Phone' };
+    case 'image': return { type, source: 'https://', altText: 'Logo', widthPx: 120, heightPx: 40 };
+    case 'separator': return { type, thicknessPx: 1 };
+    case 'spacer': return { type, heightPx: 8 };
+    case 'links': return { type, items: [{ label: 'Notre site', url: 'https://' }] };
+    case 'disclaimer': return { type, text: 'Ce message est confidentiel.', fontSizePx: 10, color: '#777777' };
+    default: return null;
+  }
+}
+
+async function renderTemplateEditor(main, id) {
+  const res = await api('GET', '/api/templates/' + encodeURIComponent(id));
+  if (!res.ok) {
+    main.replaceChildren(h('p', { class: 'empty', text: 'Modèle introuvable.' }));
+    return;
+  }
+
+  const template = res.data;
+  template.style = template.style || {};
+  template.blocks = template.blocks || [];
+  const users = state.directory.filter((p) => p.kind === 'User' || p.kind === 'SharedMailbox');
+  let previewPerson = users.length ? users[0].id : null;
+
+  const previewBox = h('div', { class: 'stack' });
+  const issuesBox = h('div');
+  const blocksBox = h('div', { class: 'stack' });
+
+  const refreshPreview = debounce(async () => {
+    const r = await api('POST', '/api/preview', { template, personId: previewPerson });
+    if (!r.data) return;
+    if (!r.data.ok) {
+      previewBox.replaceChildren(h('p', { class: 'muted', text: 'Aperçu indisponible tant que les erreurs ne sont pas corrigées.' }));
+    } else {
+      previewBox.replaceChildren(previewFrame(r.data.html), h('h3', { text: 'Version texte' }), h('pre', { class: 'preview-text', text: r.data.text }));
+    }
+    issuesBox.replaceChildren(issuesList([...(r.data.issues || []), ...(r.data.warnings || [])]));
+  }, 350);
+
+  const changed = () => refreshPreview();
+
+  function textInput(obj, key, { multiline = false, placeholder = '' } = {}) {
+    const input = h(multiline ? 'textarea' : 'input', { type: multiline ? undefined : 'text', value: obj[key] ?? '', placeholder });
+    input.addEventListener('input', () => { obj[key] = input.value; changed(); });
+    input.addEventListener('focus', () => { state.lastInput = { input, obj, key }; });
+    return input;
+  }
+
+  function numberInput(obj, key, min, max, optional = false) {
+    const input = h('input', { type: 'number', min, max, value: obj[key] ?? '' });
+    input.addEventListener('input', () => {
+      obj[key] = input.value === '' && optional ? null : Number(input.value);
+      changed();
+    });
+    return input;
+  }
+
+  function colorInput(obj, key, fallback) {
+    const input = h('input', { type: 'color', value: (obj[key] || fallback || '#333333').toLowerCase() });
+    input.addEventListener('input', () => { obj[key] = input.value.toUpperCase(); changed(); });
+    return input;
+  }
+
+  function checkbox(obj, key, labelText) {
+    const input = h('input', { type: 'checkbox', checked: Boolean(obj[key]) });
+    input.addEventListener('change', () => { obj[key] = input.checked; changed(); });
+    return h('label', { class: 'check' }, input, labelText);
+  }
+
+  function select(obj, key, options) {
+    const el = h('select', {}, Object.entries(options).map(([value, text]) => h('option', { value, text })));
+    el.value = obj[key] ?? Object.keys(options)[0];
+    el.addEventListener('change', () => { obj[key] = el.value; changed(); });
+    return el;
+  }
+
+  function field(labelText, control) {
+    return h('div', {}, h('label', { text: labelText }), control);
+  }
+
+  function blockEditor(block) {
+    switch (block.type) {
+      case 'text': {
+        const custom = { on: Boolean(block.color) };
+        const colorBox = h('div', { class: 'row' });
+        const toggle = h('input', { type: 'checkbox', checked: custom.on });
+        const drawColor = () => colorBox.replaceChildren(h('label', { class: 'check' }, toggle, 'Couleur personnalisée'), custom.on ? colorInput(block, 'color', template.style.textColor) : '');
+        toggle.addEventListener('change', () => { custom.on = toggle.checked; block.color = custom.on ? (template.style.textColor || '#333333') : null; drawColor(); changed(); });
+        drawColor();
+        return [field('Texte', textInput(block, 'text', { multiline: true })),
+          h('div', { class: 'row' }, checkbox(block, 'bold', 'Gras'), checkbox(block, 'italic', 'Italique'), checkbox(block, 'useAccentColor', 'Couleur d\'accent')),
+          h('div', { class: 'grid-fields' }, field('Taille (px, facultatif)', numberInput(block, 'fontSizePx', 8, 32, true)), colorBox)];
+      }
+      case 'field':
+        return [h('div', { class: 'grid-fields' }, field('Libellé', textInput(block, 'label')), field('Valeur', textInput(block, 'value')), field('Lien', select(block, 'link', LINK_KINDS))),
+          h('p', { class: 'muted', text: 'La ligne disparaît automatiquement si la valeur est vide pour une personne.' })];
+      case 'image':
+        return [field('Adresse de l\'image (https)', textInput(block, 'source', { placeholder: 'https://www.votre-site.fr/logo.png' })),
+          field('Texte alternatif (obligatoire)', textInput(block, 'altText')),
+          h('div', { class: 'grid-fields' }, field('Largeur (px)', numberInput(block, 'widthPx', 1, 600)), field('Hauteur (px)', numberInput(block, 'heightPx', 1, 400)), field('Lien (facultatif)', textInput(block, 'linkUrl', { placeholder: 'https://' })))];
+      case 'separator':
+        return [h('div', { class: 'grid-fields' }, field('Épaisseur (px)', numberInput(block, 'thicknessPx', 1, 4)), field('Couleur', colorInput(block, 'color', template.style.accentColor)))];
+      case 'spacer':
+        return [field('Hauteur (px)', numberInput(block, 'heightPx', 1, 40))];
+      case 'links': {
+        const box = h('div', { class: 'stack' });
+        const draw = () => {
+          box.replaceChildren(...block.items.map((item, i) => h('div', { class: 'row' },
+            h('div', { style: 'flex:1' }, textInput(item, 'label', { placeholder: 'Libellé' })),
+            h('div', { style: 'flex:2' }, textInput(item, 'url', { placeholder: 'https://' })),
+            h('button', { type: 'button', class: 'small danger', 'aria-label': 'Retirer ce lien', onclick: () => { block.items.splice(i, 1); draw(); changed(); }, text: '✕' }))),
+          h('button', { type: 'button', class: 'small', onclick: () => { block.items.push({ label: '', url: 'https://' }); draw(); changed(); }, text: '+ Ajouter un lien' }));
+        };
+        draw();
+        return [box];
+      }
+      case 'disclaimer':
+        return [field('Texte', textInput(block, 'text', { multiline: true })),
+          h('div', { class: 'grid-fields' }, field('Taille (px)', numberInput(block, 'fontSizePx', 8, 14)), field('Couleur', colorInput(block, 'color', '#777777')))];
+      default:
+        return [h('p', { class: 'muted', text: 'Ce type de bloc n\'est pas encore modifiable dans la console (il est conservé tel quel).' })];
+    }
+  }
+
+  function drawBlocks() {
+    blocksBox.replaceChildren(...template.blocks.map((block, index) => h('div', { class: 'block-card' },
+      h('div', { class: 'block-head' },
+        h('span', { class: 'block-type', text: (index + 1) + '. ' + (BLOCK_TYPES[block.type] || block.type) + ((block.conditions && block.conditions.length) ? ' (affichage conditionnel)' : '') }),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'small', 'aria-label': 'Monter', disabled: index === 0, onclick: () => { move(index, -1); }, text: '↑' }),
+          h('button', { type: 'button', class: 'small', 'aria-label': 'Descendre', disabled: index === template.blocks.length - 1, onclick: () => { move(index, 1); }, text: '↓' }),
+          h('button', { type: 'button', class: 'small danger', 'aria-label': 'Supprimer le bloc', onclick: () => { template.blocks.splice(index, 1); drawBlocks(); changed(); }, text: '✕' }))),
+      ...blockEditor(block))));
+  }
+
+  function move(index, delta) {
+    const [block] = template.blocks.splice(index, 1);
+    template.blocks.splice(index + delta, 0, block);
+    drawBlocks();
+    changed();
+  }
+
+  const addSelect = h('select', {}, h('option', { value: '', text: 'Ajouter un bloc…' }),
+    Object.entries(BLOCK_TYPES).filter(([t]) => t !== 'columns').map(([value, text]) => h('option', { value, text })));
+  addSelect.addEventListener('change', () => {
+    const block = newBlock(addSelect.value);
+    if (block) { template.blocks.push(block); drawBlocks(); changed(); }
+    addSelect.value = '';
+  });
+
+  const chips = h('div', { class: 'chips' }, FIELDS.map(([key, label]) => h('button', {
+    type: 'button', class: 'chip', title: 'Insérer {{' + key + '}}', text: label,
+    onclick: () => {
+      const target = state.lastInput;
+      if (!target) { toast('Cliquez d\'abord dans un champ de texte.'); return; }
+      const token = '{{' + key + '}}';
+      const { input } = target;
+      const start = input.selectionStart ?? input.value.length;
+      input.value = input.value.slice(0, start) + token + input.value.slice(input.selectionEnd ?? start);
+      target.obj[target.key] = input.value;
+      input.focus();
+      changed();
+    },
+  })));
+
+  const personSelect = h('select', {}, users.map((p) => h('option', { value: p.id, text: personName(p) })));
+  if (previewPerson) personSelect.value = previewPerson;
+  personSelect.addEventListener('change', () => { previewPerson = personSelect.value; changed(); });
+
+  const nameInput = h('input', { type: 'text', value: template.name });
+  nameInput.addEventListener('input', () => { template.name = nameInput.value; });
+  const fontSelect = h('select', {}, FONTS.map((f) => h('option', { value: f, text: f.split(',')[0] })));
+  fontSelect.value = template.style.fontFamily || FONTS[0];
+  fontSelect.addEventListener('change', () => { template.style.fontFamily = fontSelect.value; changed(); });
+
+  async function save() {
+    const r = await api('PUT', '/api/templates/' + encodeURIComponent(template.id), template);
+    if (!r.ok) { toast('Enregistrement impossible.', true); return; }
+    const errors = (r.data.issues || []).filter((i) => i.severity === 'Error');
+    toast(errors.length ? 'Enregistré, mais ' + errors.length + ' erreur(s) empêcheront la publication.' : 'Modèle enregistré.', errors.length > 0);
+    await refreshStatus();
+  }
+
+  async function remove() {
+    if (!confirm('Supprimer définitivement le modèle « ' + template.name + ' » ?')) return;
+    const r = await api('DELETE', '/api/templates/' + encodeURIComponent(template.id));
+    if (r.ok) { toast('Modèle supprimé.'); location.hash = '#/templates'; } else { toast((r.data && r.data.message) || 'Suppression impossible.', true); }
+  }
+
+  drawBlocks();
+  main.replaceChildren(
+    h('div', { class: 'page-head' },
+      h('div', {}, h('a', { href: '#/templates', text: '← Tous les modèles' }), h('h1', { text: 'Modifier le modèle' })),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'danger', onclick: remove, text: 'Supprimer' }),
+        h('button', { type: 'button', class: 'primary', onclick: save, text: 'Enregistrer' }))),
+    h('div', { class: 'grid-2' },
+      h('div', { class: 'stack' },
+        h('div', { class: 'card stack' },
+          field('Nom du modèle', nameInput),
+          h('div', { class: 'grid-fields' },
+            field('Police', fontSelect),
+            field('Taille (px)', numberInput(template.style, 'fontSizePx', 8, 24)),
+            field('Texte', colorInput(template.style, 'textColor', '#333333')),
+            field('Accent', colorInput(template.style, 'accentColor', '#0B5394')),
+            field('Liens', colorInput(template.style, 'linkColor', '#0B5394')))),
+        h('div', { class: 'card stack' },
+          h('h3', { text: 'Informations de la personne' }),
+          h('p', { class: 'muted', text: 'Cliquez dans un champ de texte, puis sur une information pour l\'insérer. Ajoutez « |texte » pour une valeur de repli, par exemple {{jobTitle|Collaborateur}}.' }),
+          chips),
+        blocksBox,
+        addSelect),
+      h('div', { class: 'stack', style: 'position:sticky;top:76px' },
+        h('div', { class: 'card stack' }, h('div', { class: 'row', style: 'justify-content:space-between' }, h('h2', { text: 'Aperçu' }), h('div', { style: 'min-width:200px' }, personSelect)), previewBox),
+        h('div', { class: 'card' }, h('h3', { text: 'Vérifications' }), issuesBox))));
+  changed();
+}
+
+// ---------- vue : règles ----------
+
+async function renderRules(main) {
+  const rules = state.rules.map((r) => ({ ...r, target: { ...r.target }, exclusions: r.exclusions || [] }));
+  const groups = groupsFromDirectory();
+  const people = state.directory;
+  const templates = state.templates;
+  const issuesBox = h('div');
+  const tbody = h('tbody');
+
+  function targetControls(rule) {
+    const kind = h('select', {}, h('option', { value: 'All', text: 'Tous les utilisateurs' }), h('option', { value: 'Group', text: 'Un groupe' }), h('option', { value: 'User', text: 'Une personne / adresse' }));
+    kind.value = rule.target.kind;
+    const valueBox = h('div');
+    const drawValue = () => {
+      if (rule.target.kind === 'All') { valueBox.replaceChildren(); return; }
+      const options = rule.target.kind === 'Group'
+        ? groups.map((g) => h('option', { value: g, text: g }))
+        : people.map((p) => h('option', { value: p.email, text: personName(p) + ' (' + p.email + ')' }));
+      const sel = h('select', {}, h('option', { value: '', text: 'Choisir…' }), options);
+      sel.value = rule.target.value || '';
+      sel.addEventListener('change', () => { rule.target.value = sel.value; });
+      valueBox.replaceChildren(sel);
+    };
+    kind.addEventListener('change', () => { rule.target.kind = kind.value; rule.target.value = null; drawValue(); });
+    drawValue();
+    return h('div', { class: 'stack' }, kind, valueBox);
+  }
+
+  function draw() {
+    rules.sort((a, b) => a.priority - b.priority);
+    tbody.replaceChildren(...rules.map((rule, index) => {
+      const priority = h('input', { type: 'number', min: 1, value: rule.priority, style: 'width:80px', 'aria-label': 'Priorité' });
+      priority.addEventListener('change', () => { rule.priority = Number(priority.value); });
+      const name = h('input', { type: 'text', value: rule.name, 'aria-label': 'Nom de la règle' });
+      name.addEventListener('input', () => { rule.name = name.value; });
+      const action = h('select', { 'aria-label': 'Signature' }, templates.map((t) => h('option', { value: 't:' + t.id, text: t.name })), h('option', { value: 'none', text: '— Aucune signature —' }));
+      action.value = rule.action === 'NoSignature' ? 'none' : 't:' + rule.templateId;
+      action.addEventListener('change', () => {
+        if (action.value === 'none') { rule.action = 'NoSignature'; rule.templateId = null; } else { rule.action = 'ApplyTemplate'; rule.templateId = action.value.slice(2); }
+      });
+      const lock = h('select', { 'aria-label': 'Verrouillage' }, h('option', { value: 'Enforced', text: 'Imposée' }), h('option', { value: 'FillOnly', text: 'Remplie seulement' }));
+      lock.value = rule.lock || 'Enforced';
+      lock.addEventListener('change', () => { rule.lock = lock.value; });
+      const enabled = h('input', { type: 'checkbox', checked: rule.enabled !== false, 'aria-label': 'Règle active' });
+      enabled.addEventListener('change', () => { rule.enabled = enabled.checked; });
+      return h('tr', {},
+        h('td', {}, priority),
+        h('td', {}, name, rule.exclusions.length ? h('div', { class: 'muted', text: rule.exclusions.length + ' exclusion(s)' }) : ''),
+        h('td', {}, targetControls(rule)),
+        h('td', {}, action),
+        h('td', {}, lock),
+        h('td', {}, enabled),
+        h('td', {}, h('button', { type: 'button', class: 'small danger', 'aria-label': 'Supprimer la règle', onclick: () => { rules.splice(index, 1); draw(); }, text: '✕' })));
+    }));
+  }
+
+  function add() {
+    const used = new Set(rules.map((r) => r.priority));
+    let priority = 10;
+    while (used.has(priority)) priority += 10;
+    rules.push({ id: '', name: 'Nouvelle règle', priority, enabled: true, target: { kind: 'Group', value: groups[0] || null }, exclusions: [], action: 'ApplyTemplate', templateId: templates[0] && templates[0].id, lock: 'Enforced' });
+    draw();
+  }
+
+  async function save() {
+    const r = await api('PUT', '/api/rules', rules);
+    if (!r.ok) { toast('Enregistrement impossible.', true); return; }
+    state.rules = r.data.rules;
+    issuesBox.replaceChildren(issuesList(r.data.issues));
+    const errors = (r.data.issues || []).filter((i) => i.severity === 'Error');
+    toast(errors.length ? 'Règles enregistrées, mais ' + errors.length + ' erreur(s) empêcheront la publication.' : 'Règles enregistrées.', errors.length > 0);
+    await refreshStatus();
+  }
+
+  const initial = await api('GET', '/api/rules');
+  issuesBox.replaceChildren(issuesList(initial.data && initial.data.issues));
+  draw();
+  main.replaceChildren(
+    h('div', { class: 'page-head' },
+      h('div', {}, h('h1', { text: 'Règles' }),
+        h('p', { class: 'muted', text: 'Chaque personne reçoit la signature de la première règle qui la concerne, dans l\'ordre des priorités (1 = la plus prioritaire). La règle « Tous les utilisateurs » sert de règle par défaut : gardez-la en dernier.' })),
+      h('div', { class: 'row' }, h('button', { type: 'button', onclick: add, text: '+ Ajouter une règle' }), h('button', { type: 'button', class: 'primary', onclick: save, text: 'Enregistrer les règles' }))),
+    h('div', { class: 'table-wrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Priorité', 'Nom', 'Pour qui', 'Signature', 'Verrouillage', 'Active', ''].map((t) => h('th', { text: t })))),
+      tbody)),
+    h('div', { class: 'card', style: 'margin-top:16px' }, h('h3', { text: 'Vérifications' }), issuesBox));
+}
+
+// ---------- vue : annuaire ----------
+
+function downloadCsvTemplate() {
+  const lines = [
+    'Adresse e-mail;Prénom;Nom;Fonction;Service;Société;Téléphone;Mobile;Groupes',
+    'marie.durand@exemple.fr;Marie;Durand;Comptable;Finance;Exemple SA;+33 1 00 00 00 01;;Finance|Siège',
+  ];
+  const blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+  const link = h('a', { href: URL.createObjectURL(blob), download: 'modele-annuaire.csv' });
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+async function renderDirectory(main) {
+  const result = h('div');
+  const fileInput = h('input', { type: 'file', accept: '.csv,text/csv', 'aria-label': 'Fichier CSV de l\'annuaire' });
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+    if (!confirm('L\'import remplace tout l\'annuaire actuel par le contenu du fichier « ' + file.name + ' ». Continuer ?')) { fileInput.value = ''; return; }
+    const r = await api('POST', '/api/directory/import', await file.arrayBuffer(), true);
+    const data = r.data || {};
+    const errors = (data.errors || []).map((e) => ({ severity: 'Warning', location: 'Ligne ' + e.line, message: e.message }));
+    if (r.ok) {
+      toast(data.imported + ' personne(s) importée(s).');
+      await refreshStatus();
+      await navigate();
+      document.getElementById('view').prepend(h('div', { class: 'card', style: 'margin-bottom:16px' }, h('h3', { text: 'Résultat de l\'import : ' + data.imported + ' personne(s)' }), errors.length ? issuesList(errors) : h('div', { class: 'ok-box', text: 'Toutes les lignes ont été importées.' })));
+    } else {
+      result.replaceChildren(h('h3', { text: 'Import refusé' }), issuesList(errors.length ? errors : [{ severity: 'Error', message: 'Fichier illisible.' }]));
+    }
+    fileInput.value = '';
+  });
+
+  const tbody = h('tbody', {}, state.directory.map((p) => h('tr', {},
+    h('td', {}, h('strong', { text: personName(p) })),
+    h('td', { text: p.email }),
+    h('td', { text: (p.fields && p.fields.jobTitle) || '—' }),
+    h('td', { text: (p.fields && p.fields.department) || '—' }),
+    h('td', { text: (p.groups || []).join(', ') || '—' }),
+    h('td', { text: p.kind === 'SharedMailbox' ? 'Boîte partagée' : p.kind === 'Service' ? 'Compte technique' : 'Utilisateur' }))));
+
+  main.replaceChildren(
+    h('div', { class: 'page-head' },
+      h('div', {}, h('h1', { text: 'Annuaire' }), h('p', { class: 'muted', text: 'Les informations des signatures viennent de l\'annuaire. Dans cette version, il se charge depuis un fichier CSV (export Excel accepté).' })),
+      h('div', { class: 'row' }, h('button', { type: 'button', onclick: downloadCsvTemplate, text: 'Télécharger un fichier exemple' }))),
+    h('div', { class: 'card stack', style: 'margin-bottom:16px' }, h('label', { text: 'Importer un fichier CSV' }), fileInput, result),
+    state.directory.length
+      ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Nom', 'Adresse', 'Fonction', 'Service', 'Groupes', 'Type'].map((t) => h('th', { text: t })))), tbody))
+      : h('p', { class: 'empty', text: 'Annuaire vide.' }));
+}
+
+// ---------- vue : publications ----------
+
+async function renderPublications(main) {
+  const res = await api('GET', '/api/publications');
+  const items = res.data || [];
+  main.replaceChildren(
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Publications' }),
+      h('p', { class: 'muted', text: 'Chaque publication fige une version signée de toutes les signatures. Les connecteurs et la passerelle n\'appliqueront que des versions publiées.' }))),
+    items.length
+      ? h('div', { class: 'table-wrap' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Version', 'Date', 'Adresses', 'Signatures différentes', 'Sans signature', 'Points d\'attention'].map((t) => h('th', { text: t })))),
+        h('tbody', {}, items.map((p) => h('tr', {},
+          h('td', {}, h('strong', { text: String(p.version) })),
+          h('td', { text: new Date(p.publishedAtUtc).toLocaleString('fr-FR') }),
+          h('td', { text: String(p.addresses) }),
+          h('td', { text: String(p.variants) }),
+          h('td', { text: String(p.withoutSignature) }),
+          h('td', { text: String((p.warnings || []).length) }))))))
+      : h('p', { class: 'empty', text: 'Aucune publication pour l\'instant. Cliquez sur « Publier » en haut à droite.' }));
+}
+
+// ---------- publication ----------
+
+async function publish() {
+  const button = document.getElementById('publish-button');
+  button.disabled = true;
+  try {
+    const r = await api('POST', '/api/publish');
+    if (r.ok) {
+      toast('Version ' + r.data.version + ' publiée : ' + r.data.addresses + ' adresses, ' + r.data.variants + ' signatures.');
+      await refreshStatus();
+      if (location.hash.startsWith('#/publications')) await navigate(); else location.hash = '#/publications';
+    } else {
+      const main = document.getElementById('view');
+      main.prepend(h('div', { class: 'card stack', style: 'margin-bottom:16px' }, h('h2', { text: 'Publication impossible' }), issuesList(r.data && r.data.issues)));
+      toast('Publication impossible : voir les erreurs.', true);
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// ---------- démarrage ----------
+
+document.querySelectorAll('.nav-item').forEach((b) => b.addEventListener('click', () => { location.hash = '#/' + b.dataset.view; }));
+document.getElementById('publish-button').addEventListener('click', publish);
+window.addEventListener('hashchange', navigate);
+refreshStatus();
+navigate();

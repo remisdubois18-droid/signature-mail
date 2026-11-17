@@ -319,3 +319,23 @@ components:
     obligations: [license_copy, notice_if_present]
     usage: test framework (tests only, never shipped)
     status: integrated
+  - name: System.Security.Cryptography.ProtectedData
+    url: https://github.com/dotnet/runtime
+    publisher: Microsoft / .NET Foundation
+    version: 10.0.15
+    license_spdx: MIT
+    license_file: "nuspec license expression (api.nuget.org, 2026-11-17)"
+    category: A
+    obligations: [notice]
+    usage: DPAPI protection of the publication key on Windows (mode poste)
+    status: integrated
+  - name: .NET 10 runtime + ASP.NET Core (self-contained in SignatureManager.exe)
+    url: https://github.com/dotnet/runtime
+    publisher: Microsoft / .NET Foundation
+    version: 10.0 (SDK 10.0.115 Ubuntu build used locally; CI uses actions/setup-dotnet per global.json)
+    license_spdx: MIT
+    category: A
+    obligations: [notice, third_party_notices_of_runtime]
+    usage: runtime redistributed inside the Windows executable
+    status: integrated
+    notes: full THIRD-PARTY-NOTICES of the runtime must be shipped with release bundles (RELEASE_CHECKLIST §6)

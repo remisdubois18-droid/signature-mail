@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Construit le paquet Windows du mode poste : exécutable autonome + guide + licences + sommes de contrôle.
+# Usage : tools/package-windows.sh <répertoire de sortie>
+set -euo pipefail
+
+OUT="${1:?répertoire de sortie attendu}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+STAGE="$OUT/SignatureManager-win-x64"
+
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
+
+dotnet publish "$ROOT/src/server/SigMgr.Server" -c Release -p:SigMgrRuntime=win-x64 \
+  -p:IncludeNativeLibrariesForSelfExtract=true \
+  -p:EnableCompressionInSingleFile=true -p:DebugType=none \
+  -o "$OUT/publish-win-x64" -nologo
+
+cp "$OUT/publish-win-x64/SignatureManager.exe" "$STAGE/"
+cp "$ROOT/docs/GUIDE_DEMO_WINDOWS.md" "$STAGE/LISEZMOI.md"
+{
+  echo "Composants tiers inclus dans SignatureManager.exe"
+  echo "================================================="
+  echo
+  echo "- Runtime .NET 10 et ASP.NET Core (Microsoft, licence MIT) : https://github.com/dotnet/runtime, https://github.com/dotnet/aspnetcore"
+  echo "- System.Security.Cryptography.ProtectedData 10.0.15 (Microsoft, licence MIT)"
+  echo
+  echo "Registre complet : docs/legal/third-party-registry.yaml dans le dépôt source."
+} > "$STAGE/LICENCES-TIERS.txt"
+
+(cd "$STAGE" && sha256sum SignatureManager.exe LISEZMOI.md LICENCES-TIERS.txt > SHA256SUMS.txt)
+echo "Paquet prêt : $STAGE"

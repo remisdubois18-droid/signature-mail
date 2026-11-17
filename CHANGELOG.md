@@ -4,6 +4,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-17) — console « mode poste »
+- `SigMgr.Publishing` : compilateur de publication (règles + modèles + annuaire → variantes dédupliquées, empreintes, affectations par adresse, paquet signé).
+- `SigMgr.Server` / `SignatureManager.exe` : serveur local et console web (qui reçoit quoi, éditeur de modèles avec aperçu en direct, règles, import d'annuaire CSV Excel, publications), données de démonstration fictives, clé de publication protégée par DPAPI, protections locales (127.0.0.1, Host, anti-CSRF, CSP).
+- CI : paquet Windows autonome en artefact et test de fumée sur un runner Windows.
+
 ### Ajouté (2026-11-17) — premier code
 - Solution .NET 10, dépendances verrouillées, CI GitHub Actions (build, tests, audit des vulnérabilités).
 - `SigMgr.Signature.Core` : empreinte canonique des signatures, marqueurs de bloc, paquets de configuration signés ECDSA P-256 avec activation atomique.

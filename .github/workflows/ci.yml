@@ -34,3 +34,76 @@ jobs:
 
       - name: Paquets vulnérables (SCA)
         run: dotnet list SignatureManager.slnx package --vulnerable --include-transitive
+
+  package-windows:
+    name: Paquet Windows (mode poste)
+    needs: build-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restauration verrouillée
+        run: dotnet restore SignatureManager.slnx --locked-mode
+
+      - name: Construction du paquet
+        run: tools/package-windows.sh out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SignatureManager-win-x64
+          path: out/SignatureManager-win-x64/
+          retention-days: 30
+          if-no-files-found: error
+
+  smoke-windows:
+    name: Test de fumée sur Windows
+    needs: package-windows
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: SignatureManager-win-x64
+          path: app
+
+      - name: Démarrer l'exécutable et vérifier la console, l'API et la publication signée
+        shell: pwsh
+        run: |
+          $workspace = Join-Path $env:RUNNER_TEMP 'sigmgr-workspace'
+          $process = Start-Process -FilePath 'app\SignatureManager.exe' -ArgumentList '--port','5099','--workspace',$workspace,'--no-browser' -PassThru -NoNewWindow
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
+              try { $status = Invoke-RestMethod 'http://127.0.0.1:5099/api/status'; $ready = $true } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $ready) { throw 'Le serveur ne répond pas.' }
+            if ($status.persons -ne 7) { throw "Données de démonstration absentes ($($status.persons) personnes)." }
+
+            $page = Invoke-WebRequest 'http://127.0.0.1:5099/'
+            if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'Signature Manager') { throw 'Console non servie.' }
+            if (-not $page.Headers['Content-Security-Policy']) { throw 'En-tête CSP absent.' }
+
+            $published = Invoke-RestMethod -Method Post -Headers @{ 'X-SigMgr-Csrf' = '1' } 'http://127.0.0.1:5099/api/publish'
+            if ($published.version -ne 1) { throw 'Publication en échec.' }
+
+            # La clé privée doit être protégée par DPAPI sous Windows.
+            if (-not (Test-Path (Join-Path $workspace 'keys\publication-key.dpapi'))) { throw 'Clé non protégée par DPAPI.' }
+            if (Test-Path (Join-Path $workspace 'keys\publication-key.pkcs8')) { throw 'Clé en clair trouvée.' }
+
+            try {
+              Invoke-WebRequest -Method Post 'http://127.0.0.1:5099/api/publish' | Out-Null
+              throw 'Requête sans en-tête anti-CSRF acceptée.'
+            } catch [Microsoft.PowerShell.Commands.HttpResponseException] {
+              if ($_.Exception.Response.StatusCode.value__ -ne 403) { throw }
+            }
+            Write-Host 'Test de fumée Windows : OK'
+          } finally {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+          }

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Signature Manager</title>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">✉</span>
+      <div>
+        <div class="brand-name">Signature Manager</div>
+        <div class="brand-sub" id="status-line">Chargement…</div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="badge" title="Version locale de démonstration">Mode poste</span>
+      <button type="button" class="primary" id="publish-button">Publier</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidenav" aria-label="Sections">
+      <button type="button" data-view="result" class="nav-item">Qui reçoit quoi</button>
+      <button type="button" data-view="templates" class="nav-item">Modèles</button>
+      <button type="button" data-view="rules" class="nav-item">Règles</button>
+      <button type="button" data-view="directory" class="nav-item">Annuaire</button>
+      <button type="button" data-view="publications" class="nav-item">Publications</button>
+    </nav>
+    <main id="view" tabindex="-1"></main>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
