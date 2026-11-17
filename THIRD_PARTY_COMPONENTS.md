@@ -1,6 +1,6 @@
 # Composants tiers
 
-> **Composants intégrés à ce jour (2026-11-17)** : `System.Text.Json` 10.0.15 (MIT, Microsoft — cible netstandard2.0 de la bibliothèque partagée uniquement), `System.Security.Cryptography.ProtectedData` 10.0.15 (MIT, Microsoft — protection DPAPI de la clé en mode poste), le runtime .NET 10 / ASP.NET Core embarqué dans l'exécutable Windows (MIT), `MimeKit.Core` 5.0.0 (MIT, passerelle — fichier LICENSE vérifié au tag 5.0.0) et, pour les tests seulement, `xunit.v3` 4.0.3 (Apache-2.0, jamais livré). Licences lues dans les métadonnées NuGet ; tout le reste ci-dessous est au stade **candidat**.
+> **Composants intégrés à ce jour (2026-11-17)** : `System.Text.Json` 10.0.15 (MIT, Microsoft — cible netstandard2.0 de la bibliothèque partagée uniquement), `System.Security.Cryptography.ProtectedData` 10.0.15 (MIT, Microsoft — protection DPAPI de la clé en mode poste), le runtime .NET 10 / ASP.NET Core embarqué dans l'exécutable Windows (MIT), `MimeKit.Core` 5.0.0 (MIT, passerelle — fichier LICENSE vérifié au tag 5.0.0), le runtime .NET 10 embarqué dans l'exécutable Linux de la passerelle (MIT) et, pour les tests seulement, `xunit.v3` 4.0.3 (Apache-2.0), `MimeKit.Cryptography` 5.0.0 / `BouncyCastle.Cryptography` 2.7.0 (MIT) et dkimpy 1.1.6 (Zlib), jamais livrés. L'image de la passerelle est **construite par le client** (Ubuntu 24.04 + Postfix + ca-certificates + ICU + tini, licences lues dans les fichiers `copyright` des paquets). Licences lues dans les métadonnées NuGet ; tout le reste ci-dessous est au stade **candidat**.
 > Ce document est le registre des **candidats** évalués en phase 0. Le registre structuré machine est `docs/legal/third-party-registry.yaml`.
 > Vérification : fichier LICENSE lu au tag de la version indiquée, le 2026-11-03 (détail : `docs/research/research-licenses.raw.md`).
 > Hypothèse de licence produit : **propriétaire** (H-012) tant que Q-I01 n'est pas tranchée.
@@ -22,7 +22,9 @@ Règle complémentaire : le module de signature de la passerelle n'embarque que 
 |---|---|---|---|---|---|---|
 | HtmlSanitizer (mganss) | Sanitization HTML des modèles (serveur) | 10.0.1120 | MIT | A | Notice | Candidat retenu |
 | AngleSharp | Dépendance d'HtmlSanitizer ; parsing HTML serveur | 1.9.1 | MIT | A | Notice | Candidat retenu |
-| MimeKit | **Passerelle** : analyse et réécriture MIME, signature DKIM (`DkimSigner`) ; tests | 5.0.0 (2026-11-10) | MIT | A | Notice ; aller-retour octet pour octet **non garanti** : tests + repli sur l'original (ADR-011) | Candidat retenu |
+| MimeKit.Core | **Passerelle** : analyse et réécriture MIME, analyse d'adresses | 5.0.0 (2026-11-10) | MIT | A | Notice ; aller-retour octet pour octet **non garanti** : tests + repli sur l'original (ADR-011) | **Intégré** (dans `sigmgr-gateway`) |
+| MimeKit.Cryptography (+ BouncyCastle.Cryptography 2.7.0, System.Security.Cryptography.Pkcs 10.0.13) | Vérificateur DKIM indépendant des **tests** ; la signature DKIM du produit est implémentée d'après la RFC 6376 sur le RSA natif de .NET (15× plus rapide) | 5.0.0 | MIT | A | Notice | Intégré — **tests uniquement, jamais livré** |
+| dkimpy (paquet Ubuntu `python3-dkim`) | Second vérificateur DKIM indépendant (tests de bout en bout, CI) | 1.1.6 | Zlib | A | Conserver la notice en cas de redistribution des sources | Intégré — **CI uniquement** |
 | EF Core | Accès base | 10.0.14 | MIT | A | Notice | Candidat retenu |
 | Npgsql + Npgsql.EntityFrameworkCore.PostgreSQL | Fournisseur PostgreSQL | 10.0.3 | PostgreSQL | A | Notice + clause de non-garantie dans toutes les copies | Candidat (si ADR-003 = PostgreSQL) |
 | PostgreSQL | Base de données | 18.6 (majeure supportée la plus récente) | PostgreSQL | A | Notice + non-garantie | Candidat ; **installateur EDB non redistribué** tant que ses conditions ne sont pas vérifiées |
@@ -45,7 +47,7 @@ Règle complémentaire : le module de signature de la passerelle n'embarque que 
 
 | Composant | Usage envisagé | Version vérifiée | Licence | Cat. | Obligations principales | Statut |
 |---|---|---|---|---|---|---|
-| Postfix | MTA de la passerelle (programme séparé, **non modifié**) — utilisé à ce jour **uniquement dans les tests** (paquet Ubuntu 3.8.6), non redistribué | 3.11.7 (2026-09-07) | EPL-2.0 **ou** IPL-1.0 (au choix) | B (programme séparé) | Redistribution des binaires : sources disponibles + mention de leur obtention, notices conservées, EPL §4 (défense/indemnisation par un distributeur commercial) ; notice TLS_LICENSE. Notre module (socket milter) n'est pas une œuvre dérivée — **à valider juridiquement** | Candidat retenu (ADR-011) |
+| Postfix | MTA de la passerelle (programme séparé, **non modifié**) — paquet Ubuntu 3.8.6 installé par le Dockerfile **lors de la construction de l'image chez le client** (et dans les tests) ; non redistribué par l'éditeur (Q-I20) | 3.11.7 (2026-09-07) | EPL-2.0 **ou** IPL-1.0 (au choix) | B (programme séparé) | Redistribution des binaires : sources disponibles + mention de leur obtention, notices conservées, EPL §4 (défense/indemnisation par un distributeur commercial) ; notice TLS_LICENSE. Notre module (socket milter) n'est pas une œuvre dérivée — **à valider juridiquement** | Candidat retenu (ADR-011) |
 | emersion/go-milter | Repli si milter C# trop fragile | v0.5.0 (2026-11-04) | BSD-2-Clause | A | Notice | Repli |
 | Sendmail libmilter | — | 8.18.1 | Licence Sendmail (redistribution « freeware / open source ») | B | Incompatible avec un bundle propriétaire | Rejeté |
 | pymilter | — | 1.0.5 | GPL-2.0-or-later | B | Copyleft | Rejeté |
@@ -53,7 +55,8 @@ Règle complémentaire : le module de signature de la passerelle n'embarque que 
 | Nager.MtaMilter (.NET) | — | aucune release | Pas de fichier LICENSE (README « MIT ») | C | — | Rejeté (licence non établie) |
 | cosullivan/SmtpServer (.NET) | — | 11.1.0 | MIT | A | Notice | Rejeté (réimplémenterait un MTA ; peu actif) |
 | Haraka (Node.js) | — | 3.4.0 | MIT | A | Notice | Rejeté (second langage serveur) |
-| OpenDKIM | — | 2.10.3 (2015) | BSD-3 + parties Sendmail | B | — | Rejeté (non maintenu, libmilter) ; DKIM par MimeKit |
+| OpenDKIM | — | 2.10.3 (2015) | BSD-3 + parties Sendmail | B | — | Rejeté (non maintenu, libmilter) ; DKIM implémenté dans la passerelle |
+| Image de base Ubuntu 24.04 + `ca-certificates`, `libicu74`, `tini` | Image de la passerelle, **construite par le client** à partir du Dockerfile livré | 24.04 (épinglée par empreinte) ; tini 0.19.0 ; ICU 74.2 | divers ; MPL-2.0 + GPL-2+ (ca-certificates) ; ICU (type MIT) ; MIT (tini) | B (non redistribué) | Aucune tant que l'éditeur ne redistribue pas d'image ; sinon offre de sources (Q-I20) | Approuvé (construction chez le client) |
 
 ## Analyse : Set-OutlookSignatures
 

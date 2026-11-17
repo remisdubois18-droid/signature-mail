@@ -18,6 +18,8 @@ Statut : v0.1 (phase 0). Sera détaillée au fil des chantiers.
 | Golden files | Rendu HTML/texte de modèles de référence | CI | Chaque commit |
 | Intégration | Base (migrations montantes/descendantes), API + RBAC, annuaires (OpenLDAP en CI, AD/Entra/Google en environnements de test), connecteurs de remplissage (API simulées en CI) | CI + labo | Chaque PR (CI) / chaque release (labo) |
 | Passerelle locale | Postfix réel + milter en conteneurs, corpus MIME anonymisé, injection de pannes, conformité du protocole milter | CI Linux | Chaque PR |
+| Passerelle — DKIM | Deux vérificateurs indépendants de notre signataire : MimeKit (unitaires, cas limites de canonicalisation) et dkimpy (après passage dans Postfix) | CI Linux | Chaque PR |
+| Passerelle — paquet | Image construite depuis le paquet livré, comme chez le client ; configuration fermée par défaut, compte de service, relance, persistance, sonde, HA à secrets partagés (`tools/gateway-container.sh`) | CI Linux | Chaque PR |
 | Intégration plateformes | Routage, anti-boucle, DKIM/DMARC, connecteurs (M365, Google, Exchange, Zimbra) | Environnements de test | Chaque release |
 | E2E | Client (Outlook, OWA, Gmail, mobile, SMTP applicatif) → plateforme → passerelle → destinataire externe, par plateforme | Environnements de test | Chaque release |
 | Compatibilité | Chaque plateforme × clients couverts (`COMPATIBILITY.md`) | Environnements de test | Chaque release |

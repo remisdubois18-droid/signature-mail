@@ -1,0 +1,32 @@
+# Exemple de déploiement (docker compose up -d --build) — valeurs à adapter : voir LISEZMOI.md.
+services:
+  passerelle:
+    build: .
+    image: sigmgr-gateway:local
+    container_name: sigmgr-gateway
+    restart: unless-stopped
+    hostname: passerelle.exemple.fr
+    ports:
+      - "25:25"
+    environment:
+      SIGMGR_HOSTNAME: passerelle.exemple.fr
+      SIGMGR_INSTALLATION_ID: "a-remplacer"            # affiché par la console (page Publication)
+      # Adresses des serveurs autorisés à envoyer à la passerelle : celles de VOTRE plateforme (voir le guide).
+      # 192.0.2.0/24 est une plage de documentation : elle ne fonctionnera pas telle quelle.
+      SIGMGR_ALLOWED_NETWORKS: "192.0.2.0/24"
+      SIGMGR_SENDER_DOMAINS: "exemple.fr"
+      SIGMGR_DELIVERY: relay                           # relay : retour vers la plateforme ; direct : remise par la passerelle
+      SIGMGR_RELAYHOST: "[exemple-fr.mail.protection.outlook.com]:25"
+      SIGMGR_DKIM_DOMAINS: "exemple.fr"
+      SIGMGR_TLS_CERT: /etc/sigmgr/tls/fullchain.pem
+      SIGMGR_TLS_KEY: /etc/sigmgr/tls/privkey.pem
+      SIGMGR_TLS_REQUIRED: "yes"
+    volumes:
+      - ./publication-key.public.json:/etc/sigmgr/trusted-key.json:ro
+      - ./tls:/etc/sigmgr/tls:ro
+      - ./paquets:/import:ro                           # sigmgr import /import/<version>
+      - sigmgr-store:/var/lib/sigmgr
+      - postfix-spool:/var/spool/postfix
+volumes:
+  sigmgr-store:
+  postfix-spool:

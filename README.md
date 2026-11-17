@@ -9,21 +9,27 @@ Plateforme **auto-hébergée** de gestion centralisée des signatures de mail, *
 
 ## État
 
-État au 2026-11-17 : console web locale « mode poste » exécutable sous Windows, et **passerelle de signature** validée avec un vrai Postfix (fail-open compris). 183 tests automatisés + tests de bout en bout Windows et Postfix en CI. Voir `STATUS.md`.
+État au 2026-11-17 : console web locale « mode poste » exécutable sous Windows, et **passerelle de signature** (signature DKIM comprise) livrée en paquet Linux / image conteneur, validée avec un vrai Postfix (fail-open compris). 217 tests automatisés + tests de bout en bout Windows, Postfix et image conteneur en CI. Voir `STATUS.md`.
 
 ## Essayer la console (Windows)
 
 Téléchargez l'artefact **SignatureManager-win-x64** de la dernière exécution CI réussie, extrayez-le, double-cliquez sur `SignatureManager.exe`. Guide : `docs/GUIDE_DEMO_WINDOWS.md`.
 
-## Passerelle (aperçu technique)
+## Passerelle
 
-Module milter pour Postfix qui impose la signature à l'envoi (ADR-011). Test complet avec un vrai Postfix (machine de test uniquement, réécrit la configuration Postfix) :
+Module milter pour Postfix qui impose la signature à l'envoi et signe en DKIM (ADR-011). Livrée en **paquet Linux** (artefact CI **sigmgr-gateway-linux-x64** : exécutable autonome + Dockerfile + unité systemd) ; installation et exploitation : `docs/GUIDE_PASSERELLE.md`.
+
+Tests complets (machine de test uniquement : le premier réécrit la configuration Postfix de la machine, le second utilise Docker et le port 25) :
 
 ```bash
 sudo tools/gateway-e2e.sh /tmp/e2e
 ```
 
-Résultats : `docs/research/POC_G1_RESULTATS.md`.
+```bash
+sudo tools/gateway-container.sh /tmp/ct
+```
+
+Résultats du POC : `docs/research/POC_G1_RESULTATS.md`.
 
 ## Construire et tester
 

@@ -1,9 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Hôte de la passerelle (milter pour Postfix), livré en exécutable Linux autonome (tools/package-gateway.sh). -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <RootNamespace>SigMgr.Gateway.Host</RootNamespace>
     <AssemblyName>SigMgr.Gateway</AssemblyName>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Comme pour le serveur : cibles déclarées pour le fichier de verrouillage, choisies par SigMgrRuntime
+         (et non par « -r ») afin de ne pas modifier la restauration des bibliothèques référencées. -->
+    <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(SigMgrRuntime)' != ''">$(SigMgrRuntime)</RuntimeIdentifier>
+    <SelfContained Condition="'$(SigMgrRuntime)' != ''">true</SelfContained>
+    <PublishSingleFile Condition="'$(SigMgrRuntime)' != ''">true</PublishSingleFile>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SigMgr.Gateway.Core/SigMgr.Gateway.Core.csproj" />

@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Commandes d'exploitation de la passerelle (dans le conteneur : docker exec <conteneur> sigmgr …).
+# Elles s'exécutent sous le compte de service : les clés et le jeton ne sont lisibles que par lui.
+set -euo pipefail
+
+STORE=/var/lib/sigmgr
+TRUSTED_KEY="${SIGMGR_TRUSTED_KEY_FILE:-/etc/sigmgr/trusted-key.json}"
+token_file() { if [ -r /run/secrets/sigmgr-submission-token ]; then echo /run/secrets/sigmgr-submission-token; else echo "$STORE/submission.token"; fi; }
+gateway() { HOME="$STORE" setpriv --reuid=sigmgr --regid=sigmgr --clear-groups --no-new-privs -- /opt/sigmgr/bin/sigmgr-gateway "$@"; }
+
+usage() {
+  cat >&2 <<'TEXT'
+Usage : sigmgr <commande>
+  import <répertoire du paquet>    active une publication de la console (paquet signé)
+  token                            affiche l'en-tête de soumission à configurer sur la plateforme
+  dkim-keygen <domaine> [--rotate] [--selector S] [--bits 2048|3072|4096] [--if-missing]
+  dkim-activate <domaine>          met en service la clé de rotation (après publication DNS)
+  dkim-records                     enregistrements DNS TXT à publier
+  status                           état de Postfix et de la passerelle
+TEXT
+  exit 2
+}
+
+command="${1:-}"
+[ $# -gt 0 ] && shift
+case "$command" in
+  import)
+    [ -n "${1:-}" ] && [ -d "$1" ] || usage
+    staging="$(mktemp -d)"
+    trap 'rm -rf "$staging"' EXIT
+    cp -R "$1/." "$staging/"
+    chown -R sigmgr:sigmgr "$staging"
+    gateway import --store "$STORE" --package "$staging" --trusted-key "$TRUSTED_KEY" --installation "${SIGMGR_INSTALLATION_ID:?}"
+    ;;
+  token) gateway token --store "$STORE" --file "$(token_file)" ;;
+  token-file) token_file ;;
+  dkim-keygen)
+    [ -n "${1:-}" ] || usage
+    domain="$1"; shift
+    extra=()
+    if [ -n "${SIGMGR_DKIM_SELECTOR:-}" ] && [[ " $* " != *" --selector "* ]]; then extra=(--selector "$SIGMGR_DKIM_SELECTOR"); fi
+    gateway dkim-keygen --store "$STORE" --domain "$domain" "${extra[@]}" "$@"
+    ;;
+  dkim-activate) [ -n "${1:-}" ] || usage; gateway dkim-activate --store "$STORE" --domain "$1" ;;
+  dkim-records) gateway dkim-records --store "$STORE" ;;
+  status)
+    postfix status
+    if (exec 3<>"/dev/tcp/127.0.0.1/${SIGMGR_MILTER_PORT:-8892}") 2>/dev/null; then echo "passerelle : en écoute"; else echo "passerelle : ARRÊTÉE"; exit 1; fi
+    ;;
+  *) usage ;;
+esac

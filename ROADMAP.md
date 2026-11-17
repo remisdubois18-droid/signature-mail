@@ -61,10 +61,10 @@ Règle : aucun développement massif (phases 2+) avant la porte **G1** (passerel
 
 | ID | Chantier | Statut | Résultat attendu |
 |---|---|---|---|
-| P3.1 | Industrialisation du module de signature | TODO | Version 1 testée sur corpus étendu |
-| P3.2 | HA (≥ 2 instances), supervision, alertes, contournement d'urgence | TODO | Procédures testées |
-| P3.3 | Guides de routage par plateforme (M365, Google, Exchange, Postfix/Zimbra/BlueMind) | TODO | Guides testés |
-| P3.4 | DKIM / SPF / DMARC : guide et option de signature DKIM par la passerelle | TODO | — |
+| P3.1 | Industrialisation du module de signature | **IN_PROGRESS** (paquet Linux + image construite chez le client, configuration fermée par défaut, jeton de soumission T-33, compte de service, relance automatique, sonde de santé — 28 vérifications sur l'image en CI ; reste : corpus étendu, endurance 72 h) | Version 1 testée sur corpus étendu |
+| P3.2 | HA (≥ 2 instances), supervision, alertes, contournement d'urgence | **IN_PROGRESS** (secrets partagés entre instances et clé DKIM par instance, testés ; reste : bascule réelle, supervision, procédure d'urgence testée) | Procédures testées |
+| P3.3 | Guides de routage par plateforme (M365, Google, Exchange, Postfix/Zimbra/BlueMind) | **IN_PROGRESS** (`docs/GUIDE_PASSERELLE.md` : étapes plateforme rédigées, **à valider en pilote** ; Q-I19 pour Google) | Guides testés |
+| P3.4 | DKIM / SPF / DMARC : guide et option de signature DKIM par la passerelle | **DONE** côté produit (signature RFC 6376 vérifiée par 2 implémentations, rotation, rechargement à chaud) ; tests DMARC réels en POC G2/G3 | — |
 
 ## Phase 4 — Connecteurs de remplissage
 

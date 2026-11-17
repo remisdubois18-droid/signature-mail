@@ -169,3 +169,21 @@ Détail et URL : `research-platforms.raw.md`. Pages Learn lues via un miroir Mar
 | Exchange on-premise : connecteur d'envoi avec plusieurs smart hosts (2010 → SE) | ✅ |
 | Zimbra : `zmprov csig/msig`, SOAP `ModifySignatureRequest`, attribut `zimbraFeatureSignaturesEnabled` ; relais MTA unique | ✅ (dépôts Zimbra) |
 | BlueMind : API d'identités avec signature ; relais SMTP configurable ; fonction de signatures d'entreprise intégrée | 🟡 |
+
+## 14. DKIM et paquet de la passerelle (vérifications du 2026-11-17, soir)
+
+Sources : RFC 6376 (DKIM), RFC 8301 (taille de clé), RFC 8058 (désabonnement en un clic), RFC 5322 (longueur de ligne) ; **comportement observé** de Postfix 3.8.6 (paquet Ubuntu 24.04) dans `tools/gateway-e2e.sh` et dans l'image ; fichiers `copyright` des paquets installés ; mesures locales.
+
+| Fait | Niveau |
+|---|---|
+| Canonicalisation relaxed (en-têtes §3.4.2, corps §3.4.4), sélection des en-têtes de bas en haut (§5.4.2), en-tête DKIM-Signature haché sans CRLF final et avec `b=` vide (§3.7), insertion **avant** toute autre DKIM-Signature (§5.6), sur-signature d'en-têtes absents (§8.15) | ✅ (RFC) + ✅ (deux vérificateurs indépendants : MimeKit, dkimpy) |
+| Clés RSA < 1024 bits interdites, 2048 recommandées (RFC 8301) ⇒ le produit refuse < 2048 | ✅ (RFC) |
+| MimeKit `DkimSigner` signe via BouncyCastle, sans point d'extension (`CreateSigningContext` interne) : 9,8 ms par signature contre 0,65 ms en RSA natif .NET | ✅ (réflexion sur l'assemblage 5.0.0 + mesure locale) |
+| Postfix accepte `SMFIR_INSHEADER` en position 0 (en-tête placé avant `Received`) et les valeurs d'en-tête repliées par `\n\t` transmises par un milter (émises en CRLF) | ✅ (observé, Postfix 3.8.6 ; signature vérifiée par dkimpy après remise) |
+| Postfix applique `SMFIR_REPLYCODE` « 550 5.7.1 » en fin de message : `milter-reject: END-OF-MESSAGE`, refus transmis au client SMTP | ✅ (observé) |
+| `smtp_header_checks` s'applique en sortie, **après** les milters, y compris quand le milter est indisponible (fail-open) : jeton absent des 340 messages délivrés | ✅ (observé) |
+| `disable_mime_output_conversion = yes` et `local_header_rewrite_clients` vide : aucune modification après signature dans nos scénarios (pièces jointes, S/MIME, 8 bits) | ✅ (observé) — à rejouer sur corpus réel |
+| Exécutable .NET 10 autonome en fichier unique sous Linux : bibliothèques natives liées dans l'hôte (aucun `.so` à côté), fonctionne sous un compte sans répertoire personnel | ✅ (observé) |
+| Licences des paquets de l'image : Postfix 3.8.6 EPL-2.0 ou IPL-1.0 ; tini 0.19.0 Expat ; ICU 74.2 licence Unicode (type MIT) ; ca-certificates MPL-2.0 + GPL-2+ ; dkimpy 1.1.6 Zlib | ✅ (fichiers `copyright` lus dans l'image / sur la machine de test) |
+| Microsoft 365 : une règle de flux peut à la fois rediriger vers un connecteur et définir un en-tête | 🟡 (paramètres `SetHeaderName` / `SetHeaderValue` des règles de transport connus ; combinaison avec la redirection à valider en POC G2) |
+| Google Workspace : ajout d'un en-tête personnalisé avec valeur dans une règle de routage | ❌ non vérifié → Q-I19 |

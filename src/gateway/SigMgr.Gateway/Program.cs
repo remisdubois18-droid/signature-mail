@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Unicode;
 using System.Threading;
 using System.Threading.Tasks;
 using SigMgr.Gateway;
@@ -31,7 +33,12 @@ namespace SigMgr.Gateway.Host;
 /// </summary>
 public static class Program
 {
-    private static readonly JsonSerializerOptions LogJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    // Journal lisible en français (accents non échappés) ; les caractères de contrôle restent échappés.
+    private static readonly JsonSerializerOptions LogJson = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
+    };
     private static readonly object LogGate = new();
 
     public static async Task<int> Main(string[] args)

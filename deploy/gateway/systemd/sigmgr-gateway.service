@@ -1,0 +1,36 @@
+# Installation sur un Postfix existant (sans conteneur) — voir LISEZMOI.md, section « Postfix existant ».
+# Non testé sous systemd par l'éditeur à ce stade : à valider lors du pilote.
+[Unit]
+Description=SignatureManager - passerelle de signature (milter Postfix)
+After=network-online.target
+Wants=network-online.target
+Before=postfix.service
+
+[Service]
+Type=simple
+User=sigmgr
+Group=sigmgr
+EnvironmentFile=/etc/sigmgr/sigmgr-gateway.env
+Environment=HOME=/var/lib/sigmgr
+ExecStart=/opt/sigmgr/bin/sigmgr-gateway run --listen 127.0.0.1:8892 --store /var/lib/sigmgr --trusted-key /etc/sigmgr/trusted-key.json --installation ${SIGMGR_INSTALLATION_ID} $SIGMGR_EXTRA_ARGS
+Restart=always
+RestartSec=2
+StateDirectory=sigmgr
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

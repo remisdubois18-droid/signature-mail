@@ -46,7 +46,7 @@ components:
     source_disclosure: false
     patent_clause: none
     commercial_restrictions: none
-    usage: gateway MIME parsing and rewriting (no dependency on net10.0)
+    usage: gateway MIME parsing and rewriting, address parsing (no dependency on net10.0); shipped inside bin/sigmgr-gateway
     status: integrated
   - name: MimeKit
     url: https://github.com/jstedfast/MimeKit
@@ -61,8 +61,8 @@ components:
     source_disclosure: false
     patent_clause: none
     commercial_restrictions: none
-    usage: meta-package (MimeKit.Core + MimeKit.Cryptography/BouncyCastle) — not used; DKIM signing candidate later
-    status: candidate
+    usage: meta-package (MimeKit.Core + MimeKit.Cryptography/BouncyCastle) — not used; DKIM signing implemented natively (RFC 6376) on .NET RSA, ~15x faster than the BouncyCastle path (2026-11-17)
+    status: rejected
   - name: Microsoft.EntityFrameworkCore
     url: https://github.com/dotnet/efcore
     publisher: Microsoft / .NET Foundation
@@ -264,8 +264,8 @@ components:
     license_note: read from source mirror; re-verify against official tarball
     category: B
     obligations: [source_availability_statement, keep_notices, epl_commercial_distributor_indemnification, tls_license_acknowledgement]
-    usage: gateway MTA, unmodified, separate program (milter socket)
-    status: candidate
+    usage: gateway MTA, unmodified, separate program (milter socket); installed from Ubuntu 24.04 packages (3.8.6-1ubuntu0.1, copyright file read in the image 2026-11-17) by deploy/gateway/Dockerfile when the CLIENT builds the image — not redistributed by the publisher (Q-I20)
+    status: approved
   - name: emersion/go-milter
     url: https://github.com/emersion/go-milter
     version: 0.5.0
@@ -313,7 +313,7 @@ components:
     license_spdx: BSD-3-Clause AND Sendmail
     category: B
     status: rejected
-    reason: unmaintained since 2015; DKIM via MimeKit
+    reason: unmaintained since 2015; DKIM implemented in the gateway (RFC 6376)
   - name: System.Text.Json
     url: https://github.com/dotnet/runtime
     publisher: Microsoft / .NET Foundation
@@ -343,6 +343,52 @@ components:
     obligations: [notice]
     usage: DPAPI protection of the publication key on Windows (mode poste)
     status: integrated
+  - name: MimeKit.Cryptography
+    url: https://github.com/jstedfast/MimeKit
+    version: 5.0.0
+    license_spdx: MIT
+    license_file: "nuspec license expression (local NuGet cache, 2026-11-17)"
+    category: A
+    obligations: [notice]
+    usage: independent DKIM verifier (DkimVerifier) in gateway unit tests only — never shipped
+    status: integrated
+  - name: BouncyCastle.Cryptography
+    url: https://github.com/bcgit/bc-csharp
+    publisher: Legion of the Bouncy Castle Inc.
+    version: 2.7.0
+    license_spdx: MIT
+    license_file: "nuspec license expression + LICENSE.md in package (2026-11-17)"
+    category: A
+    obligations: [notice]
+    usage: transitive dependency of MimeKit.Cryptography, gateway tests only — never shipped
+    status: integrated
+  - name: System.Security.Cryptography.Pkcs
+    url: https://github.com/dotnet/runtime
+    publisher: Microsoft / .NET Foundation
+    version: 10.0.13
+    license_spdx: MIT
+    category: A
+    obligations: [notice]
+    usage: transitive dependency of MimeKit.Cryptography, gateway tests only — never shipped
+    status: integrated
+  - name: dkimpy (Ubuntu package python3-dkim)
+    url: https://launchpad.net/dkimpy
+    version: 1.1.6-1
+    license_spdx: Zlib
+    license_file: "/usr/share/doc/python3-dkim/copyright (2026-11-17)"
+    category: A
+    obligations: [keep_notice_in_source_distribution]
+    usage: second independent DKIM verifier in gateway end-to-end and container tests (CI only) — never shipped
+    status: integrated
+  - name: Ubuntu 24.04 base image (+ packages ca-certificates, libicu74, tini)
+    url: https://hub.docker.com/_/ubuntu
+    version: "ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8; ca-certificates 20260816ubuntu0.24.04.2; libicu74 74.2-1ubuntu3.1; tini 0.19.0-1"
+    license_spdx: "various (base); ca-certificates MPL-2.0 AND GPL-2.0-or-later; libicu74 ICU (Unicode, MIT-style); tini MIT (Expat)"
+    license_file: "/usr/share/doc/<package>/copyright read inside the built image (2026-11-17)"
+    category: B
+    obligations: [none_while_not_redistributed, source_offer_if_prebuilt_image_is_distributed]
+    usage: pulled and installed by deploy/gateway/Dockerfile at the client's build — the publisher ships the Dockerfile, not the image (Q-I20)
+    status: approved
   - name: .NET 10 runtime + ASP.NET Core (self-contained in SignatureManager.exe)
     url: https://github.com/dotnet/runtime
     publisher: Microsoft / .NET Foundation
@@ -350,6 +396,6 @@ components:
     license_spdx: MIT
     category: A
     obligations: [notice, third_party_notices_of_runtime]
-    usage: runtime redistributed inside the Windows executable
+    usage: runtime redistributed inside the Windows executable and inside bin/sigmgr-gateway (Linux, self-contained single file)
     status: integrated
     notes: full THIRD-PARTY-NOTICES of the runtime must be shipped with release bundles (RELEASE_CHECKLIST §6)

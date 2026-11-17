@@ -4,6 +4,17 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-17, soir) — DKIM et paquet de la passerelle
+- Signature **DKIM** du message final (RFC 6376, rsa-sha256, relaxed/relaxed) implémentée sur le RSA natif de .NET ; en-tête inséré avant toute signature amont, replié à 78 colonnes, `From` sur-signé ; sous-domaines signés par la clé du parent ; message laissé intact si la signature est impossible pour un domaine qui l'attend. Vérifiée par MimeKit (unitaires) et dkimpy (après Postfix).
+- Clés DKIM : génération (`dkim-keygen`), rotation sans interruption (`--rotate` puis `dkim-activate`), enregistrements DNS (`dkim-records`), reprise de clés PKCS#1, rechargement à chaud.
+- **Jeton de soumission** (T-33) : en-tête secret ajouté par la règle de la plateforme, vérifié avant tout traitement ; refus 550 5.7.1 sinon ; jamais délivré (retiré par le module et par Postfix en sortie).
+- **Paquet Linux** de la passerelle (`tools/package-gateway.sh`) : exécutable autonome, Dockerfile (image construite chez le client), configuration Postfix fermée par défaut et validée, compte de service, relance automatique du module, sonde de santé, secrets Docker pour la HA, unité systemd, guide `docs/GUIDE_PASSERELLE.md`.
+- CI : test de l'image conteneur construite depuis le paquet (`tools/gateway-container.sh`, 28 vérifications) ; artefact `sigmgr-gateway-linux-x64`.
+
+### Modifié (2026-11-17, soir)
+- Journal JSON de la passerelle lisible en français (accents non échappés).
+- Test de bout en bout Postfix : 21 vérifications (DKIM, jeton).
+
 ### Ajouté (2026-11-17) — passerelle de signature (POC G1)
 - `SigMgr.Gateway.Core` / `SigMgr.Gateway` : module milter C# pour Postfix ; application de la signature attendue (ajout, remplacement d'une signature modifiée ou d'un autre expéditeur, anti-doublon, placement sous la réponse) ; exclusions S/MIME, PGP, rapports, invitations, réponses automatiques ; contrôle d'intégrité des autres parties ; tampon anti-boucle authentifié (HMAC) ; fail-open (exception, budget de temps, module arrêté ou bloqué) ; rechargement à chaud de la politique signée.
 - Test de bout en bout avec Postfix réel (`tools/gateway-e2e.sh`) exécuté en CI.

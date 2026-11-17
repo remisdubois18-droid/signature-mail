@@ -89,6 +89,10 @@ Validez-vous ce mode, sachant qu'il implique de gérer des clés DKIM par domain
 
 **Q-I15 — « Autres » messageries visées.** Lesquelles précisément : Zimbra, BlueMind, hébergeurs (OVH, Infomaniak, IONOS…), autres ? Le blocage à l'envoi fonctionne dès qu'un relais sortant est configurable. Le remplissage dans le logiciel dépend de l'API de chaque plateforme.
 
+**Q-I19 — Jeton de soumission et Google Workspace.** La passerelle exige par défaut un en-tête secret ajouté par la règle de la plateforme (les adresses d'envoi de Google et de Microsoft sont partagées par tous leurs clients : sans ce secret, un autre client pourrait faire signer du courrier à votre nom, T-33). Microsoft 365 et Exchange savent ajouter un en-tête dans une règle. Pour Google, je dois **vérifier sur la documentation officielle** que la règle de routage permet d'ajouter un en-tête personnalisé avec une valeur ; si ce n'est pas le cas, je proposerai une autre preuve d'origine (à étudier). Rien à faire de votre côté pour l'instant : je vous informe du point.
+
+**Q-I20 — Livraison de la passerelle.** Je livre un **paquet** (exécutable + Dockerfile) à partir duquel le client construit l'image chez lui : l'éditeur ne redistribue ainsi ni Ubuntu ni Postfix. Fournir une image toute prête serait plus simple pour le client, mais suppose de respecter les licences de ces composants (Postfix : IPL 1.0 / EPL 2.0 ; paquets Ubuntu, dont GPL : mise à disposition des sources). Je recommande le paquet pour la V1 et une image prête seulement après validation juridique. D'accord ?
+
 ## NON BLOQUANT
 
 **Q-N01 — Nom du produit** (nom de travail « Signature Manager », H-001).
