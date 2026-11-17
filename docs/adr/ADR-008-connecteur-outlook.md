@@ -1,6 +1,6 @@
 # ADR-008 — Connecteur Outlook classique
 
-- **Statut** : Proposé (à confirmer par POC 2)
+- **Statut** : Proposé (à confirmer par POC) — **intégré à ADR-012** le 2026-11-17
 - **Date** : 2026-11-03
 - **Liens** : cahier §12, §38 ; `docs/research/VERIFICATIONS.md` §3 ; CR-001 ; ADR-004 ; ADR-005
 
@@ -43,3 +43,7 @@ Option A pour la V1, développée en **clean-room** (CR-001) tant que la licence
 - L'agent Exchange reste indispensable pour Send As / Send on behalf depuis une boîte en automapping, et pour tout utilisateur sans connecteur.
 - La GPO « Ne pas autoriser les signatures » ne doit **pas** être activée (elle empêcherait Outlook d'insérer notre signature) ; la protection contre la modification est assurée par Exchange, pas par le poste. À confirmer en POC 2.
 - Le roaming des signatures (cloud) ne concerne pas les boîtes on-premise ; en environnement hybride, il devra être désactivé (valeur de registre documentée par des sources secondaires, à qualifier).
+
+## Révision 2026-11-17 (ADR-010, ADR-012)
+
+Ce connecteur devient **l'un des connecteurs de remplissage** : il sert Outlook classique pour Windows quelle que soit la messagerie (Microsoft 365, Exchange on-premise, IMAP). La réécriture périodique des fichiers de signature constitue le « verrouillage » côté poste ; l'imposition réelle est assurée par la passerelle (ADR-011). Pour Microsoft 365, le complément web Outlook (option C ci-dessus) remonte en priorité car il couvre aussi OWA, New Outlook, Mac et mobile : voir ADR-012.

@@ -64,3 +64,18 @@ TB1 poste ↔ serveur central · TB2 serveur central ↔ AD · TB3 serveur centr
 - Rôle Exchange minimal pour publier les signatures OWA (à déterminer en POC 3).
 - Protection de la clé privée sur des serveurs clients mal durcis : proposer TPM par défaut ?
 - Faut-il une double validation obligatoire de la publication (rôle Valideur) dès la V1 pour réduire T-01/T-02 ? (cf. Q-N05)
+
+## 5. Révision 2026-11-17 — passerelle de signature et connecteurs multi-plateformes (ADR-010)
+
+Nouveaux actifs : **A8** passerelle (voit en clair tout le courrier sortant), **A9** identifiants des connecteurs (compte de service Google avec délégation au niveau du domaine, application Entra ID, compte LDAP).
+
+| ID | Menace (STRIDE) | Composant | Mesures prévues | Risque résiduel |
+|---|---|---|---|---|
+| T-25 | **I** Compromission de la passerelle = lecture de tout le courrier sortant | Passerelle | Surface minimale (MTA + module, aucun service d'administration exposé), images signées, durcissement, aucune persistance du contenu (traitement en mémoire, file du MTA chiffrée au repos si possible), mises à jour de sécurité du MTA suivies | **Élevé par nature** : à expliciter au client (même niveau de confiance qu'un relais anti-spam) |
+| T-26 | **E/T** Relais ouvert : la passerelle exposée sur Internet relaie du courrier pour des tiers | Passerelle | Acceptation uniquement depuis les plages/certificats des plateformes du client (IP Microsoft 365 / Google / serveurs du client, TLS mutuel quand possible), refus de tout autre émetteur, tests d'open relay en CI | Faible si configuré par défaut de façon fermée |
+| T-27 | **S** Contournement de la passerelle en forgeant l'en-tête anti-boucle | Routage plateforme | En-tête anti-boucle **authentifié** (valeur signée par la passerelle, non devinable) ou condition sur le connecteur d'entrée plutôt que sur un en-tête seul ; retrait des en-têtes de contrôle reçus de l'extérieur | Moyen → à qualifier par plateforme (POC G2–G5) |
+| T-28 | **D** Passerelle indisponible ⇒ courrier sortant en file | Passerelle | ≥ 2 instances, supervision, contournement d'urgence documenté et testé (< 5 min) | Moyen (retard possible, pas de perte) |
+| T-29 | **T** Rupture DKIM / DMARC par modification du message | Passerelle | Modification avant signature DKIM (retour vers la plateforme) ou signature DKIM par la passerelle ; tests DMARC dans les POC | Faible si respecté |
+| T-30 | **E/I** Vol des identifiants des connecteurs (délégation Google à tout le domaine, application Graph) | Serveur central | Portées minimales (paramètres de messagerie uniquement, lecture d'annuaire), secrets chiffrés, rotation, certificats plutôt que secrets pour Entra ID, alerte sur usage anormal | Moyen (une délégation Google est puissante par nature) |
+| T-31 | **T** Injection via le complément Outlook (hébergé par le serveur central) | Complément | Fichiers statiques signés/intègres, CSP stricte, pas de contenu dynamique non échappé, HTTPS obligatoire | Faible |
+| T-32 | **D** Message pathologique (MIME malformé, profondeur excessive, très gros corps) bloquant le module | Passerelle | Limites de taille/profondeur, budget temps, fail-open, fuzzing MIME en CI | Faible |

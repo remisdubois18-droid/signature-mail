@@ -1,6 +1,6 @@
 # ADR-001 — Mécanisme d'enforcement côté Exchange
 
-- **Statut** : Proposé — **décision définitive après POC 4 (porte G1)**
+- **Statut** : **Remplacé par ADR-010** (2026-11-17) — le blocage ne repose plus sur Exchange. Conservé pour l'historique ; l'analyse reste utile si un agent Exchange devient un connecteur optionnel.
 - **Date** : 2026-11-03
 - **Liens** : cahier §8, §9, §11, §50, §51 ; `docs/POC_PLAN.md` ; `docs/research/VERIFICATIONS.md` §1, §2, §5 ; ADR-004
 

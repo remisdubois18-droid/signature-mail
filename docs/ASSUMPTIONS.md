@@ -1,23 +1,25 @@
 # Hypothèses de travail
 
-Une hypothèse n'est **pas** un fait. Chaque hypothèse a un identifiant, un propriétaire de la validation et un statut.
-Statuts : `OUVERTE` (en vigueur, non validée) · `VALIDÉE` · `INVALIDÉE` (remplacée).
+Une hypothèse n'est **pas** un fait. Statuts : `OUVERTE` · `VALIDÉE` · `INVALIDÉE` (remplacée).
+Révision du 2026-11-17 : réorientation multi-plateforme (ADR-010).
 
-| ID | Hypothèse | Pourquoi on en a besoin | Impact si fausse | Validation | Statut |
-|---|---|---|---|---|---|
-| H-001 | Nom de travail du produit : « Signature Manager », préfixe technique `SigMgr`. | Nommer projets, services, journaux d'événements. | Renommage (coût faible si fait avant la phase 2). | Commanditaire | OUVERTE |
-| H-002 | Interface d'administration en français d'abord, conçue pour être traduisible (i18n). | Cible : DSI et services communication francophones. | Faible. | Commanditaire | OUVERTE |
-| H-003 | Une installation = une organisation Exchange = une forêt AD. Le multi-forêts est hors V1. | Simplifie synchro AD et résolution d'expéditeur. | Moyen : la synchro AD et le modèle de données devraient gérer plusieurs sources. | Q-I10 | OUVERTE |
-| H-004 | Le serveur central tourne sur Windows Server joint au domaine. | Proximité AD/Kerberos/DPAPI/PowerShell Exchange (cf. ADR-002, ADR-007). | Moyen : prévoir l'hébergement Linux plus tard. | Q-I06 | OUVERTE |
-| H-005 | Les environnements clients n'ont pas d'accès Internet sortant depuis les serveurs Exchange ni depuis le serveur central. | Bundle hors ligne, aucune dépendance en ligne. | Aucun (conception plus stricte que nécessaire). | — | OUVERTE |
-| H-006 | La signature institutionnelle est obligatoire pour les messages ayant **au moins un destinataire externe** ; les messages purement internes reçoivent la signature côté client mais ne sont pas « forcés » par Exchange en V1. | Le cahier parle d'« envoyer un message externe ». | Moyen : changer le périmètre de l'agent est une option de configuration, mais impacte charge et tests. | Q-I02 | OUVERTE |
-| H-007 | Pour Send As, la signature est celle de la boîte expéditrice (From). Pour Send on behalf, la signature est celle de la boîte au nom de laquelle on envoie (From), le délégué n'apparaît pas. | Il faut un comportement par défaut pour l'agent. | Moyen : règle métier. | Q-I03 | OUVERTE |
-| H-008 | Les messages S/MIME (signés ou chiffrés) et IRM/RMS ne sont **jamais** modifiés ; ils sont journalisés comme « non appliqués ». Pas de mode fail-closed par défaut. | Cahier §11 : ne jamais casser une protection silencieusement. | — | Cahier §11, §68 | OUVERTE |
-| H-009 | Les invitations de calendrier, NDR, accusés de lecture/remise, réponses automatiques (OOF) et rapports de journalisation ne sont pas modifiés par l'agent en V1. | Formats spécifiques (multipart/report, text/calendar, TNEF) à fort risque. | Moyen : demande métier possible pour les invitations. | Q-I04 | OUVERTE |
-| H-010 | L'agent n'est pas installé sur les serveurs Edge Transport ; il s'exécute sur le service Transport des serveurs de boîtes aux lettres. | Edge n'apporte rien (tout le flux sortant passe par le Transport des serveurs Mailbox) et ajoute une surface. | Faible. | Q-N06 + POC | OUVERTE |
-| H-011 | Cible de charge initiale : 5 000 boîtes, pic de 20 messages/s par organisation (≈ 72 000 messages/h), messages médians < 100 Ko, 1 à 6 serveurs Exchange. | Dimensionner les tests. | Moyen. | Q-N03 | OUVERTE |
-| H-012 | La licence finale du produit sera **propriétaire** (commerciale). Tant qu'elle n'est pas décidée, on applique la politique la plus restrictive : catégorie A uniquement (licences permissives). | Cahier §35–38. | Élevé si open source copyleft retenu (inverse : plus de liberté). | Q-I01 | OUVERTE |
-| H-013 | Les clients cibles utilisent Outlook classique pour Windows (MSI ou Click-to-Run). New Outlook n'est pas une cible tant que Microsoft ne supporte pas les boîtes Exchange Server on-premise (cf. VERIFICATIONS.md). | Périmètre client. | Moyen. | Vérification périodique | OUVERTE |
-| H-014 | Les DLL de référence Exchange (`Microsoft.Exchange.Data.Transport.dll`, `Microsoft.Exchange.Data.Common.dll`) ne sont pas redistribuables ; elles seront copiées depuis des serveurs Exchange sous licence vers un emplacement de build privé, jamais dans Git. | Compilation de l'agent. | Bloquant pour POC 4A si indisponibles. | Q-B03 | OUVERTE |
-| H-015 | Durée de conservation par défaut : audit administratif 1 an, journaux techniques de l'agent 30 jours, configurables. | RGPD / minimisation. | Faible (paramètre). | Q-N04 | OUVERTE |
-| H-016 | Le contenu dynamique de la signature dépend de données connues **au moment de la publication** (profil AD) et d'un petit nombre de critères connus **au moment de l'envoi** (destinataire interne/externe, nouveau/réponse, date). | Permet de pré-compiler les signatures (ADR-005) et d'éviter tout moteur de templates dans Exchange. | Élevé si des règles doivent dépendre du contenu du message (exclu). | Q-I04 | OUVERTE |
+| ID | Hypothèse | Impact si fausse | Validation | Statut |
+|---|---|---|---|---|
+| H-001 | Nom de travail « Signature Manager », préfixe technique `SigMgr`. | Renommage (faible avant phase 2). | Q-N01 | OUVERTE |
+| H-002 | Console en français d'abord, traduisible. | Faible. | Q-N02 | OUVERTE |
+| H-003 | Une installation = une organisation cliente ; plusieurs domaines de messagerie et plusieurs sources d'annuaire possibles. Pas de multi-locataires (pas de SaaS) en V1. | Moyen si SaaS demandé plus tard (isolation à concevoir). | Arbitrage 2026-11-17 | OUVERTE |
+| H-004 | ~~Serveur central sur Windows Server joint au domaine.~~ Remplacée : serveur central et passerelle livrés **d'abord en conteneurs Linux**, serveur central aussi installable comme service Windows. | — | ADR-007 révisé | INVALIDÉE → remplacée |
+| H-005 | Le serveur central peut ne pas avoir d'accès Internet sortant **sauf** vers les API des plateformes utilisées (Graph, API Google) ; la passerelle doit être joignable depuis Internet pour Microsoft 365 et Google Workspace. | Moyen (architecture réseau du client). | Q-I12 | OUVERTE |
+| H-006 | Par défaut, la signature est imposée par la passerelle sur les messages ayant **au moins un destinataire externe** ; les messages internes ne sont routés vers la passerelle que si le client le choisit. | Moyen (charge, règles de routage). | Q-I02 | OUVERTE |
+| H-007 | « Envoyer en tant que » : signature de la boîte expéditrice (`From`). « De la part de » : signature de la boîte `From`. | Règle métier. | Q-I03 | OUVERTE |
+| H-008 | S/MIME, PGP/MIME, IRM/messages chiffrés : jamais modifiés, comptabilisés. Pas de mode fail-closed par défaut. | — | Cahier §11, §68 | OUVERTE |
+| H-009 | Invitations calendrier, NDR, accusés, réponses automatiques : non modifiés en V1. | Moyen (demande métier possible). | Q-I04 | OUVERTE |
+| H-010 | ~~Agent non installé sur Edge Transport.~~ Sans objet depuis l'abandon de l'agent Exchange. | — | ADR-010 | INVALIDÉE (sans objet) |
+| H-011 | Volumétrie cible : 5 000 boîtes par installation, pic 20 messages/s, médiane < 100 Ko, 2 instances de passerelle. | Moyen. | Q-N03 | OUVERTE |
+| H-012 | Licence produit propriétaire ; seules les licences catégorie A sont intégrées tant que Q-I01 n'est pas tranchée. | Élevé si copyleft retenu. | Q-I01 | OUVERTE |
+| H-013 | New Outlook est couvert **pour Microsoft 365** (via complément) mais pas pour Exchange on-premise (non supporté par Microsoft). | Moyen. | POC C2 | OUVERTE |
+| H-014 | Les DLL Exchange propriétaires ne sont plus nécessaires en V1 (plus d'agent de transport). | — | ADR-010 | OUVERTE |
+| H-015 | Rétention par défaut : audit 1 an, journaux techniques de la passerelle 30 jours, sans contenu de mail. | Faible. | Q-N04 | OUVERTE |
+| H-016 | Le contenu de la signature dépend de données connues à la publication (annuaire) et de critères connus à l'envoi (interne/externe, nouveau/réponse, date). | Élevé si des règles doivent dépendre du contenu du message (exclu). | Q-I04 | OUVERTE |
+| H-017 | Le client sait router son courrier sortant vers un smart host / service externe (Microsoft 365 : connecteurs ; Google : routage ; Exchange : connecteur d'envoi ; MTA : relayhost). Une plateforme qui ne le permet pas est « non supportée ». | Élevé pour certaines messageries hébergées grand public. | POC G2–G5 | OUVERTE |
+| H-018 | La passerelle repose sur un MTA open source éprouvé ; nous n'écrivons que le module de signature. | Élevé si aucun MTA ne convient (licence ou fail-open). | ADR-011 | OUVERTE |

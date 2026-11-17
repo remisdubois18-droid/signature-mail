@@ -5,6 +5,8 @@
 - **Non audité** : la *Note de cadrage V3 — architecture consolidée on-premise*, **non fournie** (Q-B01). Cet audit devra être complété ligne à ligne dès réception.
 - Faits et sources : `docs/research/VERIFICATIONS.md`.
 
+> **Note du 2026-11-17** : ce document reflète la phase 0 Exchange-centrée du 2026-11-03. Le commanditaire a depuis réorienté le produit vers une plateforme multi-messageries (ADR-010). Les identifiants de questions cités ci-dessous renvoient à `docs/QUESTIONS.md` (certaines sont désormais closes). Voir la section 4 pour ce qui reste valable.
+
 ## 1. Inventaire des décisions déjà prises par le commanditaire
 
 | # | Décision | Source | Avis |
@@ -105,3 +107,33 @@ Le cahier demande MSI/GPO. La seule chaîne MSI complète et mature identifiée 
 | R-11 | Dépréciation future de Remote PowerShell dans Exchange SE | Moyenne | Moyen | Adaptateur OWA abstrait, veille sur la future API d'administration | — |
 | R-12 | Base installée Exchange 2013/2016/2019 sans correctifs : incidents de sécurité imputés à tort à notre produit | Moyenne | Moyen | Documentation, prérequis clairs, journal d'installation | — |
 | R-13 | Horizon limité d'Outlook classique (≥ 2029) | Certaine | Moyen | Architecture permettant un connecteur complément web le jour où Microsoft supporte l'on-premise | — |
+
+## 4. Réorientation du 2026-11-17 — ce qui change dans cet audit
+
+| Constat | Après réorientation |
+|---|---|
+| A-01 « garantir » vs fail-open | **Toujours valable**, et plus visible : la passerelle est sur le chemin du mail ; fail-open interne + HA + contournement d'urgence |
+| A-02 support Microsoft dégradé | Moins structurant : Exchange on-premise n'est plus qu'une plateforme parmi d'autres, couverte via smart host |
+| A-03 relais SMTP non fail-open | **Devient le risque principal assumé** : c'est désormais l'architecture retenue, rendue acceptable par la HA, la mise en file des plateformes (retard, pas de perte) et le contournement d'urgence |
+| A-04 règles natives | Restent un repli par plateforme (disclaimer Exchange, pied de page Gmail) |
+| A-05 pas de HMAC client | **Valable** ; un secret est en revanche utile **côté passerelle** pour l'en-tête anti-boucle (T-27) |
+| A-06 → A-09, A-14 | Sans objet (spécifiques à l'agent Exchange / OWA on-premise) ou repris dans les connecteurs |
+| A-11 images publiques | Valable |
+| A-12 compte de secours | Valable (s'ajoute l'authentification OIDC) |
+| A-16 .NET 10 | Valable |
+| A-17 New Outlook | Couvert pour Microsoft 365 via complément ; toujours non supporté par Microsoft pour Exchange on-premise |
+| A-18 Set-OutlookSignatures | Valable (clean-room pour l'agent Outlook classique) |
+| A-19 WiX | Ne concerne plus que l'agent Outlook classique |
+
+Nouveaux risques (registre) :
+
+| ID | Risque | Probabilité | Impact | Mitigation |
+|---|---|---|---|---|
+| R-14 | Passerelle indisponible ⇒ courrier sortant retardé | Moyenne | Élevé | ≥ 2 instances, supervision, contournement d'urgence |
+| R-15 | Rupture DKIM/DMARC chez les destinataires | Moyenne | Élevé | Retour vers la plateforme avant signature DKIM ; tests par plateforme |
+| R-16 | Contournement de la passerelle par en-tête anti-boucle forgé | Moyenne | Moyen | En-tête authentifié / condition sur connecteur (T-27) |
+| R-17 | Quotas d'API (Gmail, Graph) limitant la réécriture périodique | Moyenne | Moyen | Réécriture différentielle, files avec reprise, mesure en POC C1/C2 |
+| R-18 | Exposition Internet de la passerelle refusée par certaines DSI | Moyenne | Élevé | Déploiement dans le cloud du client ; documentation sécurité ; décision Q-I12 |
+| R-19 | Le marqueur ne survit pas aux éditeurs Gmail / complément Outlook ⇒ remplacements inutiles ou doublons | Moyenne | Élevé | Empreinte attendue en repli (ADR-004), POC C1/C2 |
+| R-20 | Plateformes « autres » sans API de signature ⇒ imposition seule | Élevée | Faible | Documenté plateforme par plateforme |
+

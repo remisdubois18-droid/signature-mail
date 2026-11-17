@@ -1,6 +1,6 @@
 # ADR-003 — Base de données
 
-- **Statut** : Proposé — en attente de Q-I05
+- **Statut** : Proposé — **révisé le 2026-11-17** : PostgreSQL retenu par défaut
 - **Date** : 2026-11-03
 - **Liens** : cahier §20, §29 ; ADR-002
 
@@ -39,3 +39,7 @@ Si le panel de clients cibles (Q-I05) est majoritairement équipé de SQL Server
 - Migrations versionnées (EF Core migrations ou outil équivalent dont la licence aura été vérifiée), exécutées uniquement par l'installateur/la mise à jour, jamais à la main.
 - Le mot de passe de base (si PostgreSQL) est stocké protégé par DPAPI machine ; avec SQL Server, authentification Windows du compte de service (gMSA si possible).
 - `BACKUP_RESTORE.md` doit couvrir la base **et** la clé privée de publication **et** les assets.
+
+## Révision 2026-11-17 (ADR-010)
+
+Avec un serveur central multiplateforme livré d'abord en conteneur Linux, **PostgreSQL** devient le choix naturel (licence permissive, image officielle, aucun coût). La question SQL Server (Q-I05, close le 2026-11-17) devient secondaire : support éventuel après V1 si des clients Windows l'exigent. La couche EF Core reste sans SQL spécifique hors migrations.

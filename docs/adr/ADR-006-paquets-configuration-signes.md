@@ -1,6 +1,6 @@
 # ADR-006 — Paquets de configuration signés, activation atomique, anti-rejeu
 
-- **Statut** : Proposé (à confirmer par POC 6)
+- **Statut** : Proposé (à confirmer par POC 6) — révisé le 2026-11-17 (ADR-010)
 - **Date** : 2026-11-03
 - **Liens** : cahier §7 ; ADR-005 ; `THREAT_MODEL.md` (T-05, T-06, T-12)
 
@@ -57,3 +57,9 @@ ECDSA P-256/SHA-256, manifeste signé sur octets exacts, versions monotones, act
 ## Conditions de révision
 
 POC 6 : temps de vérification, comportement en cas de coupure, taille de paquet.
+
+## Révision 2026-11-17 (ADR-010)
+
+- Les consommateurs du paquet complet sont désormais les **instances de passerelle** (et non plus les serveurs Exchange) ; les connecteurs reçoivent des tranches.
+- Le serveur central pouvant tourner sous Linux, la clé privée de publication n'est plus forcément dans le magasin de certificats Windows : options par ordre de préférence — HSM / KMS du client (PKCS#11 ou API cloud), TPM, sinon fichier chiffré par une clé maîtresse fournie au démarrage (jamais stockée à côté). Le choix est documenté par mode de déploiement.
+- La vérification dans la passerelle reste en .NET (ECDSA P-256 natif), sans dépendance tierce.

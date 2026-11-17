@@ -1,6 +1,6 @@
 # ADR-007 — Hébergement du serveur central et packaging
 
-- **Statut** : Proposé — en attente de Q-I06 et Q-I11
+- **Statut** : Proposé — **révisé le 2026-11-17** (ADR-010)
 - **Date** : 2026-11-03
 - **Liens** : cahier §31–§34 ; ADR-002 ; ADR-003 ; `THIRD_PARTY_COMPONENTS.md` (WiX, Inno Setup)
 
@@ -42,3 +42,9 @@ Clients : DSI on-premise exploitant AD et Exchange, souvent sans Internet sortan
 
 - La CI de release doit tourner sur Windows (WiX, signature, compilation .NET Framework).
 - La documentation d'installation cible un administrateur Windows, pas un administrateur Linux/conteneurs.
+
+## Révision 2026-11-17 (ADR-010)
+
+- **Hébergement chez le client** confirmé, mais sur des environnements variés (cloud du client, Linux, Windows) : le mode de livraison principal devient **images conteneurs** (serveur central, passerelle) avec fichiers de déploiement (Compose, et Kubernetes en option), signées et disponibles hors ligne. Un **paquet Windows** (service natif) reste prévu pour le serveur central.
+- La **passerelle** est exposée sur Internet pour Microsoft 365 / Google Workspace : déploiement en DMZ ou dans le cloud du client, ≥ 2 instances, certificat TLS public.
+- **MSI/GPO** ne concerne plus que l'agent Outlook classique (Windows) ; la question WiX/OSMF (Q-I11) reste ouverte pour ce seul composant.

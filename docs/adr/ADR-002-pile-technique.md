@@ -1,6 +1,6 @@
 # ADR-002 — Pile technique du serveur central et des composants
 
-- **Statut** : Proposé
+- **Statut** : Proposé — **révisé le 2026-11-17** (ADR-010)
 - **Date** : 2026-11-03
 - **Liens** : cahier §43 ; ADR-005 ; ADR-007 ; `docs/research/VERIFICATIONS.md` (§ .NET)
 
@@ -44,3 +44,12 @@ Python et Node.js ne sont pas retenus pour le serveur : ils n'apportent rien de 
 ## Conditions de révision
 
 Si un hébergement Linux du serveur devient une exigence (Q-I06), ASP.NET Core le permet ; seuls l'adaptateur OWA (PowerShell Exchange) et l'auth Kerberos demandent alors une solution dédiée.
+
+## Révision 2026-11-17 (ADR-010)
+
+Le produit n'est plus centré sur Windows/Exchange. Conséquences :
+- **.NET 10 reste pertinent** : multiplateforme (Linux et Windows), SDK officiels pour Microsoft Graph et les API Google, bibliothèques MIME matures (MimeKit, MIT), et toujours le seul choix possible pour les composants Windows (agent Outlook classique, connecteur Exchange on-premise).
+- Les arguments « Kerberos/DPAPI/Event Log natifs » deviennent secondaires : le serveur central doit fonctionner **d'abord en conteneur Linux**, Windows restant supporté.
+- **Authentification de la console** : OIDC (Entra ID, Google, AD FS, Keycloak…) en plus de Negotiate/Kerberos pour les environnements AD.
+- **Passerelle** : la technologie est décidée séparément (ADR-011) ; on ne réimplémente pas un MTA.
+- La bibliothèque partagée `SigMgr.Signature.Core` (netstandard2.0) reste le point de vérité de l'insertion/vérification, utilisée par la passerelle et les connecteurs.
