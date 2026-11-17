@@ -125,7 +125,15 @@ internal sealed class RawMail
         {
             if (change.Index == 0)
             {
-                headers.Add((change.Name, change.Value));
+                if (change.Prepend)
+                {
+                    headers.Insert(0, (change.Name, change.Value));
+                }
+                else
+                {
+                    headers.Add((change.Name, change.Value));
+                }
+
                 continue;
             }
 

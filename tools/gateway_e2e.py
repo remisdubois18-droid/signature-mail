@@ -27,11 +27,25 @@ import threading
 import time
 import urllib.request
 
+import dkim  # dkimpy : implémentation DKIM indépendante, utilisée pour vérifier ce que reçoit le destinataire
+
 SINK_PORT = 2626
 MILTER_PORT = 8892
 SERVER_PORT = 5095
 POSTFIX_LOG = "/var/log/sigmgr-e2e-postfix.log"  # Postfix n'accepte que /var ou /dev/stdout (maillog_file_prefixes)
 RESULTS = []
+DKIM_SELECTOR = "sigmgr-e2e"
+DKIM_DNS = {}  # nom -> enregistrement TXT publié (DNS simulé)
+
+
+def dkim_valid(raw):
+    def dnsfunc(name, timeout=5):
+        key = (name.decode() if isinstance(name, bytes) else name).rstrip(".").lower()
+        return DKIM_DNS.get(key, "").encode()
+    try:
+        return dkim.verify(raw, dnsfunc=dnsfunc)
+    except dkim.DKIMException:
+        return False
 
 
 # ---------------------------------------------------------------- faux serveur destinataire (SMTP minimal)
@@ -136,6 +150,9 @@ def configure_postfix(work):
         "milter_connect_timeout": "3s",
         "milter_command_timeout": "3s",
         "milter_content_timeout": "5s",
+        # DKIM : aucune réécriture après signature (en-têtes, conversion 8 bits -> quoted-printable).
+        "disable_mime_output_conversion": "yes",
+        "local_header_rewrite_clients": "",
         "maillog_file": POSTFIX_LOG,
         "compatibility_level": "3.6",
     }
@@ -179,6 +196,14 @@ class Gateway:
 
     def args(self):
         return ["--store", self.store, "--trusted-key", self.key, "--installation", self.installation]
+
+    def dkim_keygen(self, domain, selector):
+        out = run(["dotnet", self.dll, "dkim-keygen", "--store", self.store, "--domain", domain, "--selector", selector]).stdout
+        lines = [l.strip() for l in out.splitlines()]
+        name = next(l for l in lines if l.endswith("._domainkey." + domain))
+        value = next(l for l in lines if l.startswith('"v=DKIM1')).strip('"')
+        DKIM_DNS[name.lower()] = value
+        return name
 
     def import_package(self, package):
         return run(["dotnet", self.dll, "import", "--package", package] + self.args()).stdout.strip()
@@ -271,6 +296,7 @@ def scenarios(gateway, sink_timeout=30):
     msg, html, _ = parts(SINK.wait_for("X-Test-Case: html", sink_timeout))
     check("nouveau message HTML signé", "Alice Martin" in html and "sm1-b." in html)
     check("tampon de traitement présent", msg.get("X-SigMgr-Processed", "").startswith("v1;"))
+    check("DKIM valide chez le destinataire (message modifié)", dkim_valid(SINK.wait_for("X-Test-Case: html", sink_timeout)))
 
     alt = ("Content-Type: multipart/alternative; boundary=\"alt\"\r\n", "--alt\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nBonjour\r\n"
            "--alt\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Bonjour</p>\r\n--alt--\r\n")
@@ -297,16 +323,28 @@ def scenarios(gateway, sink_timeout=30):
     msg, html, _ = parts(SINK.wait_for("X-Test-Case: attachment", sink_timeout))
     attachment = next(p for p in msg.iter_attachments())
     check("pièce jointe identique octet pour octet", attachment.get_content() == pdf and "Alice Martin" in html)
+    check("DKIM valide (message avec pièce jointe)", dkim_valid(SINK.wait_for("X-Test-Case: attachment", sink_timeout)))
 
     smime_body = ("--s\r\nContent-Type: text/plain\r\n\r\nContenu signé\r\n--s\r\nContent-Type: application/pkcs7-signature; name=smime.p7s\r\n"
                   "Content-Transfer-Encoding: base64\r\n\r\nMIAGCSqGSIb3DQEHAqCAMIACAQExDzANBglghkgBZQMEAgEFADCABgkqhkiG9w0BBwEAAA==\r\n--s--\r\n")
     send(message("smime", ALICE, "Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; micalg=sha-256; boundary=\"s\"\r\n", smime_body), "alice.martin@exemple.fr")
     raw = SINK.wait_for("X-Test-Case: smime", sink_timeout)
     check("S/MIME transmis sans modification du corps", raw.split(b"\r\n\r\n", 1)[1].replace(b"\r\n", b"\n") == smime_body.encode().replace(b"\r\n", b"\n"))
+    check("DKIM valide (S/MIME non modifié)", dkim_valid(raw))
 
     send(message("unknown", "Inconnu <inconnu@ailleurs.example>", "Content-Type: text/plain\r\n", "Bonjour\r\n"), "inconnu@ailleurs.example")
     _, _, text = parts(SINK.wait_for("X-Test-Case: unknown", sink_timeout))
     check("expéditeur non géré inchangé", text.strip() == "Bonjour")
+    check("domaine sans clé DKIM : pas de signature DKIM", b"DKIM-Signature" not in SINK.wait_for("X-Test-Case: unknown", sink_timeout))
+
+    # Signature DKIM amont (celle que poserait la plateforme), rendue invalide par l'ajout de la signature :
+    # la nôtre doit être insérée avant elle (RFC 6376 §5.6) — dkimpy vérifie la première.
+    upstream = "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=exemple.fr; s=amont; h=from:subject;\r\n\tbh=AAAA; b=BBBB\r\n"
+    send(upstream + message("upstream", ALICE, "Content-Type: text/html; charset=utf-8\r\n", "<p>Bonjour</p>\r\n"), "alice.martin@exemple.fr")
+    raw = SINK.wait_for("X-Test-Case: upstream", sink_timeout)
+    first = email.message_from_bytes(raw, policy=email.policy.compat32).get_all("DKIM-Signature")
+    check("signature DKIM insérée avant la signature amont et valide",
+          dkim_valid(raw) and len(first) == 2 and "s=sigmgr-e2e" in first[0].replace("\r\n", ""), str([f[:60] for f in first]))
 
     forged = "X-SigMgr-Processed: v1;pub=1;res=AlreadyValid;mac=00000000000000000000000000000000\r\n"
     send(message("forged", ALICE, "Content-Type: text/plain; charset=utf-8\r\n", "Sans signature\r\n", forged), "alice.martin@exemple.fr")
@@ -376,7 +414,10 @@ def performance(gateway, count=300, threads=6, warmup=30):
              "p50_ms": q(0.50), "p95_ms": q(0.95), "p99_ms": q(0.99), "max_ms": durations[-1], "measured": len(durations)}
     signed = sum(1 for i in range(count) if b"sm1-b." in SINK.wait_for("X-Test-Case: perf-%d\r" % i, 1))
     stats["signed"] = signed
+    stats["dkim_valid_sample"] = sum(1 for i in range(0, count, 15) if dkim_valid(SINK.wait_for("X-Test-Case: perf-%d\r" % i, 1)))
+    stats["dkim_sample_size"] = len(range(0, count, 15))
     check("tous les messages de charge délivrés et signés", signed == count and len(durations) >= count, json.dumps(stats))
+    check("DKIM valide sur l'échantillon de charge", stats["dkim_valid_sample"] == stats["dkim_sample_size"], json.dumps(stats))
     print("    " + json.dumps(stats))
     return stats
 
@@ -397,6 +438,7 @@ def main():
     key = os.path.join(ws, "keys", "publication-key.public.json")
     gateway = Gateway(args.gateway_dll, args.work, installation, key)
     print("  " + gateway.import_package(os.path.join(ws, "publications", str(version), "package")))
+    print("  clé DKIM : " + gateway.dkim_keygen("exemple.fr", DKIM_SELECTOR))
     gateway.start()
     configure_postfix(args.work)
     try:

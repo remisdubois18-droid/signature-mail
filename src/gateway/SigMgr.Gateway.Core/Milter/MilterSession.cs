@@ -242,11 +242,22 @@ internal sealed class MilterSession : IDisposable
         string value = (change.Value ?? string.Empty).TrimStart(' ', '\t');
         if (change.Index == 0)
         {
-            if ((actions & MilterProtocol.ActionAddHeaders) != 0 && change.Value is not null)
+            if ((actions & MilterProtocol.ActionAddHeaders) == 0 || change.Value is null)
             {
-                await MilterProtocol.WriteAsync(stream, MilterProtocol.ReplyAddHeader, MilterProtocol.JoinNul(change.Name, value), cancellationToken).ConfigureAwait(false);
+                return;
             }
 
+            if (change.Prepend)
+            {
+                // SMFIR_INSHEADER, position 0 : en tête des en-têtes.
+                byte[] inserted = MilterProtocol.JoinNul(change.Name, value);
+                byte[] insertPayload = new byte[4 + inserted.Length];
+                inserted.CopyTo(insertPayload, 4);
+                await MilterProtocol.WriteAsync(stream, MilterProtocol.ReplyInsertHeader, insertPayload, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            await MilterProtocol.WriteAsync(stream, MilterProtocol.ReplyAddHeader, MilterProtocol.JoinNul(change.Name, value), cancellationToken).ConfigureAwait(false);
             return;
         }
 

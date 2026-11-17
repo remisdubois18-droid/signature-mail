@@ -12,7 +12,10 @@ mkdir -p "$WORK"
 dotnet build "$ROOT/src/server/SigMgr.Server" -c Release -nologo -v q -o "$WORK/bin/server"
 dotnet build "$ROOT/src/gateway/SigMgr.Gateway" -c Release -nologo -v q -o "$WORK/bin/gateway"
 
-python3 -I "$ROOT/tools/gateway_e2e.py" \
+# Python du système : il porte le module DKIM indépendant (paquet Ubuntu python3-dkim).
+PYTHON=/usr/bin/python3
+"$PYTHON" -I -c "import dkim" || { echo "Module DKIM absent : apt-get install python3-dkim" >&2; exit 2; }
+"$PYTHON" -I "$ROOT/tools/gateway_e2e.py" \
   --work "$WORK" \
   --server-dll "$WORK/bin/server/SignatureManager.dll" \
   --gateway-dll "$WORK/bin/gateway/SigMgr.Gateway.dll"

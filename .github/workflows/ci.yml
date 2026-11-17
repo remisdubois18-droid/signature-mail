@@ -122,16 +122,16 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Installer Postfix (sans configuration)
+      - name: Installer Postfix (sans configuration) et dkimpy (vérificateur DKIM indépendant)
         run: |
           echo "postfix postfix/main_mailer_type select No configuration" | sudo debconf-set-selections
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postfix
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postfix python3-dkim
           sudo systemctl stop postfix || true
 
       - name: Restauration verrouillée
         run: dotnet restore SignatureManager.slnx --locked-mode
 
-      - name: Scénarios de bout en bout (signature, fail-open, charge)
+      - name: Scénarios de bout en bout (signature, DKIM, fail-open, charge)
         run: sudo -E env "PATH=$PATH" "DOTNET_ROOT=$DOTNET_ROOT" tools/gateway-e2e.sh "$RUNNER_TEMP/e2e"
 
       - name: Rapport

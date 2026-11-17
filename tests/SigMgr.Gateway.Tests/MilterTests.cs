@@ -70,6 +70,33 @@ public sealed class MilterTests
     }
 
     [Fact]
+    public async Task Signature_dkim_inseree_en_tete_via_le_protocole_milter()
+    {
+        string store = Path.Combine(Path.GetTempPath(), "sigmgr-milter-dkim-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            DkimKeyStore.Generate(store, "exemple.fr", "sigmgr-gw1");
+            using var dkim = new DkimSigningService(DkimKeyStore.LoadAll(store));
+            var processor = new PolicyMessageProcessor(() => TestPolicy.Policy, new ProcessedStamp(TestPolicy.Secret), new SignatureApplierOptions(), dkim);
+            (MilterServer server, _) = await StartAsync(processor);
+            await using (server)
+            {
+                using var mta = await FakeMta.ConnectAsync(server.LocalEndpoint);
+                EndOfMessage result = await mta.SendMessageAsync(Message);
+                (int index, string name, string value) = Assert.Single(result.InsertedHeaders);
+                Assert.Equal(0, index);
+                Assert.Equal("DKIM-Signature", name);
+                Assert.StartsWith("v=1; a=rsa-sha256; c=relaxed/relaxed;\n\td=exemple.fr; s=sigmgr-gw1;", value, StringComparison.Ordinal);
+                Assert.DoesNotContain(result.AddedHeaders, h => h.Name == "DKIM-Signature");
+            }
+        }
+        finally
+        {
+            Directory.Delete(store, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Exception_du_module_message_transmis_inchange()
     {
         (MilterServer server, List<GatewayEvent> events) = await StartAsync(new ThrowingProcessor());
@@ -169,7 +196,7 @@ public sealed class MilterTests
         }
     }
 
-    internal sealed record EndOfMessage(byte FinalReply, byte[]? ReplacedBody, int ReplacedBodyChunks, List<(string Name, string Value)> AddedHeaders, List<(int Index, string Name, string Value)> ChangedHeaders);
+    internal sealed record EndOfMessage(byte FinalReply, byte[]? ReplacedBody, int ReplacedBodyChunks, List<(string Name, string Value)> AddedHeaders, List<(int Index, string Name, string Value)> ChangedHeaders, List<(int Index, string Name, string Value)> InsertedHeaders);
 
     /// <summary>Client milter minimal jouant le rôle de Postfix.</summary>
     internal sealed class FakeMta : IDisposable
@@ -217,6 +244,7 @@ public sealed class MilterTests
             await SendAsync('E', []);
             var added = new List<(string, string)>();
             var changed = new List<(int, string, string)>();
+            var inserted = new List<(int, string, string)>();
             using var replaced = new MemoryStream();
             int chunks = 0;
             while (true)
@@ -228,6 +256,10 @@ public sealed class MilterTests
                         string[] h = Encoding.UTF8.GetString(data).TrimEnd('\0').Split('\0');
                         added.Add((h[0], h.Length > 1 ? h[1] : string.Empty));
                         break;
+                    case 'i':
+                        string[] ins = Encoding.UTF8.GetString(data, 4, data.Length - 4).TrimEnd('\0').Split('\0');
+                        inserted.Add((BinaryPrimitives.ReadInt32BigEndian(data), ins[0], ins.Length > 1 ? ins[1] : string.Empty));
+                        break;
                     case 'm':
                         string[] m = Encoding.UTF8.GetString(data, 4, data.Length - 4).TrimEnd('\0').Split('\0');
                         changed.Add((BinaryPrimitives.ReadInt32BigEndian(data), m[0], m.Length > 1 ? m[1] : string.Empty));
@@ -237,7 +269,7 @@ public sealed class MilterTests
                         chunks++;
                         break;
                     default:
-                        return new EndOfMessage(command, chunks > 0 ? replaced.ToArray() : null, chunks, added, changed);
+                        return new EndOfMessage(command, chunks > 0 ? replaced.ToArray() : null, chunks, added, changed, inserted);
                 }
             }
         }

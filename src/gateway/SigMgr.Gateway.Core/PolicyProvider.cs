@@ -85,10 +85,12 @@ public sealed class PolicyMessageProcessor : IMessageProcessor
     private readonly Func<GatewayPolicy?> policy;
     private readonly ProcessedStamp stamp;
     private readonly SignatureApplierOptions options;
+    private readonly DkimSigningService? dkim;
     private SignatureApplier? applier;
 
-    public PolicyMessageProcessor(Func<GatewayPolicy?> policy, ProcessedStamp stamp, SignatureApplierOptions options)
+    public PolicyMessageProcessor(Func<GatewayPolicy?> policy, ProcessedStamp stamp, SignatureApplierOptions options, DkimSigningService? dkim = null)
     {
+        this.dkim = dkim;
         this.policy = policy ?? throw new ArgumentNullException(nameof(policy));
         this.stamp = stamp ?? throw new ArgumentNullException(nameof(stamp));
         this.options = options ?? throw new ArgumentNullException(nameof(options));
@@ -105,7 +107,7 @@ public sealed class PolicyMessageProcessor : IMessageProcessor
 
         SignatureApplier current = applier is not null && applier.PolicyVersion == currentPolicy.Version
             ? applier
-            : applier = new SignatureApplier(currentPolicy, stamp, options);
+            : applier = new SignatureApplier(currentPolicy, stamp, options, dkim);
         return current.Apply(headers, body, envelope);
     }
 

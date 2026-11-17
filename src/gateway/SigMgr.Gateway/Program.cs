@@ -20,7 +20,10 @@ namespace SigMgr.Gateway.Host;
 /// SigMgr.Gateway run    --listen 127.0.0.1:8892 --store DIR --trusted-key FICHIER --installation ID
 ///                       [--secret-file FICHIER] [--internal-domains a.fr,b.fr] [--budget-ms 2000]
 /// SigMgr.Gateway import --store DIR --package DIR --trusted-key FICHIER --installation ID
+/// SigMgr.Gateway dkim-keygen --store DIR --domain exemple.fr --selector sigmgr-gw1 [--bits 2048]
+/// SigMgr.Gateway dkim-records --store DIR
 /// </code>
+/// La signature DKIM est active dès qu'une clé existe pour le domaine de l'expéditeur (désactivable : --dkim off).
 /// </summary>
 public static class Program
 {
@@ -37,6 +40,8 @@ public static class Program
             {
                 "run" => await RunAsync(options).ConfigureAwait(false),
                 "import" => Import(options),
+                "dkim-keygen" => DkimKeygen(options),
+                "dkim-records" => DkimRecords(options),
                 _ => Usage(),
             };
         }
@@ -64,7 +69,9 @@ public static class Program
             Log(new GatewayEvent("warning", "policy", "None", 0, null, null, "aucune politique active : les messages sont transmis inchangés"));
         }
 
-        var processor = new PolicyMessageProcessor(() => provider.Current, new ProcessedStamp(secret), new SignatureApplierOptions { InternalDomains = internalDomains });
+        using DkimSigningService? dkim = LoadDkim(options);
+
+        var processor = new PolicyMessageProcessor(() => provider.Current, new ProcessedStamp(secret), new SignatureApplierOptions { InternalDomains = internalDomains }, dkim);
         var milterOptions = new MilterOptions
         {
             ProcessingBudget = TimeSpan.FromMilliseconds(int.Parse(options.GetValueOrDefault("budget-ms") ?? "2000", CultureInfo.InvariantCulture)),
@@ -89,6 +96,29 @@ public static class Program
         return 0;
     }
 
+    private static DkimSigningService? LoadDkim(Dictionary<string, string> options)
+    {
+        if (string.Equals(options.GetValueOrDefault("dkim"), "off", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        IReadOnlyList<DkimKey> keys = DkimKeyStore.LoadAll(Required(options, "store"));
+        if (keys.Count == 0)
+        {
+            return null;
+        }
+
+        var dkim = new DkimSigningService(keys);
+        foreach ((string domain, string reason) in dkim.UnusableKeys)
+        {
+            Log(new GatewayEvent("critical", "dkim", "Unusable", 0, null, null, domain + " : " + reason + " — messages de ce domaine transmis sans modification"));
+        }
+
+        Log(new GatewayEvent("info", "dkim", "Loaded", 0, null, null, "domaines signés : " + string.Join(", ", dkim.Domains)));
+        return dkim;
+    }
+
     private static int Import(Dictionary<string, string> options)
     {
         var store = new PackageStore(Required(options, "store"));
@@ -99,6 +129,33 @@ public static class Program
             ? "Paquet version " + result.Manifest!.Version + " activé."
             : "Paquet refusé : " + result.Reason + " — " + result.Detail);
         return result.IsValid ? 0 : 1;
+    }
+
+    private static int DkimKeygen(Dictionary<string, string> options)
+    {
+        int bits = int.Parse(options.GetValueOrDefault("bits") ?? "2048", CultureInfo.InvariantCulture);
+        (DkimKey key, string txt) = DkimKeyStore.Generate(Required(options, "store"), Required(options, "domain"), Required(options, "selector"), bits);
+        Console.WriteLine("Clé créée : " + key.PrivateKeyPath);
+        Console.WriteLine("Enregistrement DNS à publier (type TXT) :");
+        Console.WriteLine("  " + key.DnsName);
+        Console.WriteLine("  \"" + txt + "\"");
+        return 0;
+    }
+
+    private static int DkimRecords(Dictionary<string, string> options)
+    {
+        IReadOnlyList<DkimKey> keys = DkimKeyStore.LoadAll(Required(options, "store"));
+        if (keys.Count == 0)
+        {
+            Console.WriteLine("Aucune clé DKIM.");
+        }
+
+        foreach (DkimKey key in keys)
+        {
+            Console.WriteLine(key.DnsName + " TXT \"" + DkimKeyStore.DnsTxtValue(key) + "\"");
+        }
+
+        return 0;
     }
 
     private static PackagePolicy Policy(Dictionary<string, string> options)
@@ -167,7 +224,7 @@ public static class Program
 
     private static int Usage()
     {
-        Console.Error.WriteLine("Usage : SigMgr.Gateway run|import --store DIR --trusted-key FICHIER --installation ID [...]");
+        Console.Error.WriteLine("Usage : SigMgr.Gateway run|import|dkim-keygen|dkim-records --store DIR [...] (voir docs/GUIDE_PASSERELLE.md)");
         return 2;
     }
 

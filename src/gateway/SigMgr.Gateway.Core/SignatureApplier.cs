@@ -12,8 +12,11 @@ namespace SigMgr.Gateway;
 
 public sealed record HeaderField(string Name, string Value);
 
-/// <summary>Modification d'en-tête à appliquer par le MTA. Index 0 = ajout ; sinon n-ième occurrence (valeur nulle = suppression).</summary>
-public sealed record HeaderChange(string Name, int Index, string? Value);
+/// <summary>
+/// Modification d'en-tête à appliquer par le MTA. Index 0 = ajout (en fin d'en-têtes, ou en tête si
+/// <paramref name="Prepend"/>) ; sinon n-ième occurrence (valeur nulle = suppression).
+/// </summary>
+public sealed record HeaderChange(string Name, int Index, string? Value, bool Prepend = false);
 
 public sealed class MessageEnvelope
 {
@@ -41,6 +44,9 @@ public enum ApplyOutcome
     SkippedTooLarge,
     SkippedUnsupported,
     SkippedIntegrityCheck,
+
+    /// <summary>Le domaine attend une signature DKIM impossible à produire : message laissé intact.</summary>
+    SkippedDkimFailure,
 }
 
 public sealed class ApplyResult
@@ -87,9 +93,11 @@ public sealed class SignatureApplier
     private readonly GatewayPolicy policy;
     private readonly ProcessedStamp stamp;
     private readonly SignatureApplierOptions options;
+    private readonly DkimSigningService? dkim;
 
-    public SignatureApplier(GatewayPolicy policy, ProcessedStamp stamp, SignatureApplierOptions? options = null)
+    public SignatureApplier(GatewayPolicy policy, ProcessedStamp stamp, SignatureApplierOptions? options = null, DkimSigningService? dkim = null)
     {
+        this.dkim = dkim;
         this.policy = policy ?? throw new ArgumentNullException(nameof(policy));
         this.stamp = stamp ?? throw new ArgumentNullException(nameof(stamp));
         this.options = options ?? new SignatureApplierOptions();
@@ -137,12 +145,36 @@ public sealed class SignatureApplier
             changes.Add(new HeaderChange(ProcessedStamp.HeaderName, index, null));
         }
 
+        int baseline = changes.Count;
         ApplyResult result = ApplyCore(headers, body, envelope, changes);
         var withStamp = new List<HeaderChange>(result.HeaderChanges)
         {
             new(ProcessedStamp.HeaderName, 0, stamp.Create(messageId, policy.Version, result.Outcome.ToString())),
         };
-        return new ApplyResult(result.Outcome, result.Detail, result.NewBody, withStamp, result.VariantId);
+        string detail = result.Detail;
+        if (dkim is not null && result.Outcome != ApplyOutcome.SkippedTooLarge)
+        {
+            // DKIM en dernier, sur le message final (en-têtes modifiés + corps éventuellement remplacé).
+            // Inséré en tête : avant toute signature DKIM existante (RFC 6376 §5.6).
+            try
+            {
+                string? signature = dkim.Sign(FinalHeaders(headers, withStamp), result.NewBody ?? body);
+                if (signature is not null)
+                {
+                    withStamp.Add(new HeaderChange("DKIM-Signature", 0, signature, Prepend: true));
+                }
+            }
+            catch (Exception ex) when (ex is FormatException or InvalidOperationException or CryptographicException or IOException)
+            {
+                // Délivrabilité d'abord : un corps modifié sans DKIM valide échouerait à DMARC, alors qu'intact
+                // il garde la signature DKIM éventuelle de la plateforme amont. On renonce donc à le modifier.
+                var unchanged = changes.Take(baseline).ToList();
+                unchanged.Add(new HeaderChange(ProcessedStamp.HeaderName, 0, stamp.Create(messageId, policy.Version, nameof(ApplyOutcome.SkippedDkimFailure))));
+                return new ApplyResult(ApplyOutcome.SkippedDkimFailure, "signature DKIM impossible (" + ex.Message + ") : message laissé intact", null, unchanged, null);
+            }
+        }
+
+        return new ApplyResult(result.Outcome, detail, result.NewBody, withStamp, result.VariantId);
     }
 
     private ApplyResult ApplyCore(IReadOnlyList<HeaderField> headers, byte[] body, MessageEnvelope envelope, List<HeaderChange> changes)
@@ -383,14 +415,23 @@ public sealed class SignatureApplier
         return MimeMessage.Load(stream);
     }
 
-    private static byte[] RawMessage(IReadOnlyList<HeaderField> headers, IReadOnlyList<HeaderChange> changes, byte[] body)
+    /// <summary>En-têtes tels que le MTA les émettra après application des modifications.</summary>
+    private static List<HeaderField> FinalHeaders(IReadOnlyList<HeaderField> headers, IReadOnlyList<HeaderChange> changes)
     {
         var list = headers.Select(h => (h.Name, Value: (string?)h.Value)).ToList();
         foreach (HeaderChange change in changes)
         {
             if (change.Index == 0)
             {
-                list.Add((change.Name, change.Value));
+                if (change.Prepend)
+                {
+                    list.Insert(0, (change.Name, change.Value));
+                }
+                else
+                {
+                    list.Add((change.Name, change.Value));
+                }
+
                 continue;
             }
 
@@ -405,11 +446,16 @@ public sealed class SignatureApplier
             }
         }
 
+        return list.Where(h => h.Value is not null).Select(h => new HeaderField(h.Name, h.Value!)).ToList();
+    }
+
+    private static byte[] RawMessage(IReadOnlyList<HeaderField> headers, IReadOnlyList<HeaderChange> changes, byte[] body)
+    {
         var builder = new StringBuilder();
-        foreach ((string name, string? value) in list.Where(h => h.Value is not null))
+        foreach ((string name, string value) in FinalHeaders(headers, changes))
         {
             builder.Append(name).Append(':');
-            if (value!.Length == 0 || (value[0] != ' ' && value[0] != '\t'))
+            if (value.Length == 0 || (value[0] != ' ' && value[0] != '\t'))
             {
                 builder.Append(' ');
             }
