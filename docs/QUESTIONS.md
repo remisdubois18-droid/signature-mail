@@ -21,13 +21,15 @@
 
 ## À CONFIRMER EN PRIORITÉ
 
-**Q-I16 — Priorité V1.** Proposition (ADR-014) :
-- **V1 = mode poste** : signature forcée dans Outlook par des compléments et un agent, sans passerelle ;
-- **V2 = passerelle**, pour les autres logiciels.
+**Q-I17 — Feu vert pour le socle commun.** Je peux démarrer maintenant la partie indispensable dans tous les cas (rendu, règles utilisateur/groupe/tous, paquets signés, console, import CSV), entièrement testée ici, sans aucune action de votre part.
 
-Confirmez-vous ce recentrage ?
+**Q-I18 — Phase pilote (action de pilotage, pas technique).** À terme, il faudra :
+- soit **un premier client pilote**, dont l'équipe informatique teste sur quelques utilisateurs en suivant nos guides ;
+- soit **un testeur mandaté**, quelques jours de prestation.
 
-**Q-B05 — Laboratoire minimal.** Pouvez-vous créer le tenant d'essai Microsoft 365 et préparer un PC Windows avec Outlook, en suivant `lab/GUIDE_LABO_M365.md` ? Comptez environ 1 heure, gratuit pendant 1 mois.
+Il n'y a pas d'urgence : ce n'est pas nécessaire avant que le socle et la passerelle soient prêts.
+
+**Q-I16 / Q-B05** : *closes* — le commanditaire ne peut pas monter de laboratoire (ADR-015). Q-B02 et Q-B04 sont transférées à la phase pilote.
 
 ## BLOQUANT (pour les POC d'intégration ; les POC locaux avancent sans)
 

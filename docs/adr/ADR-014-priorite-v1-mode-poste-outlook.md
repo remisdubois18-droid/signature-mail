@@ -1,6 +1,6 @@
 # ADR-014 — Priorité V1 : « mode poste » (signature forcée dans Outlook), passerelle ensuite
 
-- **Statut** : Proposé — en attente de confirmation du commanditaire
+- **Statut** : **Remplacé par ADR-015** (2026-11-17) — le commanditaire ne peut pas monter de tenant d'essai ; l'analyse technique du forçage dans Outlook reste valable
 - **Date** : 2026-11-17
 - **Révise** : la priorisation d'ADR-010 (passerelle en premier). Ne remet pas en cause l'architecture cible.
 - **Liens** : ADR-010, ADR-011, ADR-012, `lab/GUIDE_LABO_M365.md`

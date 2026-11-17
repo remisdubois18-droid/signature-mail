@@ -5,7 +5,9 @@ Dernière mise à jour : 2026-11-17 — **réorientation multi-plateforme (ADR-0
 
 Règle : aucun développement massif (phases 2+) avant la porte **G1** (passerelle sûre, cf. `docs/POC_PLAN.md`).
 
-> **Priorisation proposée (ADR-014, en attente de confirmation)** : V1 = **mode poste** (signature forcée dans Outlook, sans passerelle), testable avec un simple tenant d'essai Microsoft 365 (`lab/GUIDE_LABO_M365.md`). La passerelle (P1.4 → P1.9, phase 3) passe en V2. Ordre de travail : P1.1 → P1.3 (sans labo), puis POC O1/O2/O3 sur le tenant d'essai, puis phases 2, 4 (connecteurs Outlook) et 5.
+> **Priorisation en vigueur (ADR-015, accepté)** : pas de laboratoire chez le commanditaire. Ordre : (1) socle commun P1.1 → P1.3 puis phase 2, entièrement testé ici ; (2) passerelle en local (P1.4, P1.5) ; (3) connecteurs et compléments contre simulateurs ; (4) **phase pilote** chez un premier client ou via un testeur mandaté, qui remplace les POC sur tenants (PO.x, P1.7 → P1.13). Le tableau ci-dessous (ADR-014) est conservé pour l'historique.
+
+> ~~Priorisation proposée (ADR-014)~~ : V1 = **mode poste** (signature forcée dans Outlook, sans passerelle), testable avec un simple tenant d'essai Microsoft 365 (`lab/GUIDE_LABO_M365.md`). La passerelle (P1.4 → P1.9, phase 3) passe en V2. Ordre de travail : P1.1 → P1.3 (sans labo), puis POC O1/O2/O3 sur le tenant d'essai, puis phases 2, 4 (connecteurs Outlook) et 5.
 
 | ID | Chantier (mode poste) | Statut | Dépendances | Résultat attendu | Bloqueurs |
 |---|---|---|---|---|---|

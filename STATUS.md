@@ -37,6 +37,13 @@ R-14 (passerelle indisponible ⇒ retard), R-15 (DKIM/DMARC), R-16 (contournemen
 ## Mise à jour (fin de session 2) — recentrage proposé
 Le commanditaire n'a **pas de laboratoire**. Proposition (ADR-014, à confirmer) : **V1 = mode poste**, signature forcée directement dans Outlook (complément web, complément COM, agent poste), **sans passerelle** ; la passerelle passe en V2. Un tenant d'essai Microsoft 365 gratuit (1 mois) et un PC Windows suffisent : guide pas à pas `lab/GUIDE_LABO_M365.md`.
 
+## Mise à jour — contrainte « aucune action technique du commanditaire » (ADR-015, accepté)
+- Le commanditaire pilote uniquement : pas de labo, pas de tests de son côté.
+- L'environnement de développement permet d'installer .NET 10 et Postfix et dispose de Docker : socle et passerelle **testables ici, automatiquement**.
+- La validation réelle (Outlook, Microsoft 365, Gmail, Exchange) se fera lors d'une **phase pilote** menée par un tiers (informatique d'un client pilote ou testeur mandaté).
+
+**Prochaine étape (en vigueur)** : sur feu vert, démarrer le socle commun — solution .NET 10, CI, moteur de rendu, règles utilisateur/groupe/tous, paquets signés, puis console et import CSV — puis la passerelle locale.
+
 ## Prochaine étape (avant le recentrage, conservée pour l'historique)
 Sans attendre les environnements externes :
 1. **P1.1** socle du dépôt (solution .NET 10, CI, scan de secrets, SBOM) ;
