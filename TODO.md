@@ -6,7 +6,14 @@ Tâches de court terme. Vision d'ensemble : `ROADMAP.md`.
 - [ ] Q-B02 environnements de test ; Q-B04 domaine public + hôte exposé
 - [ ] Réponses IMPORTANTES (`docs/QUESTIONS.md`), en particulier Q-I12 (exposition Internet) et Q-I14 (remise directe + DKIM)
 
+## Fait le 2026-11-17
+- [x] P1.1 (partiel) solution .NET 10, lockfiles, CI build/test/audit
+- [x] P1.2 POC 1 rendu ; P1.3 POC 6 paquets signés ; moteur de règles
+
 ## Prochaines actions (réalisables maintenant)
+- [ ] Compilateur de publication (règles + modèles + annuaire → variantes + empreintes → paquet signé)
+- [ ] Serveur central minimal + console web + import CSV, livrable sur le poste du commanditaire
+- [ ] CI : génération SBOM CycloneDX, scan de secrets
 - [ ] P1.1 Solution .NET 10 (`src/`, `tests/`), CI GitHub Actions Linux + Windows, `packages.lock.json`, scan de secrets, SCA, SBOM CycloneDX
 - [ ] P1.2 POC 1 : modèle de blocs → profils de sortie (passerelle, Outlook, complément, Gmail, texte) avec **empreinte canonique identique** entre profils
 - [ ] P1.3 POC 6 : `SigMgr.Signature.Core` — manifeste, ECDSA P-256, activation atomique, tests de corruption/rejeu

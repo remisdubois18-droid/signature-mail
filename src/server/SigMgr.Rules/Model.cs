@@ -1,0 +1,146 @@
+using System;
+using System.Collections.ObjectModel;
+
+namespace SigMgr.Rules;
+
+public enum TargetKind
+{
+    /// <summary>Tous les utilisateurs (règle par défaut).</summary>
+    All,
+
+    /// <summary>Membres d'un groupe (groupes d'annuaire déjà aplatis, ou groupe défini dans la console).</summary>
+    Group,
+
+    /// <summary>Une personne (identifiant) ou une adresse d'envoi précise (ex. boîte partagée).</summary>
+    User,
+}
+
+public sealed class RuleTarget
+{
+    public TargetKind Kind { get; set; }
+
+    /// <summary>Identifiant de groupe, identifiant de personne ou adresse. Vide pour <see cref="TargetKind.All"/>.</summary>
+    public string? Value { get; set; }
+
+    public static RuleTarget All() => new() { Kind = TargetKind.All };
+
+    public static RuleTarget Group(string groupId) => new() { Kind = TargetKind.Group, Value = groupId };
+
+    public static RuleTarget User(string personIdOrAddress) => new() { Kind = TargetKind.User, Value = personIdOrAddress };
+}
+
+public enum RuleAction
+{
+    /// <summary>Appliquer un modèle de signature.</summary>
+    ApplyTemplate,
+
+    /// <summary>Aucune signature gérée (comptes techniques, exceptions).</summary>
+    NoSignature,
+}
+
+/// <summary>Niveau de verrouillage (ADR-013).</summary>
+public enum LockLevel
+{
+    /// <summary>Signature réécrite dans les logiciels et imposée à l'envoi (passerelle) lorsque disponible.</summary>
+    Enforced,
+
+    /// <summary>Signature remplie dans les logiciels uniquement ; l'utilisateur peut la modifier.</summary>
+    FillOnly,
+}
+
+/// <summary>
+/// Règle d'affectation. Les règles actives sont évaluées par priorité croissante
+/// (<b>1 = évaluée en premier</b>) ; la première règle dont la cible correspond et dont aucune exclusion
+/// ne s'applique décide. Une règle « Tous » active est obligatoire (règle par défaut).
+/// </summary>
+public sealed class SignatureRule
+{
+    public string Id { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public int Priority { get; set; }
+
+    public bool Enabled { get; set; } = true;
+
+    public RuleTarget Target { get; set; } = RuleTarget.All();
+
+    public Collection<RuleTarget> Exclusions { get; init; } = [];
+
+    public RuleAction Action { get; set; } = RuleAction.ApplyTemplate;
+
+    public string? TemplateId { get; set; }
+
+    public LockLevel Lock { get; set; } = LockLevel.Enforced;
+}
+
+public enum PersonKind
+{
+    User,
+    SharedMailbox,
+    Service,
+}
+
+/// <summary>Personne de l'annuaire normalisé, avec ses groupes déjà résolus (imbrication aplatie).</summary>
+public sealed class DirectoryPerson
+{
+    public string Id { get; set; } = string.Empty;
+
+    public PersonKind Kind { get; set; } = PersonKind.User;
+
+    public bool Enabled { get; set; } = true;
+
+    public string PrimaryAddress { get; set; } = string.Empty;
+
+    public Collection<string> Aliases { get; init; } = [];
+
+    public Collection<string> Groups { get; init; } = [];
+}
+
+/// <summary>Décision du moteur pour une personne.</summary>
+/// <param name="RuleId">Règle ayant décidé.</param>
+/// <param name="Action">Modèle ou aucune signature.</param>
+/// <param name="TemplateId">Modèle appliqué (si <see cref="RuleAction.ApplyTemplate"/>).</param>
+/// <param name="Lock">Niveau de verrouillage.</param>
+public sealed record RuleDecision(string RuleId, RuleAction Action, string? TemplateId, LockLevel Lock);
+
+/// <summary>Affectation compilée pour une adresse d'envoi.</summary>
+public sealed record AddressAssignment(string Address, string PersonId, bool IsPrimaryAddress, RuleDecision Decision);
+
+public sealed record AddressConflict(string Address, string FirstPersonId, string SecondPersonId);
+
+public enum RuleIssueSeverity
+{
+    Warning,
+    Error,
+}
+
+public sealed record RuleIssue(RuleIssueSeverity Severity, string RuleId, string Message);
+
+public sealed class RuleSetValidationException : Exception
+{
+    public RuleSetValidationException()
+        : this([])
+    {
+    }
+
+    public RuleSetValidationException(string message)
+        : base(message)
+    {
+        Issues = [];
+    }
+
+    public RuleSetValidationException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+        Issues = [];
+    }
+
+    public RuleSetValidationException(System.Collections.Generic.IReadOnlyList<RuleIssue> issues)
+        : base("L'ensemble de règles contient des erreurs.")
+    {
+        Issues = issues;
+    }
+
+    public System.Collections.Generic.IReadOnlyList<RuleIssue> Issues { get; }
+}

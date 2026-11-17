@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/server/">
+    <Project Path="src/server/SigMgr.Rendering/SigMgr.Rendering.csproj" />
+    <Project Path="src/server/SigMgr.Rules/SigMgr.Rules.csproj" />
+  </Folder>
+  <Folder Name="/src/shared/">
+    <Project Path="src/shared/SigMgr.Signature.Core/SigMgr.Signature.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SigMgr.Rendering.Tests/SigMgr.Rendering.Tests.csproj" />
+    <Project Path="tests/SigMgr.Rules.Tests/SigMgr.Rules.Tests.csproj" />
+    <Project Path="tests/SigMgr.Signature.Core.Tests/SigMgr.Signature.Core.Tests.csproj" />
+  </Folder>
+</Solution>

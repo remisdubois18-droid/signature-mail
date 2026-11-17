@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Bibliothèque partagée par le serveur, la passerelle et les connecteurs.
+       netstandard2.0 pour rester utilisable depuis .NET Framework (agent Outlook classique).
+       Aucune dépendance tierce : uniquement des paquets Microsoft du runtime .NET. -->
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net10.0</TargetFrameworks>
+    <RootNamespace>SigMgr.Signature.Core</RootNamespace>
+    <!-- Règles « utiliser l'API plus récente » inapplicables à un code source unique qui doit
+         aussi compiler pour netstandard2.0 (ThrowIfNull, HashData, StartsWith(char), Contains). -->
+    <NoWarn>$(NoWarn);CA1510;CA1512;CA1850;CA1865;CA1866;CA2249</NoWarn>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <PackageReference Include="System.Text.Json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SigMgr.Signature.Core.Tests" />
+  </ItemGroup>
+</Project>

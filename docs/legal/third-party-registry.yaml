@@ -300,3 +300,22 @@ components:
     category: B
     status: rejected
     reason: unmaintained since 2015; DKIM via MimeKit
+  - name: System.Text.Json
+    url: https://github.com/dotnet/runtime
+    publisher: Microsoft / .NET Foundation
+    version: 10.0.15
+    license_spdx: MIT
+    license_file: "nuspec license expression (api.nuget.org, 2026-11-17)"
+    category: A
+    obligations: [notice]
+    usage: JSON for netstandard2.0 target of SigMgr.Signature.Core (inbox on net10.0)
+    status: integrated
+  - name: xunit.v3
+    url: https://github.com/xunit/xunit
+    version: 4.0.3
+    license_spdx: Apache-2.0
+    license_file: "nuspec license expression (api.nuget.org, 2026-11-17)"
+    category: A
+    obligations: [license_copy, notice_if_present]
+    usage: test framework (tests only, never shipped)
+    status: integrated

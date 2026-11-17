@@ -9,7 +9,23 @@ Plateforme **auto-hébergée** de gestion centralisée des signatures de mail, *
 
 ## État
 
-**Fin de phase 0, après réorientation multi-plateforme (2026-11-17).** Aucun code à ce jour : le premier POC porte sur la passerelle. Voir `STATUS.md`.
+Premier incrément de code (2026-11-17) : bibliothèques de rendu, de règles et de paquets signés, 119 tests automatisés. Pas encore d'application exécutable. Voir `STATUS.md`.
+
+## Construire et tester
+
+Prérequis : SDK .NET 10.
+
+```bash
+dotnet restore SignatureManager.slnx --locked-mode
+dotnet build SignatureManager.slnx -c Release --no-restore
+dotnet test --solution SignatureManager.slnx -c Release --no-build
+```
+
+Après une modification volontaire du rendu, régénérer les fichiers de référence puis relire le diff :
+
+```bash
+SIGMGR_UPDATE_GOLDEN=1 dotnet test --project tests/SigMgr.Rendering.Tests
+```
 
 ## Carte de la documentation
 

@@ -30,9 +30,9 @@ Règle : aucun développement massif (phases 2+) avant la porte **G1** (passerel
 
 | ID | Chantier | Statut | Dépendances | Résultat attendu | Bloqueurs |
 |---|---|---|---|---|---|
-| P1.1 | Socle dépôt : solution .NET, CI Linux/Windows, lint, scan secrets, SCA, SBOM | TODO | — | CI verte | — |
-| P1.2 | POC 1 — Génération | TODO | P1.1 | Bibliothèque rendu + tests golden | — |
-| P1.3 | POC 6 — Paquet signé | TODO | P1.1 | `SigMgr.Signature.Core` + tests | — |
+| P1.1 | Socle dépôt : solution .NET, CI Linux/Windows, lint, scan secrets, SCA, SBOM | **IN_PROGRESS** (solution, lockfiles, CI build/test/SCA faits ; SBOM et scan de secrets à ajouter) | — | CI verte | — |
+| P1.2 | POC 1 — Génération | **DONE** (`SigMgr.Rendering`, 41 tests) | P1.1 | Bibliothèque rendu + tests golden | — |
+| P1.3 | POC 6 — Paquet signé | **DONE** (`SigMgr.Signature.Core`, 56 tests) | P1.1 | `SigMgr.Signature.Core` + tests | — |
 | P1.4 | **POC G1 — Passerelle locale** (MTA + module, fail-open, corpus MIME) | TODO | P1.2, P1.3, ADR-011 | Passerelle de démonstration + rapport | Corpus de messages réels (Q-I13) |
 | P1.5 | POC G5 — MTA générique (Postfix en relayhost) | TODO | P1.4 | Rapport | — |
 | P1.6 | **Porte G1** | TODO | P1.4 | ADR-011 accepté | — |
@@ -53,7 +53,7 @@ Règle : aucun développement massif (phases 2+) avant la porte **G1** (passerel
 | P2.2 | Authentification (OIDC + Kerberos) + RBAC serveur | TODO | — | Rôles DSI / Communication / Périmètre / Lecture |
 | P2.3 | Connecteurs d'annuaire : LDAP/AD, Entra ID, Google Directory, CSV | TODO | ADR-013 | Annuaire normalisé |
 | P2.4 | Moteur de templates (industrialisation POC 1) | TODO | P1.2 | Bibliothèque v1 |
-| P2.5 | Moteur de règles utilisateur / groupe / tous + exceptions + niveau de verrouillage | TODO | P2.4, ADR-013 | Décisions déterministes, tests massifs |
+| P2.5 | Moteur de règles utilisateur / groupe / tous + exceptions + niveau de verrouillage | **DONE** (cœur ; `SigMgr.Rules`, 22 tests) | P2.4, ADR-013 | Décisions déterministes, tests massifs |
 | P2.6 | Versionnement, publication signée, rollback | TODO | P1.3 | Publications monotones |
 | P2.7 | Audit chaîné, gestion des secrets | TODO | P2.1 | — |
 

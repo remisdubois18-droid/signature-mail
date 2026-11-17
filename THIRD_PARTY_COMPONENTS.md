@@ -1,6 +1,6 @@
 # Composants tiers
 
-> **Aucun composant tiers n'est encore intégré au produit** (aucun code à ce jour).
+> **Composants intégrés à ce jour (2026-11-17)** : `System.Text.Json` 10.0.15 (MIT, Microsoft — cible netstandard2.0 de la bibliothèque partagée uniquement) et, pour les tests seulement, `xunit.v3` 4.0.3 (Apache-2.0, jamais livré). Licences lues dans les métadonnées NuGet ; tout le reste ci-dessous est au stade **candidat**.
 > Ce document est le registre des **candidats** évalués en phase 0. Le registre structuré machine est `docs/legal/third-party-registry.yaml`.
 > Vérification : fichier LICENSE lu au tag de la version indiquée, le 2026-11-03 (détail : `docs/research/research-licenses.raw.md`).
 > Hypothèse de licence produit : **propriétaire** (H-012) tant que Q-I01 n'est pas tranchée.

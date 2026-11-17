@@ -1,0 +1,267 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
+
+namespace SigMgr.Rendering;
+
+public enum IssueSeverity
+{
+    Warning,
+    Error,
+}
+
+/// <summary>Problème détecté dans un modèle, formulé pour un utilisateur non technique.</summary>
+/// <param name="Severity">Gravité : une erreur empêche la publication.</param>
+/// <param name="Location">Emplacement lisible (ex. « Bloc 3 », « Bloc 2 › colonne 1 › bloc 1 »).</param>
+/// <param name="Message">Message en français.</param>
+public sealed record RenderIssue(IssueSeverity Severity, string Location, string Message);
+
+public sealed class TemplateValidationException : Exception
+{
+    public TemplateValidationException()
+        : this([])
+    {
+    }
+
+    public TemplateValidationException(string message)
+        : base(message)
+    {
+        Issues = [];
+    }
+
+    public TemplateValidationException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+        Issues = [];
+    }
+
+    public TemplateValidationException(IReadOnlyList<RenderIssue> issues)
+        : base("Le modèle contient des erreurs.")
+    {
+        Issues = issues;
+    }
+
+    public IReadOnlyList<RenderIssue> Issues { get; }
+}
+
+/// <summary>Validation d'un modèle avant enregistrement, aperçu ou publication.</summary>
+public static class TemplateValidator
+{
+    public const int MaxBlocks = 60;
+    public const int MaxTextLength = 2000;
+    public const int MaxColumns = 3;
+
+    public static IReadOnlyList<RenderIssue> Validate(SignatureTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        var issues = new List<RenderIssue>();
+        TemplateStyle style = template.Style ?? new TemplateStyle();
+
+        if (!SafeValues.IsFontFamily(style.FontFamily))
+        {
+            issues.Add(Error("Style", "Police invalide (lettres, chiffres, espaces, virgules, tirets et apostrophes uniquement)."));
+        }
+
+        CheckRange(issues, "Style", "Taille de police", style.FontSizePx, 8, 24);
+        CheckColor(issues, "Style", "Couleur du texte", style.TextColor);
+        CheckColor(issues, "Style", "Couleur d'accent", style.AccentColor);
+        CheckColor(issues, "Style", "Couleur des liens", style.LinkColor);
+
+        int total = 0;
+        ValidateBlocks(template.Blocks, string.Empty, allowColumns: true, issues, ref total);
+        if (total == 0)
+        {
+            issues.Add(Error("Modèle", "Le modèle ne contient aucun bloc."));
+        }
+
+        if (total > MaxBlocks)
+        {
+            issues.Add(Error("Modèle", $"Trop de blocs ({total}, maximum {MaxBlocks})."));
+        }
+
+        return issues;
+    }
+
+    private static void ValidateBlocks(Collection<TemplateBlock>? blocks, string prefix, bool allowColumns, List<RenderIssue> issues, ref int total)
+    {
+        if (blocks is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            total++;
+            string location = prefix + "Bloc " + (i + 1).ToString(CultureInfo.InvariantCulture);
+            TemplateBlock? block = blocks[i];
+            if (block is null)
+            {
+                issues.Add(Error(location, "Bloc vide."));
+                continue;
+            }
+
+            foreach (BlockCondition condition in block.Conditions ?? [])
+            {
+                if (condition is null || !ProfileFields.IsKnown(condition.Field))
+                {
+                    issues.Add(Error(location, "Condition sur un champ inconnu : " + condition?.Field));
+                }
+            }
+
+            switch (block)
+            {
+                case TextBlock text:
+                    CheckText(issues, location, text.Text, required: true);
+                    CheckOptionalRange(issues, location, "Taille de police", text.FontSizePx, 8, 32);
+                    CheckOptionalColor(issues, location, text.Color);
+                    break;
+                case FieldBlock field:
+                    CheckText(issues, location, field.Label, required: false);
+                    CheckText(issues, location, field.Value, required: true);
+                    break;
+                case ImageBlock image:
+                    if (!SafeValues.TryHttpUrl(image.Source, requireHttps: true, out _))
+                    {
+                        issues.Add(Error(location, "L'image doit être une adresse https valide."));
+                    }
+
+                    if (string.IsNullOrWhiteSpace(image.AltText))
+                    {
+                        issues.Add(Error(location, "Texte alternatif obligatoire (affiché si l'image est bloquée, lu par les lecteurs d'écran)."));
+                    }
+
+                    CheckText(issues, location, image.AltText, required: false);
+                    CheckRange(issues, location, "Largeur", image.WidthPx, 1, 600);
+                    CheckRange(issues, location, "Hauteur", image.HeightPx, 1, 400);
+                    if (image.LinkUrl is not null && !SafeValues.TryHttpUrl(image.LinkUrl, requireHttps: false, out _))
+                    {
+                        issues.Add(Error(location, "Lien de l'image invalide (adresse http ou https attendue)."));
+                    }
+
+                    break;
+                case SeparatorBlock separator:
+                    CheckOptionalColor(issues, location, separator.Color);
+                    CheckRange(issues, location, "Épaisseur", separator.ThicknessPx, 1, 4);
+                    break;
+                case SpacerBlock spacer:
+                    CheckRange(issues, location, "Hauteur", spacer.HeightPx, 1, 40);
+                    break;
+                case LinksBlock links:
+                    if (links.Items is null || links.Items.Count == 0)
+                    {
+                        issues.Add(Error(location, "Ajoutez au moins un lien."));
+                        break;
+                    }
+
+                    foreach (LinkItem item in links.Items)
+                    {
+                        if (item is null || string.IsNullOrWhiteSpace(item.Label))
+                        {
+                            issues.Add(Error(location, "Chaque lien doit avoir un libellé."));
+                            continue;
+                        }
+
+                        if (!SafeValues.TryHttpUrl(item.Url, requireHttps: false, out _))
+                        {
+                            issues.Add(Error(location, "Adresse invalide pour le lien « " + item.Label + " »."));
+                        }
+                    }
+
+                    break;
+                case DisclaimerBlock disclaimer:
+                    CheckText(issues, location, disclaimer.Text, required: true);
+                    CheckRange(issues, location, "Taille de police", disclaimer.FontSizePx, 8, 14);
+                    CheckColor(issues, location, "Couleur", disclaimer.Color);
+                    break;
+                case ColumnsBlock columns:
+                    if (!allowColumns)
+                    {
+                        issues.Add(Error(location, "Les colonnes ne peuvent pas être imbriquées."));
+                        break;
+                    }
+
+                    if (columns.Columns is null || columns.Columns.Count is 0 or > MaxColumns)
+                    {
+                        issues.Add(Error(location, $"Entre 1 et {MaxColumns} colonnes."));
+                        break;
+                    }
+
+                    for (int c = 0; c < columns.Columns.Count; c++)
+                    {
+                        TemplateColumn column = columns.Columns[c];
+                        string columnLocation = location + " › colonne " + (c + 1).ToString(CultureInfo.InvariantCulture) + " › ";
+                        CheckOptionalRange(issues, columnLocation.TrimEnd(' ', '›'), "Largeur", column?.WidthPx, 20, 600);
+                        CheckRange(issues, columnLocation.TrimEnd(' ', '›'), "Marge", column?.PaddingRightPx ?? 0, 0, 40);
+                        ValidateBlocks(column?.Blocks, columnLocation, allowColumns: false, issues, ref total);
+                    }
+
+                    break;
+                default:
+                    issues.Add(Error(location, "Type de bloc non supporté."));
+                    break;
+            }
+        }
+    }
+
+    private static void CheckText(List<RenderIssue> issues, string location, string? value, bool required)
+    {
+        if (required && string.IsNullOrWhiteSpace(value))
+        {
+            issues.Add(Error(location, "Texte obligatoire."));
+            return;
+        }
+
+        if (value is null)
+        {
+            return;
+        }
+
+        if (value.Length > MaxTextLength)
+        {
+            issues.Add(Error(location, $"Texte trop long (maximum {MaxTextLength} caractères)."));
+        }
+
+        foreach (string field in TokenText.ReferencedFields(value))
+        {
+            if (!ProfileFields.IsKnown(field))
+            {
+                issues.Add(new RenderIssue(IssueSeverity.Warning, location, "Champ inconnu : {{" + field + "}} (il restera vide)."));
+            }
+        }
+    }
+
+    private static void CheckColor(List<RenderIssue> issues, string location, string label, string? value)
+    {
+        if (!SafeValues.IsColor(value))
+        {
+            issues.Add(Error(location, label + " invalide (format #RRGGBB attendu)."));
+        }
+    }
+
+    private static void CheckOptionalColor(List<RenderIssue> issues, string location, string? value)
+    {
+        if (value is not null)
+        {
+            CheckColor(issues, location, "Couleur", value);
+        }
+    }
+
+    private static void CheckRange(List<RenderIssue> issues, string location, string label, int value, int min, int max)
+    {
+        if (value < min || value > max)
+        {
+            issues.Add(Error(location, $"{label} hors limites ({min} à {max})."));
+        }
+    }
+
+    private static void CheckOptionalRange(List<RenderIssue> issues, string location, string label, int? value, int min, int max)
+    {
+        if (value.HasValue)
+        {
+            CheckRange(issues, location, label, value.Value, min, max);
+        }
+    }
+
+    private static RenderIssue Error(string location, string message) => new(IssueSeverity.Error, location, message);
+}
