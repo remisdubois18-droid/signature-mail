@@ -73,7 +73,7 @@ jobs:
           name: SignatureManager-win-x64
           path: app
 
-      - name: Démarrer l'exécutable et vérifier la console, l'API et la publication signée
+      - name: Démarrer l'exécutable et vérifier la console, l'API, la simulation de passerelle et la publication signée
         shell: pwsh
         run: |
           $workspace = Join-Path $env:RUNNER_TEMP 'sigmgr-workspace'
@@ -93,6 +93,11 @@ jobs:
             $published = Invoke-RestMethod -Method Post -Headers @{ 'X-SigMgr-Csrf' = '1' } 'http://127.0.0.1:5099/api/publish'
             if ($published.version -ne 1) { throw 'Publication en échec.' }
 
+            # « Tester la passerelle » : le moteur réel de la passerelle tourne dans l'exécutable Windows.
+            $simulation = @{ from = 'alice.martin@exemple.fr'; scenario = 'modified'; format = 'html'; message = 'Bonjour' } | ConvertTo-Json
+            $sim = Invoke-RestMethod -Method Post -Headers @{ 'X-SigMgr-Csrf' = '1' } -ContentType 'application/json; charset=utf-8' -Body $simulation 'http://127.0.0.1:5099/api/gateway/simulate'
+            if ($sim.simulation.outcome -ne 'Replaced' -or $sim.simulation.after.html -notmatch 'Alice Martin') { throw "Simulation de passerelle en échec ($($sim.simulation.outcome))." }
+
             # La clé privée doit être protégée par DPAPI sous Windows.
             if (-not (Test-Path (Join-Path $workspace 'keys\publication-key.dpapi'))) { throw 'Clé non protégée par DPAPI.' }
             if (Test-Path (Join-Path $workspace 'keys\publication-key.pkcs8')) { throw 'Clé en clair trouvée.' }
@@ -107,6 +112,50 @@ jobs:
           } finally {
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
           }
+
+  console-chromium:
+    name: Console — parcours dans Chromium
+    needs: build-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restauration verrouillée
+        run: dotnet restore SignatureManager.slnx --locked-mode
+
+      - name: Démarrer la console (données de démonstration)
+        run: |
+          dotnet build src/server/SigMgr.Server -c Release -nologo -v q -o "$RUNNER_TEMP/server"
+          nohup dotnet "$RUNNER_TEMP/server/SignatureManager.dll" --port 5092 --workspace "$RUNNER_TEMP/ws" --no-browser > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:5092/api/status > /dev/null && break; sleep 0.5; done
+
+      - name: Installer Playwright (version épinglée) et Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Parcours (qui reçoit quoi, éditeur, tester la passerelle, publication)
+        run: |
+          mkdir -p "$RUNNER_TEMP/captures"
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node tests/e2e/console-smoke.cjs http://127.0.0.1:5092/ "$RUNNER_TEMP/captures"
+
+      - name: Captures d'écran
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-captures
+          path: ${{ runner.temp }}/captures
+          retention-days: 14
+          if-no-files-found: warn
 
   gateway-e2e:
     name: Passerelle — test de bout en bout avec Postfix

@@ -129,6 +129,13 @@
           "xunit.v3.runner.common": "[4.0.3]"
         }
       },
+      "sigmgr.gateway.core": {
+        "type": "Project",
+        "dependencies": {
+          "MimeKit.Core": "[5.0.0, )",
+          "SigMgr.Signature.Core": "[0.1.0, )"
+        }
+      },
       "sigmgr.publishing": {
         "type": "Project",
         "dependencies": {
@@ -155,9 +162,16 @@
       "SignatureManager": {
         "type": "Project",
         "dependencies": {
+          "SigMgr.Gateway.Core": "[0.1.0, )",
           "SigMgr.Publishing": "[0.1.0, )",
           "System.Security.Cryptography.ProtectedData": "[10.0.15, )"
         }
+      },
+      "MimeKit.Core": {
+        "type": "CentralTransitive",
+        "requested": "[5.0.0, )",
+        "resolved": "5.0.0",
+        "contentHash": "0RLaVyex/BjUGqiw9xtGwzyCMaBcsu33Rth61bDCeVeQaaQK7tjcy4TA+nHKTqwUdp4OGd+gnhuq2fuR+c20qA=="
       },
       "System.Security.Cryptography.ProtectedData": {
         "type": "CentralTransitive",

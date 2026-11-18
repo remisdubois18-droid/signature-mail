@@ -29,6 +29,7 @@ cp "$ROOT/docs/GUIDE_DEMO_WINDOWS.md" "$STAGE/LISEZMOI.md"
   echo
   echo "- Runtime .NET 10 et ASP.NET Core (Microsoft, licence MIT) : https://github.com/dotnet/runtime, https://github.com/dotnet/aspnetcore"
   echo "- System.Security.Cryptography.ProtectedData 10.0.15 (Microsoft, licence MIT)"
+  echo "- MimeKit.Core 5.0.0 (.NET Foundation et contributeurs, licence MIT) : moteur de la passerelle pour « Tester la passerelle »"
   echo
   echo "Registre complet : docs/legal/third-party-registry.yaml dans le dépôt source."
 } > "$STAGE/LICENCES-TIERS.txt"

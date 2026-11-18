@@ -16,6 +16,7 @@ using SigMgr.Rendering;
 using SigMgr.Rules;
 using SigMgr.Server.DirectoryImport;
 using SigMgr.Server.Security;
+using SigMgr.Server.Simulation;
 using SigMgr.Server.Web;
 using SigMgr.Server.Workspace;
 
@@ -228,6 +229,25 @@ public static class ServerApp
         });
 
         api.MapGet("/publications", (WorkspaceStore store) => Results.Ok(store.GetPublications()));
+
+        // « Tester la passerelle » : moteur réel de la passerelle sur la configuration actuelle (non publiée).
+        api.MapPost("/gateway/simulate", (SimulationRequest request, WorkspaceStore store) =>
+        {
+            if (!TryCompileDraft(store, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues))
+            {
+                return Results.Ok(new { Ok = false, Issues = issues });
+            }
+
+            try
+            {
+                SimulationResult simulation = GatewaySimulator.Run(result!, store.GetDirectory(), store.GetRules(), store.GetTemplates(), request);
+                return Results.Ok(new { Ok = true, Simulation = simulation });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { ex.Message });
+            }
+        });
     }
 
     private static bool TryCompileDraft(WorkspaceStore store, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues)

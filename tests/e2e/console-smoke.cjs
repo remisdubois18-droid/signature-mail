@@ -1,4 +1,4 @@
-// Parcours de fumée de la console dans Chromium (Playwright requis, non exécuté en CI pour l'instant).
+// Parcours de fumée de la console dans Chromium (Playwright requis).
 // Usage : lancer le serveur (dotnet run --project src/server/SigMgr.Server -- --port 5092 --no-browser --workspace <tmp>),
 // puis : node tests/e2e/console-smoke.cjs http://127.0.0.1:5092/ <dossier captures>
 const { chromium } = require('playwright');
@@ -21,6 +21,28 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(900);
   const preview = await page.frameLocator('iframe.preview-frame').locator('body').innerText();
   if (!preview.includes('Votre texte')) throw new Error('Aperçu non mis à jour');
+
+  // Tester la passerelle : moteur réel de la passerelle exécuté par la console.
+  await page.goto(base + '#/simulator');
+  const verdict = async (expected) => {
+    await page.waitForFunction((t) => (document.querySelector('.verdict .pill') || {}).textContent === t, expected, { timeout: 8000 });
+  };
+  await verdict('Signature ajoutée');
+  const received = await page.frameLocator('iframe[title="Message reçu"]').locator('body').innerText();
+  if (!received.includes('Alice Martin') || !received.includes('Monsieur Durand')) throw new Error('Message reçu incomplet : ' + received.slice(0, 200));
+  await page.screenshot({ path: shots + '/console-tester-passerelle.png', fullPage: true });
+  await page.check('input[name="sim-scenario"][value="modified"]');
+  await verdict('Signature rétablie');
+  await page.check('input[name="sim-scenario"][value="protected"]');
+  await verdict('Message protégé, non modifié');
+  await page.check('input[name="sim-scenario"][value="new"]');
+  await page.selectOption('#sim-sender', 'noreply@exemple.fr');
+  await verdict('Transmis sans signature');
+  await page.selectOption('#sim-sender', 'bruno.leroy@exemple.fr');
+  await page.selectOption('#sim-format', 'text');
+  await verdict('Signature ajoutée');
+  const text = await page.locator('.mail-text').last().innerText();
+  if (!text.includes('Bruno Leroy')) throw new Error('Version texte sans signature');
 
   await page.goto(base + '#/rules');
   await page.waitForSelector('tbody tr');

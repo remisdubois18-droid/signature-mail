@@ -27,6 +27,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../SigMgr.Publishing/SigMgr.Publishing.csproj" />
+    <!-- Moteur réel de la passerelle, pour l'écran « Tester la passerelle » (simulation locale). -->
+    <ProjectReference Include="../../gateway/SigMgr.Gateway.Core/SigMgr.Gateway.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SigMgr.Server.Tests" />

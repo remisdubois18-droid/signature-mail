@@ -131,7 +131,7 @@ async function loadAll() {
 
 // ---------- navigation ----------
 
-const views = { result: renderResult, templates: renderTemplates, rules: renderRules, directory: renderDirectory, publications: renderPublications };
+const views = { result: renderResult, simulator: renderSimulator, templates: renderTemplates, rules: renderRules, directory: renderDirectory, publications: renderPublications };
 
 async function navigate() {
   const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'result').split('/');
@@ -191,6 +191,102 @@ async function renderResult(main) {
       warnings),
     detail));
   if (rows.length) tbody.querySelector('tr').click();
+}
+
+// ---------- vue : tester la passerelle ----------
+
+const SCENARIOS = [
+  { id: 'new', label: 'Nouveau message', help: 'L\'utilisateur écrit sans mettre de signature.' },
+  { id: 'modified', label: 'Signature modifiée à la main', help: 'L\'utilisateur a retouché sa signature (titre changé).' },
+  { id: 'reply', label: 'Réponse à un client', help: 'Réponse avec l\'historique du message d\'origine.' },
+  { id: 'protected', label: 'Message signé numériquement', help: 'Message protégé (S/MIME) : il ne doit jamais être modifié.' },
+];
+const UNKNOWN_SENDER = 'inconnu@ailleurs.example';
+
+function mailFrame(html, title) {
+  // Styles en attribut uniquement : la politique de sécurité de la console (héritée par l'aperçu) interdit les blocs <style>.
+  const doc = '<meta charset="utf-8"><body style="margin:12px 14px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222;background:#fff">' + html;
+  const frame = h('iframe', { class: 'mail-frame', sandbox: 'allow-same-origin', title, srcdoc: doc });
+  frame.addEventListener('load', () => {
+    const root = frame.contentDocument && frame.contentDocument.documentElement;
+    if (root) frame.style.height = Math.max(140, root.scrollHeight + 6) + 'px';
+  });
+  return frame;
+}
+
+function mailView(message, title) {
+  if (message && message.html) return mailFrame(message.html, title);
+  return h('pre', { class: 'preview-text mail-text', text: (message && message.text) || '—' });
+}
+
+async function renderSimulator(main) {
+  const people = state.directory.filter((p) => p.enabled !== false);
+  const sender = h('select', { id: 'sim-sender' },
+    people.map((p) => h('option', { value: p.email, text: personName(p) + ' — ' + p.email })),
+    h('option', { value: UNKNOWN_SENDER, text: 'Personne hors annuaire — ' + UNKNOWN_SENDER }));
+  const format = h('select', { id: 'sim-format' }, h('option', { value: 'html', text: 'Mis en forme (HTML)' }), h('option', { value: 'text', text: 'Texte brut' }));
+  const subject = h('input', { type: 'text', id: 'sim-subject', value: 'Votre demande' });
+  const message = h('textarea', { id: 'sim-message', rows: '5' });
+  message.value = 'Bonjour Monsieur Durand,\n\nVous trouverez ci-dessous les informations demandées.\n\nBien cordialement,';
+  const scenarioList = h('div', { class: 'scenarios', role: 'radiogroup', 'aria-label': 'Situation' },
+    SCENARIOS.map((s, i) => h('label', { class: 'scenario' },
+      h('input', { type: 'radio', name: 'sim-scenario', value: s.id, checked: i === 0 }),
+      h('span', {}, h('strong', { text: s.label }), h('span', { class: 'muted small-text', text: s.help })))));
+  const result = h('div', { class: 'stack sim-result', 'aria-live': 'polite' }, h('p', { class: 'muted', text: 'Simulation en cours…' }));
+
+  let sequence = 0;
+  const run = async () => {
+    const id = ++sequence;
+    const body = {
+      from: sender.value,
+      scenario: (scenarioList.querySelector('input:checked') || {}).value || 'new',
+      format: format.value,
+      subject: subject.value,
+      message: message.value,
+    };
+    const res = await api('POST', '/api/gateway/simulate', body);
+    if (id !== sequence) return; // une saisie plus récente a déjà relancé la simulation
+    if (!res.ok) {
+      result.replaceChildren(h('div', { class: 'card' }, h('ul', { class: 'issues' }, h('li', { class: 'error', text: (res.data && res.data.message) || 'Simulation impossible.' }))));
+      return;
+    }
+    if (!res.data.ok) {
+      result.replaceChildren(h('div', { class: 'card stack' }, h('h2', { text: 'Corrigez d\'abord ces erreurs' }), issuesList(res.data.issues)));
+      return;
+    }
+    const s = res.data.simulation;
+    const rule = s.ruleName ? 'Règle appliquée : ' + s.ruleName + (s.templateName ? ' — modèle « ' + s.templateName + ' »' : '') : 'Aucune règle : adresse absente de l\'annuaire.';
+    result.replaceChildren(
+      h('div', { class: 'card verdict ' + s.kind },
+        h('div', { class: 'row' }, h('span', { class: 'pill ' + s.kind, text: s.verdict }), h('span', { class: 'muted small-text', text: rule })),
+        h('p', { class: 'verdict-text', text: s.explanation })),
+      h('div', { class: 'grid-2' },
+        h('div', { class: 'card stack' }, h('h2', { text: 'Ce que l\'expéditeur envoie' }), mailView(s.before, 'Message envoyé')),
+        h('div', { class: 'card stack' }, h('h2', { text: 'Ce que reçoit le destinataire' }), mailView(s.after, 'Message reçu'))),
+      h('details', { class: 'card' }, h('summary', { text: 'Ce que la passerelle a modifié' }),
+        h('ul', { class: 'change-list' }, s.changes.map((c) => h('li', { text: c })))),
+      h('details', { class: 'card' }, h('summary', { text: 'Message reçu, au format brut (pour les techniciens)' }),
+        h('pre', { class: 'preview-text raw-message', text: s.after.raw })));
+  };
+  const runSoon = debounce(run, 500);
+  [sender, format].forEach((el) => el.addEventListener('change', run));
+  scenarioList.addEventListener('change', run);
+  [subject, message].forEach((el) => el.addEventListener('input', runSoon));
+
+  main.replaceChildren(
+    h('div', { class: 'page-head' }, h('div', {},
+      h('h1', { text: 'Tester la passerelle' }),
+      h('p', { class: 'muted', text: 'Écrivez un message comme le ferait un utilisateur : la console le fait passer par le moteur réel de la passerelle, avec la configuration actuelle (même non publiée), et vous montre ce que recevrait le destinataire. Aucun message n\'est envoyé.' }))),
+    h('div', { class: 'card stack' },
+      h('div', { class: 'grid-fields' },
+        h('div', {}, h('label', { for: 'sim-sender', text: 'Expéditeur' }), sender),
+        h('div', {}, h('label', { for: 'sim-format', text: 'Format du message' }), format),
+        h('div', {}, h('label', { for: 'sim-subject', text: 'Objet' }), subject)),
+      h('div', {}, h('span', { class: 'field-label', text: 'Situation' }), scenarioList),
+      h('div', {}, h('label', { for: 'sim-message', text: 'Texte écrit par l\'utilisateur' }), message),
+      h('p', { class: 'muted small-text', text: 'La vraie passerelle ajoute en plus le sceau DKIM et vérifie le code secret de la messagerie : ces deux contrôles dépendent du serveur de messagerie et ne sont pas simulés ici.' })),
+    result);
+  await run();
 }
 
 // ---------- vue : modèles ----------

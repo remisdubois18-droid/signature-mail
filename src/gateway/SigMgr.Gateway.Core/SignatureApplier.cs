@@ -422,6 +422,44 @@ public sealed class SignatureApplier
         return MimeMessage.Load(stream);
     }
 
+    /// <summary>Message complet tel que le MTA l'émettra après application du résultat (simulation, outils).</summary>
+    public static byte[] Rewrite(IReadOnlyList<HeaderField> headers, byte[] body, ApplyResult result)
+    {
+        ArgumentNullException.ThrowIfNull(headers);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(result);
+        return RawMessage(headers, result.HeaderChanges, result.NewBody ?? body);
+    }
+
+    /// <summary>
+    /// Découpe un message brut en en-têtes (comme un MTA les transmet au milter : valeur sans l'espace initial,
+    /// lignes de continuation rattachées) et corps (CRLF).
+    /// </summary>
+    public static (List<HeaderField> Headers, byte[] Body) Split(byte[] raw)
+    {
+        ArgumentNullException.ThrowIfNull(raw);
+        string text = Encoding.UTF8.GetString(raw).Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal);
+        int split = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+        string head = split < 0 ? text : text[..split];
+        var headers = new List<HeaderField>();
+        foreach (string line in head.Split("\r\n"))
+        {
+            if ((line.StartsWith(' ') || line.StartsWith('\t')) && headers.Count > 0)
+            {
+                headers[^1] = headers[^1] with { Value = headers[^1].Value + "\r\n" + line };
+                continue;
+            }
+
+            int colon = line.IndexOf(':', StringComparison.Ordinal);
+            if (colon > 0)
+            {
+                headers.Add(new HeaderField(line[..colon], line[(colon + 1)..].TrimStart()));
+            }
+        }
+
+        return (headers, Encoding.UTF8.GetBytes(split < 0 ? string.Empty : text[(split + 4)..]));
+    }
+
     /// <summary>En-têtes tels que le MTA les émettra après application des modifications.</summary>
     private static List<HeaderField> FinalHeaders(IReadOnlyList<HeaderField> headers, IReadOnlyList<HeaderChange> changes)
     {

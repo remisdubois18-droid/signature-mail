@@ -8,6 +8,13 @@
         "resolved": "10.0.15",
         "contentHash": "AG49oTxB0R4YQJzeIIHRgqyaI3SOT8Q8vEfGUcju2WxOvsBkDJU4FKTQ8gYQAYCxmHOHqyJL0UDGcCf8nzRoiw=="
       },
+      "sigmgr.gateway.core": {
+        "type": "Project",
+        "dependencies": {
+          "MimeKit.Core": "[5.0.0, )",
+          "SigMgr.Signature.Core": "[0.1.0, )"
+        }
+      },
       "sigmgr.publishing": {
         "type": "Project",
         "dependencies": {
@@ -30,6 +37,12 @@
       },
       "sigmgr.signature.core": {
         "type": "Project"
+      },
+      "MimeKit.Core": {
+        "type": "CentralTransitive",
+        "requested": "[5.0.0, )",
+        "resolved": "5.0.0",
+        "contentHash": "0RLaVyex/BjUGqiw9xtGwzyCMaBcsu33Rth61bDCeVeQaaQK7tjcy4TA+nHKTqwUdp4OGd+gnhuq2fuR+c20qA=="
       }
     },
     "net10.0/linux-x64": {},

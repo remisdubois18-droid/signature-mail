@@ -94,11 +94,22 @@ public sealed class GatewayPolicy
     public static GatewayPolicy Load(string packageDirectory)
     {
         ArgumentNullException.ThrowIfNull(packageDirectory);
-        AssignmentsFile assignmentsFile = JsonSerializer.Deserialize<AssignmentsFile>(
-            File.ReadAllBytes(Path.Combine(packageDirectory, "data", "assignments.json")), Json)
+        return FromFiles(
+            File.ReadAllBytes(Path.Combine(packageDirectory, "data", "assignments.json")),
+            File.ReadAllBytes(Path.Combine(packageDirectory, "data", "variants.json")));
+    }
+
+    /// <summary>
+    /// Charge la politique depuis le contenu des fichiers du paquet (<c>data/assignments.json</c>, <c>data/variants.json</c>).
+    /// Sert aussi à la simulation dans la console : exactement les octets que lirait la passerelle.
+    /// </summary>
+    public static GatewayPolicy FromFiles(byte[] assignmentsJson, byte[] variantsJson)
+    {
+        ArgumentNullException.ThrowIfNull(assignmentsJson);
+        ArgumentNullException.ThrowIfNull(variantsJson);
+        AssignmentsFile assignmentsFile = JsonSerializer.Deserialize<AssignmentsFile>(assignmentsJson, Json)
             ?? throw new InvalidDataException("assignments.json vide");
-        VariantsFile variantsFile = JsonSerializer.Deserialize<VariantsFile>(
-            File.ReadAllBytes(Path.Combine(packageDirectory, "data", "variants.json")), Json)
+        VariantsFile variantsFile = JsonSerializer.Deserialize<VariantsFile>(variantsJson, Json)
             ?? throw new InvalidDataException("variants.json vide");
 
         return Create(assignmentsFile.Version, assignmentsFile.Assignments, variantsFile.Variants);
