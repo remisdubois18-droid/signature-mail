@@ -11,6 +11,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 - **Paquet Linux** de la passerelle (`tools/package-gateway.sh`) : exécutable autonome, Dockerfile (image construite chez le client), configuration Postfix fermée par défaut et validée, compte de service, relance automatique du module, sonde de santé, secrets Docker pour la HA, unité systemd, guide `docs/GUIDE_PASSERELLE.md`.
 - CI : test de l'image conteneur construite depuis le paquet (`tools/gateway-container.sh`, 28 vérifications) ; artefact `sigmgr-gateway-linux-x64`.
 
+### Ajouté (2026-11-18) — mode expert (HTML)
+- Éditeur de modèles : onglet **Expert (HTML)** — HTML saisi à la main avec les mêmes champs (`{{displayName}}`…), prérempli depuis les blocs, aperçu en direct, version texte facultative. Champs insérés échappés ; HTML assaini par liste blanche adaptée aux e-mails (HtmlSanitizer, MIT) : scripts, formulaires, cadres, feuilles de style, gestionnaires d'événements et liens `javascript:` retirés et signalés ; conseils de compatibilité (flex/grid, coins arrondis, images d'arrière-plan, SVG, positionnement, largeurs min/max, images sans texte alternatif ou en http).
+
 ### Ajouté (2026-11-18) — signatures temporaires
 - Règles avec **période** (du … au …, dates incluses) : salon, congés, campagne. La publication contient le calendrier des changements ; la passerelle et l'agent appliquent puis retirent d'eux-mêmes la signature temporaire aux bonnes dates (minuit, fuseau de la console), sans republier, même hors ligne. Format de paquet compatible (champ `periods` facultatif).
 - Console : colonne « Période » dans Règles ; « À la date du » dans Qui reçoit quoi (avec les dates de changement cliquables) ; « Date d'envoi » dans Tester la passerelle ; changements programmés dans Publications.

@@ -66,8 +66,22 @@ public static class SignatureRenderer
         }
 
         var context = new Context(template.Style, profile);
-        RenderBlocks(template.Blocks, context, out string rowsHtml, context.TextLines, "");
-        string innerHtml = WrapTable(rowsHtml, context.BaseStyle);
+        string innerHtml;
+        if (template.IsExpert)
+        {
+            ExpertHtml.Result expert = ExpertHtml.Render(template.CustomHtml!, profile);
+            innerHtml = expert.Html;
+            context.Warnings.AddRange(expert.Warnings);
+            context.TextLines.AddRange(string.IsNullOrWhiteSpace(template.CustomText)
+                ? ExpertHtml.ToTextLines(expert.Html)
+                : ExpertHtml.CustomTextLines(template.CustomText, profile));
+        }
+        else
+        {
+            RenderBlocks(template.Blocks, context, out string rowsHtml, context.TextLines, "");
+            innerHtml = WrapTable(rowsHtml, context.BaseStyle);
+        }
+
         string text = BuildText(context.TextLines, options.IncludeTextSeparator);
 
         string html = options.VariantId is null

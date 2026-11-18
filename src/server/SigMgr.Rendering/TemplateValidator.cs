@@ -68,6 +68,23 @@ public static class TemplateValidator
         CheckColor(issues, "Style", "Couleur d'accent", style.AccentColor);
         CheckColor(issues, "Style", "Couleur des liens", style.LinkColor);
 
+        if (template.IsExpert)
+        {
+            // Mode expert : les blocs sont conservés mais ignorés ; le HTML est assaini au rendu.
+            if (template.CustomHtml!.Length > ExpertHtml.MaxLength)
+            {
+                issues.Add(Error("Mode expert", $"HTML trop long ({template.CustomHtml.Length} caractères, maximum {ExpertHtml.MaxLength})."));
+            }
+
+            CheckFields(issues, "Mode expert", template.CustomHtml);
+            if (!string.IsNullOrWhiteSpace(template.CustomText))
+            {
+                CheckFields(issues, "Mode expert (texte)", template.CustomText);
+            }
+
+            return issues;
+        }
+
         int total = 0;
         ValidateBlocks(template.Blocks, string.Empty, allowColumns: true, issues, ref total);
         if (total == 0)
@@ -200,6 +217,17 @@ public static class TemplateValidator
                 default:
                     issues.Add(Error(location, "Type de bloc non supporté."));
                     break;
+            }
+        }
+    }
+
+    private static void CheckFields(List<RenderIssue> issues, string location, string value)
+    {
+        foreach (string field in TokenText.ReferencedFields(value))
+        {
+            if (!ProfileFields.IsKnown(field))
+            {
+                issues.Add(new RenderIssue(IssueSeverity.Warning, location, "Champ inconnu : {{" + field + "}} (il restera vide)."));
             }
         }
     }

@@ -17,6 +17,18 @@ public sealed class SignatureTemplate
     public TemplateStyle Style { get; set; } = new();
 
     public Collection<TemplateBlock> Blocks { get; init; } = [];
+
+    /// <summary>
+    /// Mode expert : HTML saisi à la main, avec les mêmes champs (<c>{{displayName}}</c>…). Quand il est renseigné,
+    /// il remplace les blocs (conservés pour un retour à l'éditeur simple). Toujours assaini avant usage.
+    /// </summary>
+    public string? CustomHtml { get; set; }
+
+    /// <summary>Version texte du mode expert (facultative : déduite du HTML sinon).</summary>
+    public string? CustomText { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsExpert => !string.IsNullOrWhiteSpace(CustomHtml);
 }
 
 public sealed class TemplateStyle

@@ -22,6 +22,19 @@
           "xunit.v3.mtp-v2": "[4.0.3]"
         }
       },
+      "AngleSharp": {
+        "type": "Transitive",
+        "resolved": "1.9.0",
+        "contentHash": "NOKbXBsj4gaudXjAmdfSPxgUmKNbxP0k87ZRN56N0FW3u2z8AT7sRnTEOWjKoNrPI1vq4slV7Ld2nBCOvu/v8w=="
+      },
+      "AngleSharp.Css": {
+        "type": "Transitive",
+        "resolved": "1.3.1",
+        "contentHash": "l930Ghj0vGGXyoDRYWzi0ls8v0RTLmtouIkWep17Ob0wxU/mn+Rw6xUnmFHUjrWJQ66gYLwS22C6/btMjiBTyg==",
+        "dependencies": {
+          "AngleSharp": "[1.9.0, 2.0.0)"
+        }
+      },
       "BouncyCastle.Cryptography": {
         "type": "Transitive",
         "resolved": "2.7.0",
@@ -168,6 +181,7 @@
       "sigmgr.rendering": {
         "type": "Project",
         "dependencies": {
+          "HtmlSanitizer": "[10.0.1120, )",
           "SigMgr.Signature.Core": "[0.1.0, )"
         }
       },
@@ -179,6 +193,16 @@
       },
       "sigmgr.signature.core": {
         "type": "Project"
+      },
+      "HtmlSanitizer": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.1120, )",
+        "resolved": "10.0.1120",
+        "contentHash": "WMq/9x/5MO39D8H6jWiDU5MNUZHuUPhJycMBPIS+nhR7Tzo5MnTbsx/oqFGBweWM2gs1GNFblE+X3RA8HSsXvw==",
+        "dependencies": {
+          "AngleSharp": "1.9.0",
+          "AngleSharp.Css": "1.3.1"
+        }
       },
       "MimeKit.Core": {
         "type": "CentralTransitive",

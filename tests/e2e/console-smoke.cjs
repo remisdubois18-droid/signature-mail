@@ -139,6 +139,28 @@ const { chromium } = require('playwright');
   await page.waitForSelector('text=Association enregistrée');
   await page.screenshot({ path: shots + '/console-postes.png', fullPage: true });
 
+  // Mode expert (HTML) sur le modèle « Boîte partagée » : HTML prérempli depuis les blocs, contenu dangereux retiré et signalé.
+  await page.goto(base + '#/templates/boite-partagee');
+  await page.waitForSelector('.block-card');
+  await page.click('button.tab:has-text("Expert (HTML)")');
+  await page.waitForFunction(() => (document.getElementById('expert-html') || {}).value && document.getElementById('expert-html').value.includes('{{displayName}}'), null, { timeout: 8000 });
+  const expertHtml = await page.inputValue('#expert-html');
+  await page.fill('#expert-html', expertHtml + '<p>Mode expert OK</p><script>alert(1)</script><div style="display:flex">x</div>');
+  await page.waitForSelector('text=balise <script>');
+  await page.waitForSelector('text=Mise en page « flex »');
+  const previewHtml = await page.frameLocator('iframe.preview-frame').locator('body').innerHTML();
+  if (/<script/i.test(previewHtml) || !previewHtml.includes('Mode expert OK')) throw new Error('Aperçu expert incorrect');
+  await page.screenshot({ path: shots + '/console-mode-expert.png', fullPage: true });
+  await page.click('button.primary:has-text("Enregistrer")');
+  await page.waitForSelector('text=Modèle enregistré.');
+  await page.goto(base + '#/simulator/contact%40exemple.fr');
+  await page.waitForFunction(() => {
+    const f = document.querySelector('iframe[title="Message reçu"]');
+    return Boolean(f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.innerText.includes('Mode expert OK'));
+  }, null, { timeout: 8000 });
+  const sent = await page.frameLocator('iframe[title="Message reçu"]').locator('body').innerHTML();
+  if (/<script/i.test(sent)) throw new Error('Script présent dans le message reçu');
+
   await browser.close();
   if (errors.length) throw new Error('Erreurs console : ' + errors.join(' | '));
   console.log('Parcours console : OK');

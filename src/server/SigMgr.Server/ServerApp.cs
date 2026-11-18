@@ -143,6 +143,28 @@ public static class ServerApp
                 ? Results.Ok()
                 : Results.Conflict(new { Message = "Ce modèle est utilisé par une règle : modifiez d'abord les règles." }));
 
+        // Mode expert : point de départ = HTML des blocs actuels, champs laissés sous la forme {{champ}}.
+        api.MapPost("/templates/expert-start", (SignatureTemplate template) =>
+        {
+            template.CustomHtml = null;
+            template.CustomText = null;
+            var placeholders = new SignatureProfile();
+            foreach (string field in ProfileFields.All)
+            {
+                placeholders.Set(field, "{{" + field + "}}");
+            }
+
+            try
+            {
+                RenderedSignature rendered = SignatureRenderer.Render(template, placeholders, new RenderOptions { IncludeTextSeparator = false });
+                return Results.Ok(new { rendered.Html, rendered.Text });
+            }
+            catch (TemplateValidationException)
+            {
+                return Results.BadRequest(new { Message = "Corrigez d'abord les erreurs des blocs, ou partez d'un HTML vide." });
+            }
+        });
+
         api.MapPost("/preview", (PreviewRequest request, WorkspaceStore store) =>
         {
             if (request.Template is null)

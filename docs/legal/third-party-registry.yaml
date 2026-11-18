@@ -18,22 +18,32 @@ components:
     source_disclosure: false
     patent_clause: none
     commercial_restrictions: none
-    usage: server-side HTML sanitization
-    status: candidate
+    usage: sanitization of the « expert » HTML of templates (console, inside SignatureManager.exe since 2026-11-18)
+    status: integrated
   - name: AngleSharp
     url: https://github.com/AngleSharp/AngleSharp
     publisher: AngleSharp contributors
-    version: 1.9.1
+    version: 1.9.0
     license_spdx: MIT
-    license_file: https://raw.githubusercontent.com/AngleSharp/AngleSharp/v1.9.1/LICENSE
+    license_file: "nuspec license expression MIT (api.nuget.org, 2026-11-18) ; LICENSE verified at v1.9.1 on 2026-11-03"
     category: A
     rights: {use: true, modify: true, redistribute: true}
     obligations: [notice]
     source_disclosure: false
     patent_clause: none
     commercial_restrictions: none
-    usage: dependency of HtmlSanitizer
-    status: candidate
+    usage: dependency of HtmlSanitizer (HTML parsing)
+    status: integrated
+  - name: AngleSharp.Css
+    url: https://github.com/AngleSharp/AngleSharp.Css
+    publisher: AngleSharp
+    version: 1.3.1
+    license_spdx: MIT
+    license_file: "nuspec license expression (api.nuget.org, 2026-11-18)"
+    category: A
+    obligations: [notice]
+    usage: dependency of HtmlSanitizer (inline CSS parsing)
+    status: integrated
   - name: MimeKit.Core
     url: https://github.com/jstedfast/MimeKit
     publisher: .NET Foundation and Contributors

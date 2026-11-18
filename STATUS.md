@@ -1,6 +1,6 @@
 # STATUS
 
-**Dernière mise à jour : 2026-11-18 — session 2, septième incrément : agent Outlook classique, signatures temporaires**
+**Dernière mise à jour : 2026-11-18 — session 2, septième incrément : agent Outlook classique, signatures temporaires, mode expert (HTML)**
 
 ## Cadre en vigueur
 - Produit **multi-plateforme** (ADR-010) : remplissage des signatures dans les logiciels + blocage à l'envoi, ciblage **utilisateur / groupe / tous**, installé chez le client.
@@ -8,7 +8,7 @@
 
 ## Livrables testables
 - **`SignatureManager.exe`** (Windows, autonome, ~50 Mo) : artefact « SignatureManager-win-x64 » de chaque exécution CI réussie. Guide : `docs/GUIDE_DEMO_WINDOWS.md`.
-  Fonctions : qui reçoit quoi (aperçu HTML + texte par personne, **à une date choisie**), **signatures temporaires** (règles avec période), **tester la passerelle** (moteur réel de la passerelle : message avant / après, 4 situations, tout expéditeur), éditeur de modèles avec aperçu en direct, règles tous / groupe / personne, import d'annuaire CSV (export Excel), publication signée versionnée, **kit passerelle** à télécharger par publication.
+  Fonctions : qui reçoit quoi (aperçu HTML + texte par personne, **à une date choisie**), **signatures temporaires** (règles avec période), **tester la passerelle** (moteur réel de la passerelle : message avant / après, 4 situations, tout expéditeur), éditeur de modèles avec aperçu en direct (et **onglet Expert HTML** assaini), règles tous / groupe / personne, import d'annuaire CSV (export Excel), publication signée versionnée, **kit passerelle** à télécharger par publication.
 - **`SignatureManagerAgent.exe`** (dans le même zip) : agent Outlook classique — installe la signature dans votre Outlook et la remet en place si elle est modifiée (guide, étape 6). Testé automatiquement sur Windows (registre simulé) ; **à confirmer avec votre Outlook 2019**.
 - **`sigmgr-gateway-linux-x64.tar.gz`** (passerelle, ~32 Mo) : artefact « sigmgr-gateway-linux-x64 » de chaque exécution CI. Exécutable Linux autonome + Dockerfile (image construite chez le client : Ubuntu 24.04 + Postfix) + unité systemd. Guide : `docs/GUIDE_PASSERELLE.md`. Nécessite un serveur Linux : **non testable sur le poste Windows**.
 
@@ -26,7 +26,7 @@
 | **Passerelle + Postfix 3.8.6 réel** (`tools/gateway-e2e.sh`, en CI) | 23/23 : signature, restauration, pièce jointe et S/MIME intacts, **DKIM vérifié par dkimpy** (y compris lignes de 997 à 5 000 caractères), refus sans jeton, jeton jamais délivré, passerelle arrêtée / bloquée → messages délivrés, 300 messages signés ; p50 1,7 ms / p99 5,4 ms avec DKIM |
 | **Image conteneur construite depuis le paquet** (`tools/gateway-container.sh`, en CI) | 28/28 : configuration fermée par défaut (5 refus dont relais ouvert et injection), compte de service, import, jeton, DKIM créé au démarrage, domaine étranger refusé, relance automatique du module, persistance, sonde de santé, arrêt propre, 2e instance avec secrets partagés |
 
-**Total : 252 tests automatisés + parcours Chromium + 51 vérifications de bout en bout (Postfix, image), 0 échec ; aucun paquet vulnérable connu.**
+**Total : 263 tests automatisés + parcours Chromium + 51 vérifications de bout en bout (Postfix, image), 0 échec ; aucun paquet vulnérable connu.**
 
 Démonstration : page « Essais de la passerelle » (dix messages réels avant / après, capturés le 18/11 à travers Postfix + passerelle) publiée pour le commanditaire.
 

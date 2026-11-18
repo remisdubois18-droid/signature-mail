@@ -4,6 +4,9 @@
     <RootNamespace>SigMgr.Rendering</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="HtmlSanitizer" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../shared/SigMgr.Signature.Core/SigMgr.Signature.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -542,6 +542,68 @@ async function renderTemplateEditor(main, id) {
     if (r.ok) { toast('Modèle supprimé.'); location.hash = '#/templates'; } else { toast((r.data && r.data.message) || 'Suppression impossible.', true); }
   }
 
+  // ----- mode expert (HTML) -----
+  const styleGrid = h('div', { class: 'grid-fields' },
+    field('Police', fontSelect),
+    field('Taille (px)', numberInput(template.style, 'fontSizePx', 8, 24)),
+    field('Texte', colorInput(template.style, 'textColor', '#333333')),
+    field('Accent', colorInput(template.style, 'accentColor', '#0B5394')),
+    field('Liens', colorInput(template.style, 'linkColor', '#0B5394')));
+  const htmlInput = textInput(template, 'customHtml', { multiline: true });
+  htmlInput.classList.add('code-input');
+  htmlInput.id = 'expert-html';
+  htmlInput.rows = 18;
+  htmlInput.spellcheck = false;
+  const textVersion = textInput(template, 'customText', { multiline: true, placeholder: 'Facultatif : sinon déduite du HTML.' });
+  textVersion.id = 'expert-text';
+  textVersion.rows = 5;
+  const expertPane = h('div', { class: 'card stack' },
+    h('h3', { text: 'HTML de la signature (mode expert)' }),
+    h('p', { class: 'muted small-text', text: 'Les informations s\'écrivent {{displayName}}, {{jobTitle|Collaborateur}}… Le HTML est nettoyé avant envoi : scripts, formulaires, cadres et feuilles de style sont retirés (signalé dans « Vérifications », avec ce qu\'Outlook ou Gmail affichent mal). Préférez des tableaux et des styles en ligne.' }),
+    h('div', {}, h('label', { for: 'expert-html', text: 'Code HTML' }), htmlInput),
+    h('div', {}, h('label', { for: 'expert-text', text: 'Version texte' }), textVersion),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', onclick: () => startFromBlocks(true), text: 'Repartir des blocs' }),
+      h('button', { type: 'button', onclick: () => setMode(false), text: 'Revenir à l\'éditeur simple' })));
+  const simpleButton = h('button', { type: 'button', class: 'tab', onclick: () => setMode(false), text: 'Éditeur simple (blocs)' });
+  const expertButton = h('button', { type: 'button', class: 'tab', onclick: () => setMode(true), text: 'Expert (HTML)' });
+  const modeBar = h('div', { class: 'tabs', role: 'tablist' }, simpleButton, expertButton);
+
+  // Une ligne par élément de tableau : lisible, sans changer le rendu (espaces entre cellules non affichés).
+  function formatHtml(html) {
+    return html
+      .replace(/(<(?:table|tr|td)\b[^>]*>|<\/table>)/g, '\n$1')
+      .replace(/(<\/tr>)/g, '$1\n')
+      .replace(/\n{2,}/g, '\n')
+      .trim();
+  }
+
+  async function startFromBlocks(replace) {
+    if (!replace && template.customHtml) return;
+    const r = await api('POST', '/api/templates/expert-start', { ...template, customHtml: null, customText: null });
+    if (!r.ok) { toast((r.data && r.data.message) || 'Impossible de partir des blocs.', true); template.customHtml = template.customHtml || '<p>{{displayName}}</p>'; }
+    else { template.customHtml = formatHtml(r.data.html); }
+    htmlInput.value = template.customHtml;
+    changed();
+  }
+
+  function setMode(expert) {
+    for (const el of [styleGrid, blocksBox, addSelect]) el.hidden = expert;
+    expertPane.hidden = !expert;
+    simpleButton.setAttribute('aria-selected', String(!expert));
+    expertButton.setAttribute('aria-selected', String(expert));
+    if (expert) {
+      startFromBlocks(false);
+    } else if (template.customHtml) {
+      template.customHtml = null;
+      template.customText = null;
+      htmlInput.value = '';
+      textVersion.value = '';
+      toast('Éditeur simple : le HTML expert sera abandonné à l\'enregistrement.');
+      changed();
+    }
+  }
+
   drawBlocks();
   main.replaceChildren(
     h('div', { class: 'page-head' },
@@ -551,23 +613,25 @@ async function renderTemplateEditor(main, id) {
         h('button', { type: 'button', class: 'primary', onclick: save, text: 'Enregistrer' }))),
     h('div', { class: 'grid-2' },
       h('div', { class: 'stack' },
+        modeBar,
         h('div', { class: 'card stack' },
           field('Nom du modèle', nameInput),
-          h('div', { class: 'grid-fields' },
-            field('Police', fontSelect),
-            field('Taille (px)', numberInput(template.style, 'fontSizePx', 8, 24)),
-            field('Texte', colorInput(template.style, 'textColor', '#333333')),
-            field('Accent', colorInput(template.style, 'accentColor', '#0B5394')),
-            field('Liens', colorInput(template.style, 'linkColor', '#0B5394')))),
+          styleGrid),
         h('div', { class: 'card stack' },
           h('h3', { text: 'Informations de la personne' }),
           h('p', { class: 'muted', text: 'Cliquez dans un champ de texte, puis sur une information pour l\'insérer. Ajoutez « |texte » pour une valeur de repli, par exemple {{jobTitle|Collaborateur}}.' }),
           chips),
         blocksBox,
-        addSelect),
+        addSelect,
+        expertPane),
       h('div', { class: 'stack', style: 'position:sticky;top:76px' },
         h('div', { class: 'card stack' }, h('div', { class: 'row', style: 'justify-content:space-between' }, h('h2', { text: 'Aperçu' }), h('div', { style: 'min-width:200px' }, personSelect)), previewBox),
         h('div', { class: 'card' }, h('h3', { text: 'Vérifications' }), issuesBox))));
+  const expertAtStart = Boolean(template.customHtml && template.customHtml.trim());
+  for (const el of [styleGrid, blocksBox, addSelect]) el.hidden = expertAtStart;
+  expertPane.hidden = !expertAtStart;
+  simpleButton.setAttribute('aria-selected', String(!expertAtStart));
+  expertButton.setAttribute('aria-selected', String(expertAtStart));
   changed();
 }
 
