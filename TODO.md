@@ -13,6 +13,12 @@ Tâches de court terme. Vision d'ensemble : `ROADMAP.md`.
 - [x] P1.4 POC G1 : Postfix réel + milter C#, fail-open, mesures p50/p95/p99
 - [x] Passerelle : signature DKIM, jeton de soumission, paquet Linux + image conteneur testée en CI
 - [x] (18/11) DKIM et lignes longues ; console : « Tester la passerelle », kit passerelle, parcours Chromium en CI
+- [x] (18/11) Agent Outlook classique (CR-001) ; signatures temporaires ; onglet Expert (HTML) ; logo choisi sur le PC ; signature tapée à la main remplacée par la passerelle
+
+## À faire après le test du commanditaire (Outlook 2019)
+- [ ] Confirmer sur Outlook 2019 : signature installée, logo intégré au message (dossier `_files`), remise en place, désinstallation (guide, étape 7)
+- [ ] Passerelle : intégrer les images du PC dans le message (CID) quand aucune adresse d'hébergement n'est configurée
+- [ ] Agent : fichier `.rtf`, signature différente par compte pour les réponses, taille de l'exécutable
 
 ## Prochaines actions (réalisables maintenant)
 - [ ] Passerelle : contrôle d'autorisation indépendant du module (service de politique Postfix « fermé »), pour R-23
@@ -20,7 +26,7 @@ Tâches de court terme. Vision d'ensemble : `ROADMAP.md`.
 - [ ] Passerelle : métriques de supervision (taux de fail-open, refus, DKIM) exposées localement
 - [ ] CI : génération SBOM CycloneDX, scan de secrets
 - [ ] Rendu : profils de sortie multiples (passerelle, Outlook classique, complément Outlook sans CSS en ligne, Gmail) avec **empreinte canonique identique** entre profils
-- [ ] Rédiger la spécification clean-room de l'agent Outlook classique (CR-001) — documentation publique uniquement
+- [ ] Passerelle : mesurer l'heuristique « signature tapée à la main » sur un corpus réel (phase pilote, T-41)
 - [ ] `tests/matrix/messaging-cases.md` (matrice des cas avec statut par plateforme)
 
 ## À vérifier à nouveau avant décision

@@ -1,6 +1,13 @@
 # Signature Manager — essayer la console sur un PC Windows
 
-Version de démonstration locale (« mode poste »). Elle ne touche **ni à votre messagerie, ni à Outlook** : tout reste sur votre PC. Aucun message n'est envoyé.
+Version de démonstration locale (« mode poste »). La console ne touche **ni à votre messagerie, ni à Outlook** : tout reste sur votre PC et aucun message n'est envoyé. Seule l'étape 7, facultative, installe une signature dans votre Outlook (elle se retire en un double-clic).
+
+> **Nouveau dans cette version** (18 novembre)
+> - **Votre logo depuis le PC** dans l'éditeur de modèles (étape 3.3), jusque dans Outlook (étape 7).
+> - **Onglet Expert (HTML)** pour modifier le code de la signature (étape 3.4).
+> - **Signature tapée à la main** remplacée par la signature officielle (étape 2.3).
+> - **Signatures temporaires** sur une période (étape 5).
+> - **Agent Outlook** : la signature directement dans votre Outlook 2019 (étape 7).
 
 ## 1. Récupérer le fichier
 
