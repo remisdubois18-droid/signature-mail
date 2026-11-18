@@ -22,7 +22,7 @@ namespace SigMgr.Server.Workspace;
 /// renommage) et sérialisées par un verrou : aucune corruption en cas d'arrêt brutal.
 /// La base PostgreSQL du mode serveur (ADR-003) remplacera cette implémentation derrière la même façade.
 /// </summary>
-public sealed class WorkspaceStore : IDisposable
+public sealed partial class WorkspaceStore : IDisposable
 {
     public static readonly JsonSerializerOptions Json = CreateJsonOptions();
 

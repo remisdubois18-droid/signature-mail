@@ -1,0 +1,306 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using SigMgr.Signature.Core.Packaging;
+
+namespace SigMgr.Agent;
+
+/// <summary>Résultat d'un cycle, pour l'affichage et les tests.</summary>
+public sealed record CycleReport(bool ConsoleReached, long AppliedVersion, IReadOnlyList<AgentAccountStatus> Accounts, int Corrections);
+
+/// <summary>
+/// Un cycle de l'agent (CR-001) : se présenter à la console, récupérer et vérifier la dernière publication signée,
+/// installer la signature de chaque compte Outlook, remettre en place ce qui a été modifié, rendre compte.
+/// Sans console, la dernière publication valide reste appliquée.
+/// </summary>
+public sealed class AgentRunner
+{
+    public const string NewSignatureSetting = "NewSignature";
+    public const string ReplySignatureSetting = "ReplySignature";
+
+    private readonly IOutlookHost host;
+    private readonly IAgentServer server;
+    private readonly string stateDirectory;
+    private readonly Action<string> log;
+    private readonly PackageStore store;
+    private readonly SignatureInstaller installer;
+
+    public AgentRunner(IOutlookHost host, IAgentServer server, string stateDirectory, Action<string> log)
+    {
+        this.host = host ?? throw new ArgumentNullException(nameof(host));
+        this.server = server ?? throw new ArgumentNullException(nameof(server));
+        this.stateDirectory = stateDirectory ?? throw new ArgumentNullException(nameof(stateDirectory));
+        this.log = log ?? throw new ArgumentNullException(nameof(log));
+        store = new PackageStore(Path.Combine(stateDirectory, "store"));
+        installer = new SignatureInstaller(host.SignaturesDirectory);
+    }
+
+    /// <param name="contactConsole">Faux pour une simple vérification locale (fichier de signature modifié) : pas d'échange réseau.</param>
+    public CycleReport RunCycle(bool contactConsole = true)
+    {
+        AgentState state = AgentState.Load(stateDirectory);
+        IReadOnlyList<string> accounts = host.OfficeVersion is null ? [] : host.AccountAddresses();
+        bool reached = contactConsole && Synchronize(state, accounts);
+
+        var statuses = new List<AgentAccountStatus>();
+        int corrections = 0;
+        PublishedSignatures? published = LoadPublished(state);
+        if (host.OfficeVersion is null)
+        {
+            log("Outlook classique introuvable sur ce poste : rien à installer.");
+        }
+        else if (published is null)
+        {
+            log("Aucune publication valide reçue pour l'instant.");
+        }
+        else
+        {
+            corrections = Apply(state, accounts, published, statuses);
+        }
+
+        long applied = published?.Version ?? 0;
+        state.CorrectionsTotal += corrections;
+        state.Save(stateDirectory);
+        if (reached)
+        {
+            TryReport(new AgentReport(state.AgentId, applied, statuses, state.CorrectionsTotal,
+                corrections > 0 ? corrections + " correction(s) : signature remise en place" : "à jour"));
+        }
+
+        return new CycleReport(reached, applied, statuses, corrections);
+    }
+
+    /// <summary>Retire les signatures installées par l'agent et rétablit les réglages d'origine d'Outlook.</summary>
+    public void Uninstall()
+    {
+        AgentState state = AgentState.Load(stateDirectory);
+        foreach (InstalledSignature installed in state.Installed)
+        {
+            installer.Remove(installed.Name);
+            log("Signature retirée : " + installed.Name);
+        }
+
+        RestoreDefaults(state);
+        if (Directory.Exists(stateDirectory))
+        {
+            Directory.Delete(stateDirectory, recursive: true);
+        }
+
+        log("Agent désinstallé : les réglages d'Outlook d'origine sont rétablis.");
+    }
+
+    private bool Synchronize(AgentState state, IReadOnlyList<string> accounts)
+    {
+        try
+        {
+            if (state.PublicKey is null)
+            {
+                AgentBootstrap bootstrap = server.Bootstrap();
+                state.InstallationId = bootstrap.InstallationId;
+                state.PublicKey = bootstrap.PublicKey;
+                state.Save(stateDirectory);
+                log("Console reconnue (clé de publication " + bootstrap.PublicKey.KeyId + ") : seules ses publications signées seront acceptées.");
+            }
+
+            long active = store.ReadActiveVersion() ?? 0;
+            AgentConfiguration config = server.CheckIn(new AgentCheckIn(state.AgentId, Environment.MachineName, Environment.UserName, host.OfficeVersion, accounts, active));
+            state.Mappings = new Dictionary<string, string>(config.Mappings, StringComparer.OrdinalIgnoreCase);
+            if (config.LatestVersion > active)
+            {
+                Install(state, server.DownloadPackage(config.LatestVersion));
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Threading.Tasks.TaskCanceledException or IOException or JsonException or InvalidDataException)
+        {
+            log("Console injoignable (" + ex.GetType().Name + ") : la dernière publication reçue reste appliquée.");
+            return false;
+        }
+    }
+
+    private void Install(AgentState state, byte[] archive)
+    {
+        string staging = store.CreateStagingDirectory();
+        using (var zip = new ZipArchive(new MemoryStream(archive, writable: false), ZipArchiveMode.Read))
+        {
+            foreach (ZipArchiveEntry entry in zip.Entries.Where(e => e.Name.Length > 0))
+            {
+                string target = Path.GetFullPath(Path.Combine(staging, entry.FullName));
+                if (!target.StartsWith(Path.GetFullPath(staging) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException("chemin hors du paquet : " + entry.FullName);
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                entry.ExtractToFile(target);
+            }
+        }
+
+        PackageVerificationResult result = store.Activate(staging, Policy(state));
+        log(result.IsValid
+            ? "Publication n° " + result.Manifest!.Version + " reçue et vérifiée."
+            : "Publication refusée (" + result.Reason + ") : la précédente reste appliquée. " + result.Detail);
+    }
+
+    private PublishedSignatures? LoadPublished(AgentState state)
+    {
+        if (state.PublicKey is null || store.ReadActiveVersion() is null)
+        {
+            return null;
+        }
+
+        PackageVerificationResult result = store.LoadActive(Policy(state), out string? directory);
+        if (!result.IsValid || directory is null)
+        {
+            log("Publication installée invalide (" + result.Reason + ") : rien n'est appliqué.");
+            return null;
+        }
+
+        return PublishedSignatures.Load(directory);
+    }
+
+    private int Apply(AgentState state, IReadOnlyList<string> accounts, PublishedSignatures published, List<AgentAccountStatus> ordered)
+    {
+        // États rangés dans l'ordre des comptes d'Outlook (compte par défaut en premier).
+        var statuses = new List<AgentAccountStatus>();
+        var wanted = new List<(string Account, string Address, PublishedSignatures.Variant Variant)>();
+        foreach (string account in accounts)
+        {
+            string address = state.Mappings.GetValueOrDefault(account) ?? account;
+            PublishedSignatures.Assignment? assignment = published.Find(address);
+            PublishedSignatures.Variant? variant = assignment is null ? null : published.VariantFor(assignment);
+            if (assignment is null)
+            {
+                statuses.Add(new AgentAccountStatus(account, null, null, AgentAccountState.Unknown, "adresse absente de la publication : associez ce compte à une personne dans la console (écran Postes)"));
+            }
+            else if (variant is null || assignment.Action == "NoSignature")
+            {
+                statuses.Add(new AgentAccountStatus(account, address, null, AgentAccountState.NoSignature, "règle « aucune signature »"));
+            }
+            else
+            {
+                wanted.Add((account, address, variant));
+            }
+        }
+
+        bool several = wanted.Select(w => w.Variant.Id).Distinct(StringComparer.Ordinal).Count() > 1;
+        int corrections = 0;
+        var keep = new List<InstalledSignature>();
+        foreach (var group in wanted.GroupBy(w => SignatureInstaller.NameFor(w.Account, several)))
+        {
+            var (_, address, variant) = group.First();
+            InstalledSignature expected = SignatureInstaller.Expected(group.Key, variant.Html, variant.Text);
+            InstalledSignature? previous = state.Installed.FirstOrDefault(i => i.Name == group.Key);
+            if (previous == expected)
+            {
+                if (installer.Enforce(expected, variant.Html, variant.Text))
+                {
+                    corrections++;
+                    log("Signature « " + group.Key + " » modifiée sur le poste : remise en place.");
+                }
+            }
+            else
+            {
+                installer.Install(group.Key, variant.Html, variant.Text);
+                log("Signature « " + group.Key + " » installée (" + address + ").");
+            }
+
+            keep.Add(expected);
+            foreach (var item in group)
+            {
+                statuses.Add(new AgentAccountStatus(item.Account, item.Address, group.Key, AgentAccountState.Installed, "signature installée"));
+            }
+        }
+
+        foreach (InstalledSignature obsolete in state.Installed.Where(i => keep.All(k => k.Name != i.Name)))
+        {
+            installer.Remove(obsolete.Name);
+            log("Signature « " + obsolete.Name + " » retirée (plus attribuée).");
+        }
+
+        state.Installed = keep;
+        ordered.AddRange(accounts.Select(a => statuses.First(s => s.Account == a)));
+        string? defaultName = accounts.Select(a => statuses.First(s => s.Account == a).SignatureName).FirstOrDefault(n => n is not null);
+        corrections += ApplyDefaults(state, defaultName);
+        return corrections;
+    }
+
+    /// <summary>Signature par défaut (nouveaux messages, réponses) : posée, surveillée, restaurée si plus nécessaire.</summary>
+    private int ApplyDefaults(AgentState state, string? name)
+    {
+        if (name is null)
+        {
+            RestoreDefaults(state);
+            return 0;
+        }
+
+        if (!state.DefaultsSaved)
+        {
+            state.PreviousNewSignature = host.GetMailSetting(NewSignatureSetting);
+            state.PreviousReplySignature = host.GetMailSetting(ReplySignatureSetting);
+            state.DefaultsSaved = true;
+        }
+
+        int corrections = 0;
+        foreach (string setting in new[] { NewSignatureSetting, ReplySignatureSetting })
+        {
+            if (!string.Equals(host.GetMailSetting(setting), name, StringComparison.Ordinal))
+            {
+                host.SetMailSetting(setting, name);
+                if (state.DefaultSignatureName == name)
+                {
+                    corrections++;
+                    log("Signature par défaut modifiée sur le poste (" + setting + ") : remise en place.");
+                }
+            }
+        }
+
+        state.DefaultSignatureName = name;
+        return corrections;
+    }
+
+    private void RestoreDefaults(AgentState state)
+    {
+        if (!state.DefaultsSaved)
+        {
+            return;
+        }
+
+        Restore(NewSignatureSetting, state.PreviousNewSignature);
+        Restore(ReplySignatureSetting, state.PreviousReplySignature);
+        state.DefaultsSaved = false;
+        state.DefaultSignatureName = null;
+
+        void Restore(string setting, string? previous)
+        {
+            if (previous is null)
+            {
+                host.DeleteMailSetting(setting);
+            }
+            else
+            {
+                host.SetMailSetting(setting, previous);
+            }
+        }
+    }
+
+    private void TryReport(AgentReport report)
+    {
+        try
+        {
+            server.Report(report);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Threading.Tasks.TaskCanceledException or JsonException)
+        {
+            log("Compte rendu non transmis à la console (" + ex.GetType().Name + ").");
+        }
+    }
+
+    private static PackagePolicy Policy(AgentState state) =>
+        new(state.InstallationId!, [new TrustedKey(state.PublicKey!.KeyId, Convert.FromBase64String(state.PublicKey.X), Convert.FromBase64String(state.PublicKey.Y))]);
+}

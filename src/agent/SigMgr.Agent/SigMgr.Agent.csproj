@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Agent de poste Windows (Outlook classique) : SignatureManagerAgent.exe, autonome (tools/package-windows.sh). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>SigMgr.Agent.Host</RootNamespace>
+    <AssemblyName>SignatureManagerAgent</AssemblyName>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(SigMgrRuntime)' != ''">$(SigMgrRuntime)</RuntimeIdentifier>
+    <SelfContained Condition="'$(SigMgrRuntime)' != ''">true</SelfContained>
+    <PublishSingleFile Condition="'$(SigMgrRuntime)' != ''">true</PublishSingleFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SigMgr.Agent.Core/SigMgr.Agent.Core.csproj" />
+  </ItemGroup>
+</Project>

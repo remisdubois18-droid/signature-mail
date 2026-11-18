@@ -1,0 +1,34 @@
+# Spécification clean-room CR-001 — agent pour Outlook classique (Windows)
+
+- **Date** : 2026-11-18 — rédigée à partir de sources **publiques** uniquement (liste ci-dessous) ; aucun code d'outil existant consulté.
+- **Statut** : phase A terminée ; points marqués 🟡 à confirmer sur le poste du commanditaire (Outlook 2019, menu « Fichier ») avec la commande de diagnostic de l'agent.
+
+## Comportement attendu
+
+1. L'agent tourne dans la session de l'utilisateur Windows. Il récupère la **publication signée** auprès de la console, vérifie sa signature (clé épinglée au premier contact), puis installe dans Outlook la signature attribuée à chaque compte de messagerie.
+2. Il la définit comme signature par défaut pour les **nouveaux messages** et pour les **réponses / transferts**.
+3. Toutes les minutes (et dès qu'un fichier change), il vérifie que la signature installée n'a pas été modifiée et la **remet en place** sinon (verrou logiciel).
+4. Sans console joignable, il continue d'appliquer la dernière publication valide.
+5. `--desinstaller` retire ses fichiers et rétablit les réglages par défaut qui existaient avant lui.
+6. Il rend compte à la console : poste, utilisateur, comptes Outlook trouvés, version appliquée, corrections effectuées.
+
+## Faits utilisés (sources publiques)
+
+| Fait | Niveau | Source |
+|---|---|---|
+| Outlook classique pour Windows stocke les signatures dans `%APPDATA%\Microsoft\Signatures` (dossier caché) ; le nom du dossier peut être traduit selon la langue | 🟡 concordant, non officiel | Guides publics (Exclaimer FR, Ablebits, universités) ; recherche du 18/11/2026 |
+| Une signature = fichiers `<nom>.htm`, `<nom>.txt`, `<nom>.rtf` et un dossier `<nom>_files` pour les images | 🟡 | Mêmes sources |
+| Signature par défaut : valeurs `NewSignature` (nouveaux messages) et `ReplySignature` (réponses/transferts) sous `HKCU\Software\Microsoft\Office\16.0\Common\MailSettings`, de type **REG_EXPAND_SZ** (une valeur REG_SZ est signalée inopérante) ; contenu = nom de la signature sans extension | 🟡 retours de terrain concordants | Microsoft Q&A « How can I enable new/reply signatures through the registry? », base de connaissances CodeTwo, Petri |
+| Ces valeurs peuvent griser le choix de signature dans Outlook (observations divergentes) | ❌ à observer | Fils de discussion archivés |
+| Signatures itinérantes (stockées dans la boîte) : Outlook pour Microsoft 365 à partir de la version 2303 seulement ; **pas Office 2019** | 🟡 | Article Microsoft « Outlook roaming signatures » cité par des tiers |
+| Comptes Outlook : sous-clés de `HKCU\Software\Microsoft\Office\16.0\Outlook\Profiles\<profil>\9375CFF0413111d3B88A00104B2A6676\`, valeurs « Account Name » / « Email » (chaîne UTF-16 en binaire) | 🟡 connaissance publique répandue, non documentée | À confirmer par le diagnostic |
+
+## Choix de conception
+
+- **Nom de la signature** : `Signature Manager` (un fichier par compte quand plusieurs comptes ont des signatures différentes : `Signature Manager (<adresse>)`).
+- Fichiers écrits : `.htm` (UTF-8, balise meta charset), `.txt` (UTF-16 avec indicateur d'ordre des octets) ; `.rtf` non fourni en V1 (messages au format RTF rares) — à compléter.
+- Les marqueurs de bloc (ADR-004) sont conservés dans le HTML : la passerelle reconnaît ainsi la signature déjà présente et ne l'ajoute pas une seconde fois.
+- Valeurs `NewSignature` / `ReplySignature` : écrites pour le premier compte ; les valeurs précédentes sont **sauvegardées** dans l'état de l'agent et restaurées à la désinstallation.
+- Correspondance de comptes : un compte Outlook absent de l'annuaire peut recevoir la signature d'une personne choisie dans la console (écran « Postes ») — utile pour la démonstration et pour les alias.
+- Confiance : au premier contact, l'agent mémorise la clé publique et l'identifiant d'installation ; toute publication signée par une autre clé est refusée. En déploiement réel, la clé est fournie à l'installation (MSI/GPO), pas apprise.
+- Hors périmètre V1 : nouvel Outlook (complément obligatoire, ADR-008), Outlook pour Mac, signatures itinérantes, RTF, images locales (`_files`).

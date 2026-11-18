@@ -1,5 +1,9 @@
 <Solution>
   <Folder Name="/src/" />
+  <Folder Name="/src/agent/">
+    <Project Path="src/agent/SigMgr.Agent.Core/SigMgr.Agent.Core.csproj" />
+    <Project Path="src/agent/SigMgr.Agent/SigMgr.Agent.csproj" />
+  </Folder>
   <Folder Name="/src/gateway/">
     <Project Path="src/gateway/SigMgr.Gateway.Core/SigMgr.Gateway.Core.csproj" />
     <Project Path="src/gateway/SigMgr.Gateway/SigMgr.Gateway.csproj" />

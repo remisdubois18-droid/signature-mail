@@ -20,7 +20,7 @@ La console n'est accessible que depuis votre PC : elle n'écoute que l'adresse l
 
 L'outil démarre avec une société fictive, « Exemple SA » : 7 personnes, 3 modèles de signature et 4 règles.
 
-## 3. Parcours de test conseillé (15 minutes)
+## 3. Parcours de test conseillé (20 minutes)
 
 Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une capture d'écran.
 
@@ -53,12 +53,25 @@ Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une
 1. Cliquez sur **Publier** en haut à droite → message « Version 1 publiée ».
 2. Menu **Publications** → **Télécharger le kit**. Le fichier `.zip` contient la publication signée, la clé qui permet de la vérifier et un mode d'emploi (`LISEZMOI.txt`). C'est ce fichier que l'informaticien du client installera sur la passerelle.
 
+**Étape 6 — La signature directement dans votre Outlook** (Outlook classique : menu « Fichier » en haut à gauche)
+
+L'agent installe la signature dans Outlook, la choisit par défaut pour les nouveaux messages et les réponses, et la remet en place si quelqu'un la modifie. Votre signature actuelle n'est **pas effacée** : elle reste dans la liste d'Outlook, et le fichier « Retirer la signature Outlook » rétablit vos réglages d'origine.
+1. Vérifiez qu'au moins une version est publiée (étape 5), et laissez la console ouverte.
+2. Dans le même dossier que SignatureManager.exe, double-cliquez sur **SignatureManagerAgent.exe** (même avertissement Windows : « Informations complémentaires » puis « Exécuter quand même »). Une deuxième fenêtre noire s'ouvre : laissez-la ouverte.
+3. Votre adresse personnelle n'est pas dans l'annuaire de démonstration : la fenêtre indique « inconnu de l'annuaire ». Dans la console, menu **Postes (Outlook)** : votre PC apparaît ; à côté de votre adresse, colonne « Signature à utiliser », choisissez par exemple **Alice Martin**.
+4. Dans la minute, la fenêtre de l'agent affiche « Signature « Signature Manager » installée ».
+5. **Fermez puis rouvrez Outlook**, cliquez sur **Nouveau message** → la signature d'Alice apparaît. Faites aussi **Répondre** à un message.
+6. Essayez de la modifier : **Fichier → Options → Courrier → Signatures**, modifiez « Signature Manager », enregistrez → quelques secondes plus tard, la fenêtre de l'agent indique « remise en place ». Un nouveau message montre de nouveau la signature officielle.
+7. Pour tout remettre comme avant : fermez la fenêtre de l'agent, double-cliquez sur **Retirer la signature Outlook**, puis fermez et rouvrez Outlook.
+
+Si la signature n'apparaît pas, double-cliquez sur **Diagnostic agent** et envoyez-moi le fichier `diagnostic-agent.txt` créé dans le dossier : il indique ce que l'agent voit de votre Outlook (aucun mot de passe, aucun message).
+
 **Facultatif — Annuaire** : cliquez sur **Télécharger un fichier exemple**, ouvrez-le dans Excel, ajoutez des personnes fictives, enregistrez en CSV, puis importez-le.
 
 ## 4. Ce qui n'est pas testable sur le PC
 
 - La **passerelle elle-même** s'installe sur un serveur Linux chez le client ; elle est testée automatiquement de notre côté (vrai serveur de messagerie, signatures DKIM vérifiées). L'écran « Tester la passerelle » utilise le même moteur, sans le serveur de messagerie : le sceau DKIM et le code secret de la messagerie n'y sont pas simulés.
-- Le remplissage des signatures dans Outlook et Gmail viendra avec les connecteurs.
+- Le nouvel Outlook, Gmail et les téléphones viendront avec les autres connecteurs (l'agent couvre l'Outlook classique pour Windows).
 
 ## 5. Où sont vos données ?
 

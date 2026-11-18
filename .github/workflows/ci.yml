@@ -73,7 +73,7 @@ jobs:
           name: SignatureManager-win-x64
           path: app
 
-      - name: Démarrer l'exécutable et vérifier la console, l'API, la simulation de passerelle et la publication signée
+      - name: Démarrer l'exécutable, vérifier la console, la simulation de passerelle, la publication signée et l'agent Outlook
         shell: pwsh
         run: |
           $workspace = Join-Path $env:RUNNER_TEMP 'sigmgr-workspace'
@@ -102,6 +102,31 @@ jobs:
             $simulation = @{ from = 'alice.martin@exemple.fr'; scenario = 'modified'; format = 'html'; message = 'Bonjour' } | ConvertTo-Json
             $sim = Invoke-RestMethod -Method Post -Headers @{ 'X-SigMgr-Csrf' = '1' } -ContentType 'application/json; charset=utf-8' -Body $simulation 'http://127.0.0.1:5099/api/gateway/simulate'
             if ($sim.simulation.outcome -ne 'Replaced' -or $sim.simulation.after.html -notmatch 'Alice Martin') { throw "Simulation de passerelle en échec ($($sim.simulation.outcome))." }
+
+            # Agent Outlook : compte simulé dans le registre (Outlook n'est pas installé sur la machine de CI).
+            $outlookKey = 'HKCU:\Software\Microsoft\Office\16.0\Outlook'
+            $accountKey = "$outlookKey\Profiles\Essai\9375CFF0413111d3B88A00104B2A6676\00000002"
+            New-Item -Path $accountKey -Force | Out-Null
+            New-ItemProperty -Path $accountKey -Name 'Account Name' -PropertyType Binary -Value ([System.Text.Encoding]::Unicode.GetBytes("alice.martin@exemple.fr`0")) -Force | Out-Null
+            Set-ItemProperty -Path $outlookKey -Name 'DefaultProfile' -Value 'Essai'
+            $agentState = Join-Path $env:RUNNER_TEMP 'agent-state'
+            & app\SignatureManagerAgent.exe --une-fois --serveur http://127.0.0.1:5099 --etat $agentState
+            if ($LASTEXITCODE -ne 0) { throw "Agent en échec ($LASTEXITCODE)." }
+            $htm = Join-Path $env:APPDATA 'Microsoft\Signatures\Signature Manager.htm'
+            if (-not (Test-Path $htm) -or (Get-Content $htm -Raw -Encoding utf8) -notmatch 'Alice Martin') { throw 'Signature non installée dans le dossier d''Outlook.' }
+            $mailKey = 'HKCU:\Software\Microsoft\Office\16.0\Common\MailSettings'
+            $mail = Get-ItemProperty $mailKey
+            if ($mail.NewSignature -ne 'Signature Manager' -or $mail.ReplySignature -ne 'Signature Manager') { throw 'Signature par défaut non définie.' }
+            if ((Get-Item $mailKey).GetValueKind('NewSignature').ToString() -ne 'ExpandString') { throw 'Type de valeur de registre inattendu.' }
+            Set-Content -Path $htm -Value '<p>signature modifiée à la main</p>'
+            & app\SignatureManagerAgent.exe --une-fois --serveur http://127.0.0.1:5099 --etat $agentState
+            if ((Get-Content $htm -Raw -Encoding utf8) -notmatch 'Alice Martin') { throw 'Signature non remise en place.' }
+            $agents = Invoke-RestMethod 'http://127.0.0.1:5099/api/agents'
+            if ($agents.agents[0].statuses[0].status -ne 'Installed' -or $agents.agents[0].appliedVersion -ne 1) { throw 'État du poste non remonté à la console.' }
+            & app\SignatureManagerAgent.exe --diagnostic --etat $agentState
+            & app\SignatureManagerAgent.exe --desinstaller --etat $agentState
+            if (Test-Path $htm) { throw 'Signature non retirée à la désinstallation.' }
+            if ((Get-ItemProperty $mailKey).PSObject.Properties.Name -contains 'NewSignature') { throw 'Réglage par défaut d''origine non rétabli.' }
 
             # La clé privée doit être protégée par DPAPI sous Windows.
             if (-not (Test-Path (Join-Path $workspace 'keys\publication-key.dpapi'))) { throw 'Clé non protégée par DPAPI.' }

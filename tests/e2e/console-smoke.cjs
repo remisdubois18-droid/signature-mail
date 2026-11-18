@@ -90,6 +90,20 @@ const { chromium } = require('playwright');
   if (download.suggestedFilename() !== 'sigmgr-kit-passerelle-v1.zip') throw new Error('Kit : nom inattendu ' + download.suggestedFilename());
   await page.screenshot({ path: shots + '/console-publications.png', fullPage: true });
 
+  // Postes : un agent (simulé par l'API qu'il utilise) se présente avec un compte hors annuaire.
+  await page.evaluate(async () => {
+    const headers = { 'Content-Type': 'application/json', 'X-SigMgr-Csrf': '1' };
+    const agentId = '0123456789abcdef0123456789abcdef';
+    await fetch('/api/agent/checkin', { method: 'POST', headers, body: JSON.stringify({ agentId, machine: 'PC-ESSAI', user: 'remi', officeVersion: '16.0', accounts: ['remi@perso.example'], activeVersion: 0 }) });
+    await fetch('/api/agent/report', { method: 'POST', headers, body: JSON.stringify({ agentId, appliedVersion: 1, accounts: [{ account: 'remi@perso.example', appliedAddress: null, signatureName: null, status: 'Unknown', detail: '' }], corrections: 0, message: 'à jour' }) });
+  });
+  await page.goto(base + '#/agents');
+  await page.waitForSelector('text=PC-ESSAI — remi');
+  await page.waitForSelector('text=Inconnu de l\'annuaire');
+  await page.selectOption('select[aria-label="Signature à utiliser pour remi@perso.example"]', 'alice.martin@exemple.fr');
+  await page.waitForSelector('text=Association enregistrée');
+  await page.screenshot({ path: shots + '/console-postes.png', fullPage: true });
+
   await browser.close();
   if (errors.length) throw new Error('Erreurs console : ' + errors.join(' | '));
   console.log('Parcours console : OK');

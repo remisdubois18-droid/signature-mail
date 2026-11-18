@@ -1,0 +1,216 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using SigMgr.Agent;
+using Xunit;
+
+namespace SigMgr.Server.Tests;
+
+/// <summary>
+/// Agent de poste contre la vraie console (HTTP, publications signées, correspondances de comptes).
+/// Seul Outlook est simulé (dossier de signatures temporaire, réglages en mémoire) : le registre Windows réel
+/// est couvert par le test de fumée Windows en CI et par le test sur poste.
+/// </summary>
+public sealed class AgentIntegrationTests
+{
+    private sealed class FakeOutlook : IOutlookHost
+    {
+        public Dictionary<string, string> Settings { get; } = new(StringComparer.Ordinal);
+
+        public List<string> Accounts { get; } = [];
+
+        public string? OfficeVersion { get; set; } = "16.0";
+
+        public string SignaturesDirectory { get; } = Path.Combine(Path.GetTempPath(), "sigmgr-outlook-" + Guid.NewGuid().ToString("N"), "Signatures");
+
+        public IReadOnlyList<string> AccountAddresses() => Accounts;
+
+        public string? GetMailSetting(string name) => Settings.GetValueOrDefault(name);
+
+        public void SetMailSetting(string name, string value) => Settings[name] = value;
+
+        public void DeleteMailSetting(string name) => Settings.Remove(name);
+
+        public string Html(string name = SignatureInstaller.BaseName) => File.ReadAllText(Path.Combine(SignaturesDirectory, name + ".htm"));
+    }
+
+    private static string StateDirectory() => Path.Combine(Path.GetTempPath(), "sigmgr-agent-" + Guid.NewGuid().ToString("N"));
+
+    private static async Task Publish(ServerFixture server)
+    {
+        using HttpClient client = server.Client();
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/publish", null)).StatusCode);
+    }
+
+    private static async Task<JsonNode> Agents(ServerFixture server)
+    {
+        using HttpClient client = server.Client();
+        return JsonNode.Parse(await client.GetStringAsync("/api/agents"))!;
+    }
+
+    [Fact]
+    public async Task Signature_installee_dans_outlook_puis_remise_en_place_si_modifiee()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        var outlook = new FakeOutlook { Accounts = { "alice.martin@exemple.fr" } };
+        outlook.Settings[AgentRunner.NewSignatureSetting] = "Perso";
+        var log = new List<string>();
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+        string state = StateDirectory();
+        var runner = new AgentRunner(outlook, http, state, log.Add);
+
+        // Avant toute publication : la console est reconnue, rien n'est installé.
+        CycleReport first = runner.RunCycle();
+        Assert.True(first.ConsoleReached);
+        Assert.Equal(0, first.AppliedVersion);
+        Assert.False(Directory.Exists(outlook.SignaturesDirectory) && Directory.GetFiles(outlook.SignaturesDirectory).Length > 0);
+
+        await Publish(server);
+        CycleReport second = runner.RunCycle();
+        Assert.Equal(1, second.AppliedVersion);
+        AgentAccountStatus status = Assert.Single(second.Accounts);
+        Assert.Equal(AgentAccountState.Installed, status.Status);
+        string html = outlook.Html();
+        Assert.Contains("Alice Martin", html, StringComparison.Ordinal);
+        Assert.Contains("sm1-b.", html, StringComparison.Ordinal); // marqueurs conservés : la passerelle reconnaîtra la signature
+        byte[] text = File.ReadAllBytes(Path.Combine(outlook.SignaturesDirectory, SignatureInstaller.BaseName + ".txt"));
+        Assert.Equal(new byte[] { 0xFF, 0xFE }, text[..2]);
+        Assert.StartsWith("Alice Martin", Encoding.Unicode.GetString(text[2..]), StringComparison.Ordinal);
+        Assert.Equal(SignatureInstaller.BaseName, outlook.Settings[AgentRunner.NewSignatureSetting]);
+        Assert.Equal(SignatureInstaller.BaseName, outlook.Settings[AgentRunner.ReplySignatureSetting]);
+
+        // La console voit le poste et son état.
+        JsonNode agents = await Agents(server);
+        JsonNode agent = agents["agents"]!.AsArray().Single()!;
+        Assert.Equal(1, agent["appliedVersion"]!.GetValue<long>());
+        Assert.Equal("Installed", agent["statuses"]![0]!["status"]!.GetValue<string>());
+
+        // L'utilisateur modifie sa signature dans Outlook, puis change la signature par défaut : tout est remis.
+        File.WriteAllText(Path.Combine(outlook.SignaturesDirectory, SignatureInstaller.BaseName + ".htm"), "<p>Alice, Directrice générale</p>");
+        outlook.Settings[AgentRunner.ReplySignatureSetting] = "Autre";
+        CycleReport local = runner.RunCycle(contactConsole: false);
+        Assert.False(local.ConsoleReached);
+        Assert.Equal(2, local.Corrections);
+        Assert.Equal(html, outlook.Html());
+        Assert.Equal(SignatureInstaller.BaseName, outlook.Settings[AgentRunner.ReplySignatureSetting]);
+
+        // Désinstallation : fichiers retirés, réglages d'origine rétablis.
+        runner.Uninstall();
+        Assert.False(File.Exists(Path.Combine(outlook.SignaturesDirectory, SignatureInstaller.BaseName + ".htm")));
+        Assert.Equal("Perso", outlook.Settings[AgentRunner.NewSignatureSetting]);
+        Assert.False(outlook.Settings.ContainsKey(AgentRunner.ReplySignatureSetting));
+        Assert.False(Directory.Exists(state));
+    }
+
+    [Fact]
+    public async Task Compte_hors_annuaire_associe_depuis_la_console()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        await Publish(server);
+        var outlook = new FakeOutlook { Accounts = { "remi@perso.example" } };
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+        var runner = new AgentRunner(outlook, http, StateDirectory(), _ => { });
+
+        CycleReport unknown = runner.RunCycle();
+        Assert.Equal(AgentAccountState.Unknown, Assert.Single(unknown.Accounts).Status);
+        Assert.False(outlook.Settings.ContainsKey(AgentRunner.NewSignatureSetting));
+
+        using HttpClient client = server.Client();
+        HttpResponseMessage bad = await client.PutAsJsonAsync("/api/agents/mappings", new { account = "remi@perso.example", address = "personne@exemple.fr" });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        HttpResponseMessage ok = await client.PutAsJsonAsync("/api/agents/mappings", new { account = "remi@perso.example", address = "bruno.leroy@exemple.fr" });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+
+        CycleReport mapped = runner.RunCycle();
+        AgentAccountStatus status = Assert.Single(mapped.Accounts);
+        Assert.Equal(AgentAccountState.Installed, status.Status);
+        Assert.Equal("bruno.leroy@exemple.fr", status.AppliedAddress);
+        Assert.Contains("Bruno Leroy", outlook.Html(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Plusieurs_comptes_aucune_signature_et_nouvelle_publication()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        await Publish(server);
+        var outlook = new FakeOutlook { Accounts = { "alice.martin@exemple.fr", "bruno.leroy@exemple.fr", "noreply@exemple.fr" } };
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+        var runner = new AgentRunner(outlook, http, StateDirectory(), _ => { });
+
+        CycleReport report = runner.RunCycle();
+        Assert.Equal([AgentAccountState.Installed, AgentAccountState.Installed, AgentAccountState.NoSignature], report.Accounts.Select(a => a.Status));
+        Assert.Contains("Alice Martin", outlook.Html(SignatureInstaller.BaseName + " (alice.martin@exemple.fr)"), StringComparison.Ordinal);
+        Assert.Contains("Bruno Leroy", outlook.Html(SignatureInstaller.BaseName + " (bruno.leroy@exemple.fr)"), StringComparison.Ordinal);
+        Assert.Equal(SignatureInstaller.BaseName + " (alice.martin@exemple.fr)", outlook.Settings[AgentRunner.NewSignatureSetting]);
+
+        // Nouvelle publication : le modèle classique change de couleur d'accent, l'agent installe la nouvelle version.
+        using HttpClient client = server.Client();
+        JsonNode template = JsonNode.Parse(await client.GetStringAsync("/api/templates/classique"))!;
+        template["style"]!["accentColor"] = "#AA0000";
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsync("/api/templates/classique", new StringContent(template.ToJsonString(), Encoding.UTF8, "application/json"))).StatusCode);
+        await Publish(server);
+        CycleReport updated = runner.RunCycle();
+        Assert.Equal(2, updated.AppliedVersion);
+        Assert.Equal(0, updated.Corrections);
+        Assert.Contains("#AA0000", outlook.Html(SignatureInstaller.BaseName + " (alice.martin@exemple.fr)"), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Console_injoignable_ou_etrangere_derniere_publication_valide_conservee()
+    {
+        string state = StateDirectory();
+        var outlook = new FakeOutlook { Accounts = { "alice.martin@exemple.fr" } };
+        Uri address;
+        await using (var server = new ServerFixture())
+        {
+            await server.InitializeAsync();
+            await Publish(server);
+            address = server.BaseAddress;
+            using var http = new HttpAgentServer(address, TimeSpan.FromSeconds(10));
+            Assert.Equal(1, new AgentRunner(outlook, http, state, _ => { }).RunCycle().AppliedVersion);
+        }
+
+        // Console arrêtée : la signature reste appliquée et protégée.
+        File.Delete(Path.Combine(outlook.SignaturesDirectory, SignatureInstaller.BaseName + ".htm"));
+        using (var offline = new HttpAgentServer(address, TimeSpan.FromSeconds(2)))
+        {
+            CycleReport report = new AgentRunner(outlook, offline, state, _ => { }).RunCycle();
+            Assert.False(report.ConsoleReached);
+            Assert.Equal(1, report.AppliedVersion);
+            Assert.Equal(1, report.Corrections);
+            Assert.Contains("Alice Martin", outlook.Html(), StringComparison.Ordinal);
+        }
+
+        // Une autre console (autre clé de publication) : ses publications sont refusées, l'ancienne reste en place.
+        await using var other = new ServerFixture();
+        await other.InitializeAsync();
+        await Publish(other);
+        await Publish(other);
+        var log = new List<string>();
+        using var foreign = new HttpAgentServer(other.BaseAddress, TimeSpan.FromSeconds(10));
+        CycleReport refused = new AgentRunner(outlook, foreign, state, log.Add).RunCycle();
+        Assert.Equal(1, refused.AppliedVersion);
+        Assert.Contains(log, l => l.StartsWith("Publication refusée", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Presentation_invalide_refusee()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        using HttpClient client = server.Client();
+        HttpResponseMessage response = await client.PostAsJsonAsync("/api/agent/checkin", new { agentId = "../../x", machine = "PC", user = "u", accounts = Array.Empty<string>(), activeVersion = 0 });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/agent/packages/7")).StatusCode);
+    }
+}

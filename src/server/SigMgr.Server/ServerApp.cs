@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SigMgr.Agent;
 using SigMgr.Publishing;
 using SigMgr.Rendering;
 using SigMgr.Rules;
@@ -235,6 +236,47 @@ public static class ServerApp
                 ? Results.File(kit, "application/zip", "sigmgr-kit-passerelle-v" + version.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".zip")
                 : Results.NotFound());
 
+        // Agents de poste (Outlook classique, CR-001) : premier contact, présentation, paquet signé, compte rendu.
+        api.MapGet("/agent/bootstrap", (WorkspaceStore store) => Results.Ok(store.AgentBootstrap()));
+
+        api.MapPost("/agent/checkin", async (AgentCheckIn checkIn, WorkspaceStore store) =>
+        {
+            try
+            {
+                return Results.Ok(await store.AgentCheckInAsync(checkIn).ConfigureAwait(false));
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { ex.Message });
+            }
+        });
+
+        api.MapGet("/agent/packages/{version:long}", (long version, WorkspaceStore store) =>
+            store.BuildPackageArchive(version) is { } archive ? Results.File(archive, "application/zip") : Results.NotFound());
+
+        api.MapPost("/agent/report", async (AgentReport report, WorkspaceStore store) =>
+            await store.AgentReportAsync(report).ConfigureAwait(false) ? Results.Ok() : Results.NotFound());
+
+        api.MapGet("/agents", (WorkspaceStore store) => Results.Ok(new
+        {
+            LatestVersion = store.Info.LastPublishedVersion,
+            Agents = store.GetAgents().OrderByDescending(a => a.LastSeenUtc),
+            Mappings = store.GetAccountMappings(),
+        }));
+
+        api.MapPut("/agents/mappings", async (AccountMappingRequest request, WorkspaceStore store) =>
+        {
+            try
+            {
+                await store.SetAccountMappingAsync(request.Account ?? string.Empty, request.Address).ConfigureAwait(false);
+                return Results.Ok();
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { ex.Message });
+            }
+        });
+
         // « Tester la passerelle » : moteur réel de la passerelle sur la configuration actuelle (non publiée).
         api.MapPost("/gateway/simulate", (SimulationRequest request, WorkspaceStore store) =>
         {
@@ -275,6 +317,8 @@ public static class ServerApp
         System.Text.Json.JsonSerializer.Deserialize<SignatureTemplate>(System.Text.Json.JsonSerializer.Serialize(source, WorkspaceStore.Json), WorkspaceStore.Json)!;
 
     public sealed record NewTemplateRequest(string? Name, string? CopyFrom);
+
+    public sealed record AccountMappingRequest(string? Account, string? Address);
 
     public sealed record PreviewRequest(SignatureTemplate? Template, string? PersonId);
 }

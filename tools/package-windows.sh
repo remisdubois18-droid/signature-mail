@@ -10,18 +10,28 @@ STAGE="$OUT/SignatureManager-win-x64"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 
-# La publication autonome ajoute des paquets propres au SDK (ILLink) au fichier de verrouillage du serveur :
-# on le restaure ensuite pour ne jamais committer une empreinte dépendante du SDK local.
-LOCK="$ROOT/src/server/SigMgr.Server/packages.lock.json"
-cp "$LOCK" "$OUT/packages.lock.json.bak"
-trap 'cp "$OUT/packages.lock.json.bak" "$LOCK"' EXIT
+# La publication autonome ajoute des paquets propres au SDK (ILLink) aux fichiers de verrouillage :
+# on les restaure ensuite pour ne jamais committer une empreinte dépendante du SDK local.
+BACKUP="$OUT/locks.bak"
+rm -rf "$BACKUP"
+mkdir -p "$BACKUP"
+(cd "$ROOT" && git ls-files '*packages.lock.json' | while read -r lock; do mkdir -p "$BACKUP/$(dirname "$lock")"; cp "$lock" "$BACKUP/$lock"; done)
+trap '(cd "$BACKUP" && find . -name packages.lock.json | while read -r lock; do cp "$lock" "$ROOT/$lock"; done)' EXIT
 
 dotnet publish "$ROOT/src/server/SigMgr.Server" -c Release -p:SigMgrRuntime=win-x64 \
   -p:IncludeNativeLibrariesForSelfExtract=true \
   -p:EnableCompressionInSingleFile=true -p:DebugType=none \
   -o "$OUT/publish-win-x64" -nologo
 
+# Agent de poste (Outlook classique) : exécutable séparé, sans bibliothèques extraites sur disque.
+dotnet publish "$ROOT/src/agent/SigMgr.Agent" -c Release -p:SigMgrRuntime=win-x64 \
+  -p:IncludeNativeLibrariesForSelfExtract=true \
+  -p:EnableCompressionInSingleFile=true -p:DebugType=none \
+  -o "$OUT/publish-agent-win-x64" -nologo
+
 cp "$OUT/publish-win-x64/SignatureManager.exe" "$STAGE/"
+cp "$OUT/publish-agent-win-x64/SignatureManagerAgent.exe" "$STAGE/"
+cp "$ROOT/deploy/windows/"*.cmd "$STAGE/"
 cp "$ROOT/docs/GUIDE_DEMO_WINDOWS.md" "$STAGE/LISEZMOI.md"
 {
   echo "Composants tiers inclus dans SignatureManager.exe"
@@ -34,5 +44,5 @@ cp "$ROOT/docs/GUIDE_DEMO_WINDOWS.md" "$STAGE/LISEZMOI.md"
   echo "Registre complet : docs/legal/third-party-registry.yaml dans le dépôt source."
 } > "$STAGE/LICENCES-TIERS.txt"
 
-(cd "$STAGE" && sha256sum SignatureManager.exe LISEZMOI.md LICENCES-TIERS.txt > SHA256SUMS.txt)
+(cd "$STAGE" && sha256sum SignatureManager.exe SignatureManagerAgent.exe ./*.cmd LISEZMOI.md LICENCES-TIERS.txt > SHA256SUMS.txt)
 echo "Paquet prêt : $STAGE"

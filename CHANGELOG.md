@@ -11,6 +11,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 - **Paquet Linux** de la passerelle (`tools/package-gateway.sh`) : exécutable autonome, Dockerfile (image construite chez le client), configuration Postfix fermée par défaut et validée, compte de service, relance automatique du module, sonde de santé, secrets Docker pour la HA, unité systemd, guide `docs/GUIDE_PASSERELLE.md`.
 - CI : test de l'image conteneur construite depuis le paquet (`tools/gateway-container.sh`, 28 vérifications) ; artefact `sigmgr-gateway-linux-x64`.
 
+### Ajouté (2026-11-18) — agent Outlook classique
+- `SignatureManagerAgent.exe` (Windows, livré avec la console) : récupère la publication signée, vérifie la clé et la version, installe la signature dans Outlook classique (dossier des signatures, signature par défaut des nouveaux messages et des réponses), la remet en place si elle est modifiée (vérification chaque minute et dès qu'un fichier change), continue hors ligne avec la dernière publication valide, se désinstalle en rétablissant les réglages d'origine. Spécification clean-room CR-001 (sources publiques).
+- Console : écran **Postes (Outlook)** (état de chaque poste, version appliquée, corrections, association d'un compte hors annuaire à une personne).
+- Paquet Windows : agent, « Diagnostic agent.cmd », « Retirer la signature Outlook.cmd » ; guide étape 6.
+
 ### Ajouté (2026-11-18) — console
 - Écran **« Tester la passerelle »** : la console fait passer un message (expéditeur de l'annuaire, situation, format, texte) par le moteur réel de la passerelle, sur la configuration actuelle, et montre ce que reçoit le destinataire. Fonctionne sur le poste Windows, sans serveur.
 - **Kit passerelle** : chaque publication se télécharge en une archive (paquet signé, clé publique, mode d'emploi) prête à importer sur la passerelle.

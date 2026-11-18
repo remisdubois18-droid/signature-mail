@@ -129,6 +129,12 @@
           "xunit.v3.runner.common": "[4.0.3]"
         }
       },
+      "sigmgr.agent.core": {
+        "type": "Project",
+        "dependencies": {
+          "SigMgr.Signature.Core": "[0.1.0, )"
+        }
+      },
       "sigmgr.gateway.core": {
         "type": "Project",
         "dependencies": {
@@ -162,6 +168,7 @@
       "SignatureManager": {
         "type": "Project",
         "dependencies": {
+          "SigMgr.Agent.Core": "[0.1.0, )",
           "SigMgr.Gateway.Core": "[0.1.0, )",
           "SigMgr.Publishing": "[0.1.0, )",
           "System.Security.Cryptography.ProtectedData": "[10.0.15, )"

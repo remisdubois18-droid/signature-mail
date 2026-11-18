@@ -46,4 +46,6 @@ Option A pour la V1, développée en **clean-room** (CR-001) tant que la licence
 
 ## Révision 2026-11-17 (ADR-010, ADR-012)
 
+**Mise en œuvre (2026-11-18)** : agent Outlook classique `SigMgr.Agent` (spécification clean-room CR-001, sources publiques) — fichiers de signature + valeurs `NewSignature` / `ReplySignature` de `Common\MailSettings` (REG_EXPAND_SZ), verrou logiciel par réécriture, publication signée récupérée auprès de la console. Points 🟡 à confirmer sur le poste du commanditaire (Office 2019).
+
 Ce connecteur devient **l'un des connecteurs de remplissage** : il sert Outlook classique pour Windows quelle que soit la messagerie (Microsoft 365, Exchange on-premise, IMAP). La réécriture périodique des fichiers de signature constitue le « verrouillage » côté poste ; l'imposition réelle est assurée par la passerelle (ADR-011). Pour Microsoft 365, le complément web Outlook (option C ci-dessus) remonte en priorité car il couvre aussi OWA, New Outlook, Mac et mobile : voir ADR-012.

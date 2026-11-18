@@ -131,9 +131,12 @@ async function loadAll() {
 
 // ---------- navigation ----------
 
-const views = { result: renderResult, simulator: renderSimulator, templates: renderTemplates, rules: renderRules, directory: renderDirectory, publications: renderPublications };
+const views = { result: renderResult, simulator: renderSimulator, templates: renderTemplates, rules: renderRules, directory: renderDirectory, publications: renderPublications, agents: renderAgents };
+let viewTimer = null;
 
 async function navigate() {
+  clearInterval(viewTimer);
+  viewTimer = null;
   const [name, arg] = (location.hash.replace(/^#\/?/, '') || 'result').split('/');
   const view = views[name] ? name : 'result';
   document.querySelectorAll('.nav-item').forEach((b) => {
@@ -686,6 +689,85 @@ async function renderDirectory(main) {
     state.directory.length
       ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Nom', 'Adresse', 'Fonction', 'Service', 'Groupes', 'Type'].map((t) => h('th', { text: t })))), tbody))
       : h('p', { class: 'empty', text: 'Annuaire vide.' }));
+}
+
+// ---------- vue : postes (agent Outlook) ----------
+
+const ACCOUNT_STATES = {
+  Installed: { label: 'Signature installée', kind: 'ok' },
+  NoSignature: { label: 'Aucune signature (règle)', kind: 'neutral' },
+  Unknown: { label: 'Inconnu de l\'annuaire', kind: 'warning' },
+  Error: { label: 'Erreur', kind: 'warning' },
+};
+
+function since(iso) {
+  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (seconds < 60) return 'il y a ' + seconds + ' s';
+  if (seconds < 3600) return 'il y a ' + Math.round(seconds / 60) + ' min';
+  if (seconds < 86400) return 'il y a ' + Math.round(seconds / 3600) + ' h';
+  return new Date(iso).toLocaleString('fr-FR');
+}
+
+async function renderAgents(main) {
+  const people = state.directory.filter((p) => p.enabled !== false);
+  const head = h('div', { class: 'page-head' }, h('div', {},
+    h('h1', { text: 'Postes (Outlook)' }),
+    h('p', { class: 'muted', text: 'L\'agent installe la signature directement dans Outlook classique pour Windows, la définit par défaut pour les nouveaux messages et les réponses, et la remet en place si quelqu\'un la modifie. Il applique la dernière version publiée.' })));
+  const body = h('div', { class: 'stack' });
+  main.replaceChildren(head, body);
+
+  const draw = async () => {
+    // Pas de rafraîchissement pendant qu'une liste est utilisée.
+    if (document.activeElement && document.activeElement.tagName === 'SELECT' && body.contains(document.activeElement)) return;
+    const res = await api('GET', '/api/agents');
+    if (!res.ok) return;
+    const { latestVersion, agents, mappings } = res.data;
+    if (!agents.length) {
+      body.replaceChildren(h('div', { class: 'card stack' },
+        h('h2', { text: 'Aucun poste pour l\'instant' }),
+        h('ol', { class: 'steps' },
+          h('li', { text: 'Publiez une version (bouton « Publier » en haut à droite).' }),
+          h('li', { text: 'Sur ce PC, double-cliquez sur SignatureManagerAgent.exe (dans le même dossier que SignatureManager.exe), en laissant la console ouverte.' }),
+          h('li', { text: 'Le poste apparaît ici en quelques secondes ; ouvrez ensuite un nouveau message dans Outlook.' }))));
+      return;
+    }
+    body.replaceChildren(...agents.map((agent) => {
+      const upToDate = latestVersion > 0 && agent.appliedVersion === latestVersion;
+      const versionPill = latestVersion === 0
+        ? h('span', { class: 'pill warning', text: 'Rien de publié' })
+        : h('span', { class: 'pill ' + (upToDate ? 'ok' : 'warning'), text: upToDate ? 'À jour (version ' + latestVersion + ')' : 'Version ' + agent.appliedVersion + ' → ' + latestVersion + ' en attente' });
+      const statuses = agent.statuses || [];
+      const accounts = agent.accounts.length ? agent.accounts : [];
+      const rows = accounts.map((account) => {
+        const status = statuses.find((s) => s.account === account);
+        const info = status ? (ACCOUNT_STATES[status.status] || { label: status.status, kind: 'neutral' }) : { label: 'En attente du prochain passage', kind: 'neutral' };
+        const select = h('select', { 'aria-label': 'Signature à utiliser pour ' + account },
+          h('option', { value: '', text: people.some((p) => p.email.toLowerCase() === account.toLowerCase()) ? '— Selon l\'annuaire —' : '— Aucune (compte hors annuaire) —' }),
+          people.map((p) => h('option', { value: p.email, text: personName(p) + ' — ' + p.email })));
+        select.value = mappings[account] || mappings[account.toLowerCase()] || '';
+        select.addEventListener('change', async () => {
+          const r = await api('PUT', '/api/agents/mappings', { account, address: select.value || null });
+          toast(r.ok ? 'Association enregistrée : appliquée au prochain passage de l\'agent (moins d\'une minute).' : ((r.data && r.data.message) || 'Association impossible.'), !r.ok);
+        });
+        return h('tr', {},
+          h('td', {}, h('strong', { text: account }), status && status.appliedAddress && status.appliedAddress.toLowerCase() !== account.toLowerCase() ? h('div', { class: 'muted small-text', text: 'signature de ' + status.appliedAddress }) : ''),
+          h('td', {}, h('span', { class: 'pill ' + info.kind, text: info.label }), status && status.signatureName ? h('div', { class: 'muted small-text', text: '« ' + status.signatureName + ' »' }) : ''),
+          h('td', {}, select));
+      });
+      return h('div', { class: 'card stack' },
+        h('div', { class: 'detail-head' },
+          h('div', {}, h('h2', { text: agent.machine + ' — ' + agent.user }),
+            h('p', { class: 'muted small-text', text: 'Outlook ' + (agent.officeVersion ? '(registre ' + agent.officeVersion + ')' : 'classique introuvable') + ' · dernier contact ' + since(agent.lastSeenUtc) + (agent.corrections ? ' · signature remise en place ' + agent.corrections + ' fois' : '') })),
+          versionPill),
+        rows.length
+          ? h('div', { class: 'table-wrap' }, h('table', {},
+            h('thead', {}, h('tr', {}, ['Compte Outlook', 'État', 'Signature à utiliser'].map((t) => h('th', { text: t })))),
+            h('tbody', {}, rows)))
+          : h('p', { class: 'muted', text: 'Aucun compte de messagerie trouvé dans Outlook sur ce poste.' }));
+    }));
+  };
+  await draw();
+  viewTimer = setInterval(draw, 5000);
 }
 
 // ---------- vue : publications ----------
