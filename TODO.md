@@ -4,7 +4,7 @@ Tâches de court terme. Vision d'ensemble : `ROADMAP.md`.
 
 ## En attente du commanditaire
 - [ ] Q-B02 environnements de test ; Q-B04 domaine public + hôte exposé
-- [ ] Réponses IMPORTANTES (`docs/QUESTIONS.md`), en particulier Q-I12 (exposition Internet), Q-I14 (remise directe + DKIM) et Q-I20 (livraison de la passerelle en paquet)
+- [ ] Réponses IMPORTANTES (`docs/QUESTIONS.md`), en particulier Q-I12 (exposition Internet) et Q-I14 (remise directe + DKIM)
 
 ## Fait le 2026-11-17
 - [x] P1.1 (partiel) solution .NET 10, lockfiles, CI build/test/audit
@@ -12,12 +12,12 @@ Tâches de court terme. Vision d'ensemble : `ROADMAP.md`.
 - [x] Compilateur de publication ; serveur local + console web + import CSV ; paquet Windows testé en CI
 - [x] P1.4 POC G1 : Postfix réel + milter C#, fail-open, mesures p50/p95/p99
 - [x] Passerelle : signature DKIM, jeton de soumission, paquet Linux + image conteneur testée en CI
+- [x] (18/11) DKIM et lignes longues ; console : « Tester la passerelle », kit passerelle, parcours Chromium en CI
 
 ## Prochaines actions (réalisables maintenant)
 - [ ] Passerelle : contrôle d'autorisation indépendant du module (service de politique Postfix « fermé »), pour R-23
 - [ ] Passerelle : fuzzing MIME, endurance (au moins plusieurs heures en CI planifiée), corpus élargi
 - [ ] Passerelle : métriques de supervision (taux de fail-open, refus, DKIM) exposées localement
-- [ ] Console : export de la publication et de la clé publique au format attendu par la passerelle (une seule archive)
 - [ ] CI : génération SBOM CycloneDX, scan de secrets
 - [ ] Rendu : profils de sortie multiples (passerelle, Outlook classique, complément Outlook sans CSS en ligne, Gmail) avec **empreinte canonique identique** entre profils
 - [ ] Rédiger la spécification clean-room de l'agent Outlook classique (CR-001) — documentation publique uniquement

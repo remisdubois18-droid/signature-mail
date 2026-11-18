@@ -46,7 +46,7 @@ components:
     source_disclosure: false
     patent_clause: none
     commercial_restrictions: none
-    usage: gateway MIME parsing and rewriting, address parsing (no dependency on net10.0); shipped inside bin/sigmgr-gateway
+    usage: gateway MIME parsing and rewriting, address parsing (no dependency on net10.0); shipped inside bin/sigmgr-gateway and SignatureManager.exe (console « Tester la passerelle », since 2026-11-18)
     status: integrated
   - name: MimeKit
     url: https://github.com/jstedfast/MimeKit

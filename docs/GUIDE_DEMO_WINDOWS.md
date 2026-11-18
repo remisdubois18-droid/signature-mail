@@ -1,6 +1,6 @@
 # Signature Manager — essayer la console sur un PC Windows
 
-Version de démonstration locale (« mode poste »). Elle ne touche **ni à votre messagerie, ni à Outlook** : tout reste sur votre PC.
+Version de démonstration locale (« mode poste »). Elle ne touche **ni à votre messagerie, ni à Outlook** : tout reste sur votre PC. Aucun message n'est envoyé.
 
 ## 1. Récupérer le fichier
 
@@ -18,30 +18,58 @@ Version de démonstration locale (« mode poste »). Elle ne touche **ni à votr
 
 La console n'est accessible que depuis votre PC : elle n'écoute que l'adresse locale `127.0.0.1`.
 
-## 3. Ce que vous pouvez essayer (10 minutes)
+L'outil démarre avec une société fictive, « Exemple SA » : 7 personnes, 3 modèles de signature et 4 règles.
 
-L'outil démarre avec une société fictive « Exemple SA » : 7 personnes, 3 modèles et 4 règles.
+## 3. Parcours de test conseillé (15 minutes)
 
-| Écran | À essayer |
-|---|---|
-| **Qui reçoit quoi** | Cliquez sur chaque personne pour voir sa signature. Bruno et David (groupe Ventes) ont la signature commerciale ; « noreply » n'en a aucune. |
-| **Modèles** | Ouvrez « Signature classique ». Changez une couleur, ajoutez un bloc, insérez une information (Prénom, Fonction…). L'aperçu se met à jour ; vous pouvez changer la personne utilisée pour l'aperçu. Cliquez sur **Enregistrer**. |
-| **Règles** | Changez la signature d'un groupe, ajoutez une règle pour une seule personne, puis **Enregistrez** et revenez sur « Qui reçoit quoi ». |
-| **Annuaire** | Cliquez sur **Télécharger un fichier exemple**, ouvrez-le dans Excel, ajoutez vos lignes (avec des données fictives), enregistrez en CSV, puis importez-le. |
-| **Publier** | Le bouton en haut à droite fige une version signée de toutes les signatures. Elle apparaît dans **Publications**. |
+Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une capture d'écran.
 
-Les signatures ne sont pas encore envoyées dans Outlook ni dans Gmail : ce sera le rôle des connecteurs et de la passerelle, construits ensuite.
+**Étape 1 — Qui reçoit quoi** (menu de gauche)
+- Cliquez sur **Alice Martin** : signature bleue « classique ».
+- Cliquez sur **Bruno Leroy** : signature rouge de l'équipe commerciale (il est dans le groupe Ventes).
+- Cliquez sur **Notifications automatiques** : « Aucune signature ».
 
-## 4. Où sont vos données ?
+**Étape 2 — Tester la passerelle** : c'est le vrai moteur de la passerelle qui fonctionne sur votre PC. À gauche, le message tel que l'utilisateur l'écrit ; à droite, ce que reçoit le destinataire.
+1. Expéditeur **Alice Martin**, situation **Nouveau message** → bandeau vert « Signature ajoutée » ; à droite, la signature d'Alice apparaît sous le texte.
+2. Situation **Signature modifiée à la main** → à gauche, une ligne rouge « Poste : Directeur général (modifié à la main) » ; à droite, elle a disparu : « Signature rétablie ».
+3. Situation **Réponse à un client** → la signature se place sous la réponse, **au-dessus** de l'ancien message.
+4. Situation **Message signé numériquement** → « Message protégé, non modifié ».
+5. Revenez à **Nouveau message** et choisissez l'expéditeur **Notifications automatiques** → « Transmis sans signature ».
+6. Expéditeur **Personne hors annuaire** → « Expéditeur inconnu » : le message passe sans modification.
+7. Expéditeur **Bruno Leroy**, format **Texte brut** → la version texte de sa signature est ajoutée.
+8. Modifiez le texte du message : le résultat se met à jour tout seul.
+
+**Étape 3 — Modifier une signature, puis retester**
+1. Menu **Modèles** → **Signature classique** : changez la couleur **Accent** (c'est la couleur du nom), puis cliquez sur **Enregistrer**.
+2. Revenez dans **Tester la passerelle**, expéditeur Alice → le nom apparaît dans la nouvelle couleur. Pas besoin de publier : cet écran utilise la configuration actuelle.
+
+**Étape 4 — Donner une signature à une seule personne**
+1. Menu **Règles** → **+ Ajouter une règle**. Sur la nouvelle ligne : colonne « Pour qui », choisissez **Une personne / adresse** puis **Emma Petit** ; colonne « Signature », choisissez **Équipe commerciale**. Cliquez sur **Enregistrer les règles**.
+2. **Tester la passerelle**, expéditeur Emma → elle reçoit la signature commerciale (« Découvrez nos offres sur exemple.fr »).
+
+**Étape 5 — Publier et récupérer le kit de la passerelle**
+1. Cliquez sur **Publier** en haut à droite → message « Version 1 publiée ».
+2. Menu **Publications** → **Télécharger le kit**. Le fichier `.zip` contient la publication signée, la clé qui permet de la vérifier et un mode d'emploi (`LISEZMOI.txt`). C'est ce fichier que l'informaticien du client installera sur la passerelle.
+
+**Facultatif — Annuaire** : cliquez sur **Télécharger un fichier exemple**, ouvrez-le dans Excel, ajoutez des personnes fictives, enregistrez en CSV, puis importez-le.
+
+## 4. Ce qui n'est pas testable sur le PC
+
+- La **passerelle elle-même** s'installe sur un serveur Linux chez le client ; elle est testée automatiquement de notre côté (vrai serveur de messagerie, signatures DKIM vérifiées). L'écran « Tester la passerelle » utilise le même moteur, sans le serveur de messagerie : le sceau DKIM et le code secret de la messagerie n'y sont pas simulés.
+- Le remplissage des signatures dans Outlook et Gmail viendra avec les connecteurs.
+
+## 5. Où sont vos données ?
 
 Dans `%LOCALAPPDATA%\SignatureManager\poste`. Pour **repartir de zéro** (données fictives d'origine), fermez le programme puis supprimez ce dossier.
 
-## 5. En cas de problème
+## 6. En cas de problème
 
 | Symptôme | Que faire |
 |---|---|
 | Rien ne s'ouvre | Vérifiez que vous avez bien extrait le zip, et non lancé le programme depuis l'intérieur du zip. |
 | Le navigateur affiche « Hôte non autorisé » | Utilisez exactement l'adresse indiquée dans la fenêtre noire (`127.0.0.1`). |
 | L'antivirus bloque le programme | Le programme n'est pas encore signé numériquement (prévu avant toute diffusion). Autorisez-le pour l'essai, ou attendez la version signée. |
+| « Corrigez d'abord ces erreurs » dans Tester la passerelle | Une règle ou un modèle contient une erreur : corrigez-la dans **Règles** ou **Modèles** (le message indique laquelle). |
+| Une version plus ancienne s'ouvre | Fermez toutes les fenêtres noires, puis relancez le nouveau fichier. |
 
 Envoyez-moi une capture d'écran et une description de ce que vous attendiez.

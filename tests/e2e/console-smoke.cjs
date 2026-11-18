@@ -44,6 +44,36 @@ const { chromium } = require('playwright');
   const text = await page.locator('.mail-text').last().innerText();
   if (!text.includes('Bruno Leroy')) throw new Error('Version texte sans signature');
 
+  // Étape 3 du guide : couleur « Accent » du modèle, visible aussitôt dans Tester la passerelle (sans publier).
+  await page.goto(base + '#/templates/classique');
+  await page.waitForSelector('.block-card');
+  await page.locator('xpath=//label[normalize-space()="Accent"]/following-sibling::input[1]').fill('#aa0000');
+  await page.click('button.primary:has-text("Enregistrer")');
+  await page.waitForTimeout(500);
+  await page.goto(base + '#/simulator');
+  await verdict('Signature ajoutée');
+  const recolored = await page.frameLocator('iframe[title="Message reçu"]').locator('body').innerHTML();
+  if (!/#aa0000/i.test(recolored)) throw new Error('Couleur du modèle non appliquée dans la simulation');
+
+  // Étape 4 du guide : règle pour une seule personne (Emma → signature commerciale).
+  await page.goto(base + '#/rules');
+  await page.waitForSelector('tbody tr');
+  await page.click('button:has-text("+ Ajouter une règle")');
+  const index = await page.$$eval('tbody tr', (rows) => rows.findIndex((r) => (r.querySelector('input[type="text"]') || {}).value === 'Nouvelle règle'));
+  if (index < 0) throw new Error('Nouvelle règle introuvable');
+  const added = page.locator('tbody tr').nth(index);
+  await added.locator('select').first().selectOption('User');
+  await added.locator('select').nth(1).selectOption('emma.petit@exemple.fr');
+  await added.locator('select[aria-label="Signature"]').selectOption('t:commercial');
+  await page.click('button:has-text("Enregistrer les règles")');
+  await page.waitForSelector('text=Règles enregistrées.');
+  await page.goto(base + '#/simulator');
+  await page.selectOption('#sim-sender', 'emma.petit@exemple.fr');
+  await page.waitForFunction(() => {
+    const f = document.querySelector('iframe[title="Message reçu"]');
+    return f && f.contentDocument && f.contentDocument.body.innerText.includes('Découvrez nos offres');
+  }, null, { timeout: 8000 });
+
   await page.goto(base + '#/rules');
   await page.waitForSelector('tbody tr');
   await page.click('#publish-button');

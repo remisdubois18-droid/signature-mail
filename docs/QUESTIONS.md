@@ -1,8 +1,14 @@
 # Questions au commanditaire
 
-- **Mise à jour** : 2026-11-17, après la réorientation multi-plateforme (ADR-010).
+- **Mise à jour** : 2026-11-18 (Q-I20 tranchée).
 - Les identifiants sont **stables** : une question résolue garde son numéro et passe en « Résolues / closes ». Les nouvelles questions prennent les numéros suivants.
 - Sans réponse à une question IMPORTANTE ou NON BLOQUANTE, l'hypothèse indiquée s'applique (`docs/ASSUMPTIONS.md`).
+
+## Résolues le 2026-11-18
+
+| ID | Question | Réponse / décision |
+|---|---|---|
+| Q-I20 | Livraison de la passerelle | **Paquet** : le client construit l'image chez lui à partir du Dockerfile livré ; une image prête ne sera envisagée qu'après validation juridique (licences Postfix / Ubuntu). Réponse du commanditaire : « oui pour le paquet ». |
 
 ## Résolues le 2026-11-17
 
@@ -91,7 +97,7 @@ Validez-vous ce mode, sachant qu'il implique de gérer des clés DKIM par domain
 
 **Q-I19 — Jeton de soumission et Google Workspace.** La passerelle exige par défaut un en-tête secret ajouté par la règle de la plateforme (les adresses d'envoi de Google et de Microsoft sont partagées par tous leurs clients : sans ce secret, un autre client pourrait faire signer du courrier à votre nom, T-33). Microsoft 365 et Exchange savent ajouter un en-tête dans une règle. Pour Google, je dois **vérifier sur la documentation officielle** que la règle de routage permet d'ajouter un en-tête personnalisé avec une valeur ; si ce n'est pas le cas, je proposerai une autre preuve d'origine (à étudier). Rien à faire de votre côté pour l'instant : je vous informe du point.
 
-**Q-I20 — Livraison de la passerelle.** Je livre un **paquet** (exécutable + Dockerfile) à partir duquel le client construit l'image chez lui : l'éditeur ne redistribue ainsi ni Ubuntu ni Postfix. Fournir une image toute prête serait plus simple pour le client, mais suppose de respecter les licences de ces composants (Postfix : IPL 1.0 / EPL 2.0 ; paquets Ubuntu, dont GPL : mise à disposition des sources). Je recommande le paquet pour la V1 et une image prête seulement après validation juridique. D'accord ?
+**Q-I20** : *résolue le 2026-11-18* (voir le tableau en tête) — livraison en paquet.
 
 ## NON BLOQUANT
 

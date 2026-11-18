@@ -9,11 +9,11 @@ Plateforme **auto-hébergée** de gestion centralisée des signatures de mail, *
 
 ## État
 
-État au 2026-11-17 : console web locale « mode poste » exécutable sous Windows, et **passerelle de signature** (signature DKIM comprise) livrée en paquet Linux / image conteneur, validée avec un vrai Postfix (fail-open compris). 217 tests automatisés + tests de bout en bout Windows, Postfix et image conteneur en CI. Voir `STATUS.md`.
+État au 2026-11-18 : console web locale « mode poste » exécutable sous Windows (avec simulation de la passerelle et export du kit), et **passerelle de signature** (signature DKIM comprise) livrée en paquet Linux / image conteneur, validée avec un vrai Postfix (fail-open compris). 236 tests automatisés + parcours Chromium, tests Windows, Postfix et image conteneur en CI. Voir `STATUS.md`.
 
 ## Essayer la console (Windows)
 
-Téléchargez l'artefact **SignatureManager-win-x64** de la dernière exécution CI réussie, extrayez-le, double-cliquez sur `SignatureManager.exe`. Guide : `docs/GUIDE_DEMO_WINDOWS.md`.
+Téléchargez l'artefact **SignatureManager-win-x64** de la dernière exécution CI réussie, extrayez-le, double-cliquez sur `SignatureManager.exe`. Guide pas à pas : `docs/GUIDE_DEMO_WINDOWS.md`. L'écran **Tester la passerelle** montre, sur le PC, ce que la passerelle fera de chaque message.
 
 ## Passerelle
 

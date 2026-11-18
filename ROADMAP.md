@@ -82,7 +82,7 @@ Règle : aucun développement massif (phases 2+) avant la porte **G1** (passerel
 |---|---|---|---|
 | P5.1 | UX : parcours métier, maquettes | TODO | Maquettes validées |
 | P5.2 | Éditeur par blocs (glisser-déposer) | TODO | Éditeur |
-| P5.3 | Règles (utilisateur / groupe / tous), verrouillage, publication, aperçu | **IN_PROGRESS** (console v0 « mode poste », ADR-016) | Écrans |
+| P5.3 | Règles (utilisateur / groupe / tous), verrouillage, publication, aperçu | **IN_PROGRESS** (console v0 « mode poste », ADR-016 ; « Tester la passerelle » et kit passerelle le 18/11) | Écrans |
 | P5.4 | Écrans d'exploitation : passerelles, connecteurs, annuaires | TODO | Écrans |
 
 ## Phase 6 — Packaging, installation, mise à jour, sauvegarde
