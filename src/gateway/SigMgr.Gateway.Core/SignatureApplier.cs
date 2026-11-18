@@ -50,6 +50,9 @@ public enum ApplyOutcome
 
     /// <summary>Jeton de soumission absent ou invalide : message refusé (550 5.7.1), jamais signé.</summary>
     RejectedUnauthorized,
+
+    /// <summary>Signature tapée à la main (après « Cordialement »…) remplacée par la signature officielle.</summary>
+    ReplacedHandwritten,
 }
 
 public sealed class ApplyResult
@@ -89,6 +92,9 @@ public sealed class SignatureApplierOptions
 
     /// <summary>Jeton de soumission exigé (T-33) ; <c>null</c> = relais autorisé sur la seule base de Postfix (IP, certificat).</summary>
     public SubmissionToken? SubmissionToken { get; set; }
+
+    /// <summary>Remplacer une signature tapée à la main quand c'est clairement une signature (voir <see cref="HandwrittenSignature"/>).</summary>
+    public bool ReplaceHandwritten { get; set; } = true;
 }
 
 /// <summary>
@@ -274,7 +280,7 @@ public sealed class SignatureApplier
         Decision htmlDecision = Decision.Valid;
         if (html is not null)
         {
-            (htmlDecision, string? newHtml) = DecideHtml(html.Text, variant);
+            (htmlDecision, string? newHtml) = DecideHtml(html.Text, variant, options.ReplaceHandwritten);
             if (newHtml is not null)
             {
                 modified[leaves.IndexOf(html)] = newHtml;
@@ -284,7 +290,7 @@ public sealed class SignatureApplier
         Decision textDecision = Decision.Valid;
         if (plain is not null)
         {
-            (textDecision, string? newText) = DecideText(plain.Text, variant);
+            (textDecision, string? newText) = DecideText(plain.Text, variant, options.ReplaceHandwritten);
             if (newText is not null)
             {
                 modified[leaves.IndexOf(plain)] = newText;
@@ -316,8 +322,10 @@ public sealed class SignatureApplier
             return Skip(ApplyOutcome.SkippedIntegrityCheck, "contrôle d'intégrité en échec : message laissé intact");
         }
 
-        bool replaced = htmlDecision == Decision.Replace || textDecision == Decision.Replace;
-        return new ApplyResult(replaced ? ApplyOutcome.Replaced : ApplyOutcome.Inserted, "signature appliquée", newBody, changes, variant.Id);
+        ApplyOutcome outcome = htmlDecision == Decision.Replace || textDecision == Decision.Replace ? ApplyOutcome.Replaced
+            : htmlDecision == Decision.ReplaceHandwritten || textDecision == Decision.ReplaceHandwritten ? ApplyOutcome.ReplacedHandwritten
+            : ApplyOutcome.Inserted;
+        return new ApplyResult(outcome, outcome == ApplyOutcome.ReplacedHandwritten ? "signature manuelle remplacée" : "signature appliquée", newBody, changes, variant.Id);
     }
 
     private enum Decision
@@ -325,9 +333,10 @@ public sealed class SignatureApplier
         Valid,
         Insert,
         Replace,
+        ReplaceHandwritten,
     }
 
-    private static (Decision Decision, string? NewText) DecideHtml(string html, GatewayVariant variant)
+    private static (Decision Decision, string? NewText) DecideHtml(string html, GatewayVariant variant, bool replaceHandwritten)
     {
         int boundary = QuoteBoundary.FindInHtml(html);
         int zoneEnd = boundary >= 0 ? boundary : QuoteBoundary.EndOfHtmlContent(html);
@@ -353,10 +362,19 @@ public sealed class SignatureApplier
             return (Decision.Valid, null);
         }
 
+        if (replaceHandwritten && marker.Status == MarkerSearchStatus.NotFound)
+        {
+            List<HandwrittenSignature.Line> lines = HandwrittenSignature.HtmlLines(zone);
+            if (HandwrittenSignature.Find([.. lines.Select(l => l.Text)], variant.PlainSignature) is (int first, int last))
+            {
+                return (Decision.ReplaceHandwritten, HandwrittenSignature.ReplaceBalanced(html, lines[first].Start, lines[last].End, variant.Html));
+            }
+        }
+
         return (Decision.Insert, html[..zoneEnd] + "<br>" + variant.Html + html[zoneEnd..]);
     }
 
-    private static (Decision Decision, string? NewText) DecideText(string text, GatewayVariant variant)
+    private static (Decision Decision, string? NewText) DecideText(string text, GatewayVariant variant, bool replaceHandwritten)
     {
         string normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal);
         int boundary = QuoteBoundary.FindInText(normalized);
@@ -371,6 +389,17 @@ public sealed class SignatureApplier
         string signature = variant.Text.Replace("\r\n", "\n", StringComparison.Ordinal);
         string before = zone.TrimEnd('\n', ' ');
         string after = normalized[zoneEnd..];
+        if (replaceHandwritten)
+        {
+            string[] raw = before.Split('\n');
+            List<int> visible = [.. Enumerable.Range(0, raw.Length).Where(i => raw[i].Trim().Length > 0)];
+            if (HandwrittenSignature.Find([.. visible.Select(i => raw[i].Trim())], variant.PlainSignature) is (int first, _))
+            {
+                string kept = string.Join('\n', raw[..visible[first]]).TrimEnd('\n', ' ');
+                return (Decision.ReplaceHandwritten, kept + "\n\n" + signature + "\n" + (after.Length > 0 ? "\n" + after : string.Empty));
+            }
+        }
+
         string result = before + "\n\n" + signature + "\n" + (after.Length > 0 ? "\n" + after : string.Empty);
         return (Decision.Insert, result);
     }

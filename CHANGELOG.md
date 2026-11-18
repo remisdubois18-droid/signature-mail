@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-18, nuit) — signature tapée à la main
+- Passerelle : une signature écrite par l'utilisateur sous sa formule de politesse (« Cordialement, » puis nom, titre, téléphone…) est **remplacée** par la signature officielle quand c'est clairement une signature ; la formule est gardée ; au moindre doute, rien n'est retiré (signature ajoutée en dessous). HTML (Outlook, Gmail…) et texte brut, réponses comprises (historique intact). Désactivable : `--handwritten keep` / `SIGMGR_HANDWRITTEN=keep` (T-41).
+- Console : situation **« Signature tapée à la main »** dans Tester la passerelle (guide Windows, étape 2.3).
+
 ### Ajouté (2026-11-18, soir) — images choisies sur le PC
 - Éditeur de modèles : bouton **Choisir une image sur le PC…** dans le bloc « Image / logo » (taille ajustée à 200 px de large au plus, proportions conservées, modifiable) et **Insérer une image du PC…** dans l'onglet Expert. Les adresses https restent possibles.
 - Console : images conservées dans l'espace de travail (`assets/`), nom = empreinte du contenu ; seuls PNG, JPEG et GIF sont acceptés d'après le contenu réel, 1 Mo au plus (T-39).

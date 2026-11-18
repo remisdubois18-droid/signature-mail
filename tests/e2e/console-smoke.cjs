@@ -58,6 +58,10 @@ function png(width, height) {
   await page.screenshot({ path: shots + '/console-tester-passerelle.png', fullPage: true });
   await page.check('input[name="sim-scenario"][value="modified"]');
   await verdict('Signature rétablie');
+  await page.check('input[name="sim-scenario"][value="handwritten"]');
+  await verdict('Signature tapée à la main remplacée');
+  const typed = await page.frameLocator('iframe[title="Message reçu"]').locator('body').innerText();
+  if (typed.includes('06 99 99 99 99') || !/cordialement/i.test(typed)) throw new Error('Signature tapée à la main non remplacée : ' + typed.slice(0, 300));
   await page.check('input[name="sim-scenario"][value="protected"]');
   await verdict('Message protégé, non modifié');
   await page.check('input[name="sim-scenario"][value="new"]');

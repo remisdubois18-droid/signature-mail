@@ -253,6 +253,7 @@ async function renderResult(main) {
 const SCENARIOS = [
   { id: 'new', label: 'Nouveau message', help: 'L\'utilisateur écrit sans mettre de signature.' },
   { id: 'modified', label: 'Signature modifiée à la main', help: 'L\'utilisateur a retouché sa signature (titre changé).' },
+  { id: 'handwritten', label: 'Signature tapée à la main', help: 'L\'utilisateur a écrit sa propre signature sous « Cordialement » (autre titre, autre numéro).' },
   { id: 'reply', label: 'Réponse à un client', help: 'Réponse avec l\'historique du message d\'origine.' },
   { id: 'protected', label: 'Message signé numériquement', help: 'Message protégé (S/MIME) : il ne doit jamais être modifié.' },
 ];

@@ -22,7 +22,7 @@ namespace SigMgr.Gateway.Host;
 /// SigMgr.Gateway run    --listen 127.0.0.1:8892 --store DIR --trusted-key FICHIER --installation ID
 ///                       [--secret-file FICHIER] [--submission-token-file FICHIER] [--internal-domains a.fr,b.fr]
 ///                       [--budget-ms 2000] [--dkim off] [--smtp-line-length-limit 998]
-///                       [--asset-base-url https://www.exemple.fr/signatures/]
+///                       [--asset-base-url https://www.exemple.fr/signatures/] [--handwritten replace|keep]
 /// SigMgr.Gateway import --store DIR --package DIR --trusted-key FICHIER --installation ID
 /// SigMgr.Gateway token  --store DIR [--file FICHIER]                    (affiche le jeton de soumission, le crée au besoin)
 /// SigMgr.Gateway dkim-keygen   --store DIR --domain exemple.fr [--selector S] [--bits 2048] [--rotate] [--if-missing]
@@ -101,7 +101,13 @@ public static class Program
             ? new GatewayEvent("warning", "submission", "Open", 0, null, null, "aucun jeton de soumission exigé : seul Postfix (adresses, certificats) contrôle le relais")
             : new GatewayEvent("info", "submission", "TokenRequired", 0, null, null, "jeton de soumission exigé (en-tête " + SubmissionToken.HeaderName + ")"));
 
-        var applierOptions = new SignatureApplierOptions { InternalDomains = internalDomains, SubmissionToken = token };
+        string handwritten = options.GetValueOrDefault("handwritten") ?? "replace";
+        if (handwritten is not ("replace" or "keep"))
+        {
+            throw new ArgumentException("--handwritten : replace (remplacer une signature tapée à la main) ou keep (la laisser)");
+        }
+
+        var applierOptions = new SignatureApplierOptions { InternalDomains = internalDomains, SubmissionToken = token, ReplaceHandwritten = handwritten == "replace" };
         var processor = new PolicyMessageProcessor(() => provider.Current, new ProcessedStamp(secret), applierOptions, dkim is null ? null : () => dkim.Current);
         var milterOptions = new MilterOptions
         {

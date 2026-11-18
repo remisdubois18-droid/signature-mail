@@ -16,6 +16,7 @@ Logiciel de l'utilisateur ──► Plateforme (M365, Google, Exchange…) ─�
 
 - **Fail-open** : si le module de signature est arrêté, bloqué ou en erreur, Postfix transmet le message **sans le modifier**. Aucun courrier n'est perdu ni bloqué à cause de la passerelle.
 - **Jamais de relais ouvert** : la passerelle n'accepte que les serveurs autorisés (adresses IP), les domaines expéditeurs du client, et — par défaut — les messages portant le **jeton de soumission** secret (section 6).
+- **Signature tapée à la main** : remplacée par la signature officielle seulement si c'est clairement une signature (formule de politesse seule sur sa ligne, puis 1 à 8 lignes courtes avec le nom de la personne ou des coordonnées, sans question ni phrase) ; la formule est gardée. Au moindre doute, rien n'est retiré. Désactivable : `SIGMGR_HANDWRITTEN=keep`.
 - **Messages jamais modifiés** : messages signés ou chiffrés (S/MIME, PGP), rapports de remise, invitations de calendrier, réponses automatiques, messages trop volumineux. Les pièces jointes ne sont jamais touchées (contrôle octet par octet).
 
 ## 2. Ce qu'il faut avant de commencer
@@ -83,6 +84,7 @@ Logiciel de l'utilisateur ──► Plateforme (M365, Google, Exchange…) ─�
 | `SIGMGR_DKIM_SELECTOR` | non | Sélecteur DKIM (par défaut `sigmgr-AAAAMM-xxxx`, unique). **Différent pour chaque instance.** |
 | `SIGMGR_REQUIRE_TOKEN` | non (`yes`) | `no` désactive le jeton de soumission : à réserver aux émetteurs dont les adresses ne sont **pas** partagées avec d'autres clients (section 6). |
 | `SIGMGR_INTERNAL_DOMAINS` | non | Si **tous** les destinataires sont dans ces domaines, la signature n'est pas imposée. |
+| `SIGMGR_HANDWRITTEN` | non (`replace`) | Signature **tapée à la main** sous la formule de politesse (« Cordialement, » puis nom, titre, téléphone…) : `replace` la remplace par la signature officielle quand c'est clairement une signature (lignes courtes, nom de la personne ou coordonnées ; au moindre doute rien n'est retiré) ; `keep` ne retire jamais rien (la signature officielle est ajoutée en dessous). |
 | `SIGMGR_ASSET_BASE_URL` | non | Adresse **https** où sont hébergées les images (logos) choisies sur le PC dans la console, par exemple `https://www.exemple.fr/signatures/` : copiez-y le contenu du dossier `paquet/assets` du kit à chaque publication qui change une image. **Vide** : la passerelle retire ces images des signatures qu'elle ajoute (le reste de la signature est inchangé). Les images déjà en ligne (adresse https dans le modèle) ne sont pas concernées. |
 | `SIGMGR_MESSAGE_SIZE_LIMIT` | non | Taille maximale acceptée en octets (50 Mo par défaut). Au-delà de 25 Mo, les messages passent sans signature. |
 | `SIGMGR_INET_PROTOCOLS` | non (`ipv4`) | `ipv4`, `ipv6` ou `all`. |

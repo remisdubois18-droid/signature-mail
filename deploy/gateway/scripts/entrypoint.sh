@@ -42,6 +42,11 @@ ARGS=(run --listen "127.0.0.1:$PORT" --store "$STORE" --trusted-key "$TRUSTED_KE
 if [ -n "${SIGMGR_INTERNAL_DOMAINS:-}" ]; then ARGS+=(--internal-domains "$SIGMGR_INTERNAL_DOMAINS"); fi
 # Images envoyées depuis le PC : adresse https où le dossier « assets » du paquet est copié ; sinon retirées.
 if [ -n "${SIGMGR_ASSET_BASE_URL:-}" ]; then ARGS+=(--asset-base-url "$SIGMGR_ASSET_BASE_URL"); fi
+# Signature tapée à la main sous « Cordialement » : replace (défaut, prudent) ou keep (jamais retirée).
+case "${SIGMGR_HANDWRITTEN:-replace}" in
+  replace|keep) ARGS+=(--handwritten "${SIGMGR_HANDWRITTEN:-replace}") ;;
+  *) fail "SIGMGR_HANDWRITTEN : replace ou keep" ;;
+esac
 
 supervise() {
   while true; do

@@ -48,6 +48,24 @@ public sealed class GatewaySimulationTests : IClassFixture<ServerFixture>
         Assert.DoesNotContain("modifié à la main", s["after"]!["html"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("html")]
+    [InlineData("text")]
+    public async Task Signature_tapee_a_la_main_remplacee(string format)
+    {
+        JsonNode s = await Simulate(new { from = "alice.martin@exemple.fr", scenario = "handwritten", format, message = "Bonjour,\n\nVoici le devis.\n\nBien à vous," });
+        Assert.Equal("ReplacedHandwritten", s["outcome"]!.GetValue<string>());
+        Assert.Equal("Signature tapée à la main remplacée", s["verdict"]!.GetValue<string>());
+        string before = s["before"]![format]!.GetValue<string>();
+        string after = s["after"]![format]!.GetValue<string>();
+        Assert.Contains("Alice M.", before, StringComparison.Ordinal);
+        Assert.Contains("06 99 99 99 99", before, StringComparison.Ordinal);
+        Assert.DoesNotContain("06 99 99 99 99", after, StringComparison.Ordinal);
+        Assert.DoesNotContain("Directeur général", after, StringComparison.Ordinal);
+        Assert.Contains(" vous,", after, StringComparison.Ordinal); // formule gardée (accent encodé en HTML)
+        Assert.Contains("Alice Martin", after, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Reponse_signature_au_dessus_de_l_historique()
     {

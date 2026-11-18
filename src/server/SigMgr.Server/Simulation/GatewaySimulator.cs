@@ -54,6 +54,7 @@ public static partial class GatewaySimulator
     {
         [ApplyOutcome.Inserted] = ("Signature ajoutée", "La passerelle a ajouté la signature attribuée à cet expéditeur, sous son texte.", "ok"),
         [ApplyOutcome.Replaced] = ("Signature rétablie", "La signature présente ne correspondait pas à la signature officielle : la passerelle l'a remplacée.", "ok"),
+        [ApplyOutcome.ReplacedHandwritten] = ("Signature tapée à la main remplacée", "Les lignes tapées sous la formule de politesse (nom, titre, téléphone) ont été remplacées par la signature officielle ; la formule est gardée. En cas de doute, la passerelle ne retire rien et ajoute la signature en dessous.", "ok"),
         [ApplyOutcome.AlreadyValid] = ("Déjà conforme", "La signature officielle était déjà présente et intacte : le message passe tel quel.", "ok"),
         [ApplyOutcome.SkippedNoSignatureRule] = ("Transmis sans signature", "La règle de cet expéditeur est « aucune signature » : la passerelle ne modifie rien.", "neutral"),
         [ApplyOutcome.SkippedNoAssignment] = ("Expéditeur inconnu", "Cette adresse n'est pas dans l'annuaire publié : la passerelle laisse passer le message sans le modifier.", "warning"),
@@ -86,7 +87,7 @@ public static partial class GatewaySimulator
         }
 
         string scenario = request.Scenario ?? "new";
-        if (scenario is not ("new" or "modified" or "reply" or "protected"))
+        if (scenario is not ("new" or "modified" or "handwritten" or "reply" or "protected"))
         {
             throw new ArgumentException("Situation inconnue : " + scenario);
         }
@@ -110,6 +111,11 @@ public static partial class GatewaySimulator
         DirectoryRecord? person = directory.FirstOrDefault(p => p.Email.Equals(from, StringComparison.OrdinalIgnoreCase)
             || p.Aliases.Any(a => a.Equals(from, StringComparison.OrdinalIgnoreCase)));
         PublishedVariant? variant = draft.VariantFor(from);
+
+        if (scenario == "handwritten")
+        {
+            text = WithHandwrittenSignature(text, person?.DisplayName ?? from[..from.IndexOf('@', StringComparison.Ordinal)]);
+        }
 
         byte[] raw = BuildMessage(from, person?.DisplayName, subject, text, html, scenario, variant);
         (List<HeaderField> headers, byte[] body) = SignatureApplier.Split(raw);
@@ -200,6 +206,19 @@ public static partial class GatewaySimulator
             ContentTransferEncoding = ContentEncoding.QuotedPrintable,
         };
         return Serialize(message);
+    }
+
+    /// <summary>
+    /// Signature tapée par l'utilisateur sous sa formule de politesse : prénom et initiale, un autre titre, un autre
+    /// numéro (ajoute « Cordialement, » si le texte ne se termine pas déjà par une formule).
+    /// </summary>
+    private static string WithHandwrittenSignature(string text, string displayName)
+    {
+        string[] names = displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string shortName = names.Length > 1 ? names[0] + " " + char.ToUpperInvariant(names[^1][0]) + "." : displayName;
+        string last = text.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim().TrimEnd(',', '.').ToLowerInvariant() ?? string.Empty;
+        bool closing = last is "cordialement" or "bien cordialement" or "bien à vous" or "sincères salutations" or "amicalement";
+        return text.TrimEnd() + (closing ? string.Empty : "\n\nCordialement,") + "\n" + shortName + "\nDirecteur général\n06 99 99 99 99";
     }
 
     /// <summary>Simule une retouche de l'utilisateur : une ligne ajoutée à l'intérieur du bloc de signature.</summary>

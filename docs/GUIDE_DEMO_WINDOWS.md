@@ -34,12 +34,13 @@ Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une
 **Étape 2 — Tester la passerelle** : c'est le vrai moteur de la passerelle qui fonctionne sur votre PC. À gauche, le message tel que l'utilisateur l'écrit ; à droite, ce que reçoit le destinataire.
 1. Expéditeur **Alice Martin**, situation **Nouveau message** → bandeau vert « Signature ajoutée » ; à droite, la signature d'Alice apparaît sous le texte.
 2. Situation **Signature modifiée à la main** → à gauche, une ligne rouge « Poste : Directeur général (modifié à la main) » ; à droite, elle a disparu : « Signature rétablie ».
-3. Situation **Réponse à un client** → la signature se place sous la réponse, **au-dessus** de l'ancien message.
-4. Situation **Message signé numériquement** → « Message protégé, non modifié ».
-5. Revenez à **Nouveau message** et choisissez l'expéditeur **Notifications automatiques** → « Transmis sans signature ».
-6. Expéditeur **Personne hors annuaire** → « Expéditeur inconnu » : le message passe sans modification.
-7. Expéditeur **Bruno Leroy**, format **Texte brut** → la version texte de sa signature est ajoutée.
-8. Modifiez le texte du message : le résultat se met à jour tout seul.
+3. Situation **Signature tapée à la main** → à gauche, l'utilisateur a écrit sa propre signature sous « Bien cordialement » (« Alice M. », un autre titre, un autre numéro) ; à droite, ces lignes sont remplacées par la signature officielle : « Signature tapée à la main remplacée ». La passerelle ne le fait que si c'est clairement une signature (formule de politesse, puis quelques lignes courtes avec le nom ou des coordonnées) ; au moindre doute, elle ne retire rien et ajoute la signature officielle en dessous. Essayez : ajoutez une phrase longue ou une question sous les coordonnées → plus rien n'est retiré.
+4. Situation **Réponse à un client** → la signature se place sous la réponse, **au-dessus** de l'ancien message.
+5. Situation **Message signé numériquement** → « Message protégé, non modifié ».
+6. Revenez à **Nouveau message** et choisissez l'expéditeur **Notifications automatiques** → « Transmis sans signature ».
+7. Expéditeur **Personne hors annuaire** → « Expéditeur inconnu » : le message passe sans modification.
+8. Expéditeur **Bruno Leroy**, format **Texte brut** → la version texte de sa signature est ajoutée.
+9. Modifiez le texte du message : le résultat se met à jour tout seul.
 
 **Étape 3 — Modifier une signature, puis retester**
 1. Menu **Modèles** → **Signature classique** : changez la couleur **Accent** (c'est la couleur du nom), puis cliquez sur **Enregistrer**.
