@@ -33,6 +33,8 @@ S=(
   "milter_content_timeout=15s"          # supérieur au budget de traitement de la passerelle (2 s)
   "disable_mime_output_conversion=yes"  # DKIM : pas de conversion 8 bits -> quoted-printable après signature
 )
+# DKIM : la passerelle signe le message tel que Postfix le coupera (lignes > 998 octets) : valeur à ne pas changer.
+LINE_LIMIT="$(postconf -h smtp_line_length_limit)"
 
 if [ "$MODE" = milter ]; then
   # Postfix existant : le module passe en tête des milters (avant un éventuel signataire DKIM existant).
@@ -42,6 +44,9 @@ if [ "$MODE" = milter ]; then
   case "$checks" in *"$CHECKS"*) ;; *) S+=("smtp_header_checks=regexp:$CHECKS${checks:+, $checks}") ;; esac
   for setting in "${S[@]}"; do postconf -e "$setting"; done
   echo "Module branché sur le Postfix existant ($MILTER). Vérifiez : postconf -n | grep milter"
+  if [ "$LINE_LIMIT" != 998 ]; then
+    echo "ATTENTION : smtp_line_length_limit = $LINE_LIMIT : lancez la passerelle avec --smtp-line-length-limit $LINE_LIMIT" >&2
+  fi
   exit 0
 fi
 
@@ -95,6 +100,8 @@ S+=(
   "smtpd_milters=$MILTER"
   "non_smtpd_milters="
   "local_header_rewrite_clients="       # DKIM : aucune réécriture d'en-têtes après signature
+  "smtp_line_length_limit=998"          # DKIM : coupure des lignes longues connue de la passerelle (voir Dkim.cs)
+  "smtpd_forbid_bare_newline=normalize" # protection contre la contrebande SMTP (« SMTP smuggling »)
   "append_dot_mydomain=no"
   "smtp_header_checks=regexp:$CHECKS"
   "maillog_file=/dev/stdout"

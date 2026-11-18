@@ -155,6 +155,8 @@ def configure_postfix(work):
         # DKIM : aucune réécriture après signature (en-têtes, conversion 8 bits -> quoted-printable).
         "disable_mime_output_conversion": "yes",
         "local_header_rewrite_clients": "",
+        "smtp_line_length_limit": "998",  # coupure connue de la passerelle (DKIM)
+        "smtpd_forbid_bare_newline": "normalize",
         "maillog_file": POSTFIX_LOG,
         "compatibility_level": "3.6",
         # Le jeton de soumission ne sort jamais, même passerelle arrêtée (filet de sécurité en sortie).
@@ -373,6 +375,21 @@ def scenarios(gateway, sink_timeout=30):
     first = email.message_from_bytes(raw, policy=email.policy.compat32).get_all("DKIM-Signature")
     check("signature DKIM insérée avant la signature amont et valide",
           dkim_valid(raw) and len(first) == 2 and "s=sigmgr-e2e" in first[0].replace("\r\n", ""), str([f[:60] for f in first]))
+
+    # Lignes de plus de 998 octets : Postfix les coupe APRÈS la signature (postconf(5), smtp_line_length_limit).
+    # Message non modifié (compte technique) et message modifié avec une pièce jointe texte non modifiée.
+    lengths = (997, 998, 999, 1995, 1996, 1997, 2047, 2048, 2049, 3586, 5000)
+    long_text = "".join("%05d" % n + "x" * (n - 5) + "\r\n" for n in lengths)
+    send(message("longlines", "Robot <noreply@exemple.fr>", "Content-Type: text/plain; charset=us-ascii\r\nContent-Transfer-Encoding: 7bit\r\n", long_text), "noreply@exemple.fr")
+    raw = SINK.wait_for("X-Test-Case: longlines", sink_timeout)
+    check("lignes longues coupées par Postfix : DKIM valide (message non modifié)", dkim_valid(raw) and max(len(l) for l in raw.split(b"\r\n")) <= 998)
+    mixed_long = ("Content-Type: multipart/mixed; boundary=\"mixl\"\r\n",
+                  "--mixl\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Rapport en pièce jointe</p>\r\n"
+                  "--mixl\r\nContent-Type: text/plain; charset=us-ascii\r\nContent-Disposition: attachment; filename=\"export.csv\"\r\n\r\n"
+                  + long_text + "--mixl--\r\n")
+    send(message("longattach", ALICE, *mixed_long), "alice.martin@exemple.fr")
+    raw = SINK.wait_for("X-Test-Case: longattach", sink_timeout)
+    check("lignes longues dans une partie non modifiée : DKIM valide", dkim_valid(raw) and "Alice Martin" in parts(raw)[1])
 
     forged = "X-SigMgr-Processed: v1;pub=1;res=AlreadyValid;mac=00000000000000000000000000000000\r\n"
     send(message("forged", ALICE, "Content-Type: text/plain; charset=utf-8\r\n", "Sans signature\r\n", forged), "alice.martin@exemple.fr")

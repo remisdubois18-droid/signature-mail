@@ -21,7 +21,7 @@ namespace SigMgr.Gateway.Host;
 /// <code>
 /// SigMgr.Gateway run    --listen 127.0.0.1:8892 --store DIR --trusted-key FICHIER --installation ID
 ///                       [--secret-file FICHIER] [--submission-token-file FICHIER] [--internal-domains a.fr,b.fr]
-///                       [--budget-ms 2000] [--dkim off]
+///                       [--budget-ms 2000] [--dkim off] [--smtp-line-length-limit 998]
 /// SigMgr.Gateway import --store DIR --package DIR --trusted-key FICHIER --installation ID
 /// SigMgr.Gateway token  --store DIR [--file FICHIER]                    (affiche le jeton de soumission, le crée au besoin)
 /// SigMgr.Gateway dkim-keygen   --store DIR --domain exemple.fr [--selector S] [--bits 2048] [--rotate] [--if-missing]
@@ -91,7 +91,8 @@ public static class Program
 
         using DkimProvider? dkim = string.Equals(options.GetValueOrDefault("dkim"), "off", StringComparison.OrdinalIgnoreCase)
             ? null
-            : new DkimProvider(Required(options, "store"), Log);
+            : new DkimProvider(Required(options, "store"), Log,
+                int.Parse(options.GetValueOrDefault("smtp-line-length-limit") ?? "998", CultureInfo.InvariantCulture));
         dkim?.Reload();
         dkim?.StartWatching(TimeSpan.FromSeconds(10));
         Log(token is null

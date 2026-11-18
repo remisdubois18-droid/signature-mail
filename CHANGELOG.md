@@ -11,6 +11,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 - **Paquet Linux** de la passerelle (`tools/package-gateway.sh`) : exécutable autonome, Dockerfile (image construite chez le client), configuration Postfix fermée par défaut et validée, compte de service, relance automatique du module, sonde de santé, secrets Docker pour la HA, unité systemd, guide `docs/GUIDE_PASSERELLE.md`.
 - CI : test de l'image conteneur construite depuis le paquet (`tools/gateway-container.sh`, 28 vérifications) ; artefact `sigmgr-gateway-linux-x64`.
 
+### Corrigé (2026-11-18)
+- DKIM : signature invalide chez le destinataire pour un message contenant des lignes de plus de 998 caractères (Postfix les coupe après la signature). La signature est maintenant calculée sur le message tel que Postfix l'émet ; en-têtes trop longs exclus de la signature (message intact si c'est l'expéditeur). Vérifié avec Postfix 3.8.6 pour des lignes de 997 à 5 000 caractères.
+- Configuration Postfix de la passerelle : `smtp_line_length_limit` fixé explicitement, protection contre la contrebande SMTP (`smtpd_forbid_bare_newline = normalize`).
+
 ### Modifié (2026-11-17, soir)
 - Journal JSON de la passerelle lisible en français (accents non échappés).
 - Test de bout en bout Postfix : 21 vérifications (DKIM, jeton).

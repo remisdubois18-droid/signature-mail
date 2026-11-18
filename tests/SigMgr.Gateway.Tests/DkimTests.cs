@@ -164,6 +164,48 @@ public sealed class DkimTests : IDisposable
         Assert.True(SignAndVerifyRaw(raw));
     }
 
+    [Theory]
+    [InlineData(997, new[] { 997 })]
+    [InlineData(998, new[] { 998 })]
+    [InlineData(999, new[] { 998, 2 })]
+    [InlineData(1995, new[] { 998, 998 })]
+    [InlineData(1996, new[] { 998, 998, 2 })]
+    [InlineData(5000, new[] { 998, 998, 998, 998, 998, 15 })]
+    public void Lignes_longues_coupees_comme_postfix(int length, int[] expected)
+    {
+        byte[] body = Encoding.ASCII.GetBytes(new string('a', length) + "\r\nfin\r\n");
+        string[] lines = Encoding.ASCII.GetString(DkimSigningService.AsEmitted(body, 998)).Split("\r\n");
+        Assert.Equal([.. expected, 3, 0], lines.Select(l => l.Length));
+        Assert.All(lines.Skip(1).Take(expected.Length - 1), l => Assert.StartsWith(" a", l, StringComparison.Ordinal));
+        byte[] shortBody = Encoding.ASCII.GetBytes("court\r\n");
+        Assert.Same(shortBody, DkimSigningService.AsEmitted(shortBody, 998));
+    }
+
+    [Fact]
+    public void Signature_calculee_sur_le_message_tel_que_postfix_l_emet()
+    {
+        string head = "From: alice@exemple.fr\r\nTo: x@externe.example\r\nSubject: s\r\n\r\n";
+        string body = "Debut\r\n" + new string('x', 2500) + "\r\nFin\r\n";
+        var mail = new RawMail(head + body);
+        string value = service.Sign(mail.Headers, mail.Body)!;
+        string header = "DKIM-Signature: " + value.Replace("\n", "\r\n", StringComparison.Ordinal) + "\r\n";
+        byte[] emitted = DkimSigningService.AsEmitted(Encoding.ASCII.GetBytes(body), 998);
+        using var wrapped = new MemoryStream(Encoding.ASCII.GetBytes(header + head).Concat(emitted).ToArray());
+        using var original = new MemoryStream(Encoding.ASCII.GetBytes(header + head + body));
+        Assert.True(Verify(MimeMessage.Load(wrapped)));
+        Assert.False(Verify(MimeMessage.Load(original)));
+        Assert.Same(mail.Body, DkimSigningService.AsEmitted(mail.Body, 0));
+    }
+
+    [Fact]
+    public void En_tete_trop_long_exclu_et_from_trop_long_refuse()
+    {
+        var longSubject = new RawMail("From: alice@exemple.fr\r\nSubject: " + new string('s', 1200) + "\r\nTo: x@externe.example\r\n\r\nBonjour\r\n");
+        Assert.Equal("from:to:from", Tag(service.Sign(longSubject.Headers, longSubject.Body)!, "h"));
+        var longFrom = new RawMail("From: \"" + new string('n', 1200) + "\" <alice@exemple.fr>\r\nSubject: s\r\n\r\nBonjour\r\n");
+        Assert.Throws<InvalidOperationException>(() => service.Sign(longFrom.Headers, longFrom.Body));
+    }
+
     [Fact]
     public void Sous_domaine_signe_par_le_domaine_parent()
     {

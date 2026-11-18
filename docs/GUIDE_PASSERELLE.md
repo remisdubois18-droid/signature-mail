@@ -155,7 +155,7 @@ Pour brancher le module sur un Postfix déjà en place :
    ```bash
    sudo postfix reload
    ```
-4. Si un signataire DKIM existe déjà (OpenDKIM…), il doit rester **après** le module. Vérifier aussi que Postfix ne réécrit pas les en-têtes après signature (`local_header_rewrite_clients`).
+4. Si un signataire DKIM existe déjà (OpenDKIM…), il doit rester **après** le module. Vérifier aussi que Postfix ne réécrit pas les en-têtes après signature (`local_header_rewrite_clients`) et que `smtp_line_length_limit` vaut 998 (sinon, lancer le module avec `--smtp-line-length-limit <valeur>` : la signature DKIM tient compte de la coupure des lignes longues par Postfix).
 5. Les commandes d'exploitation s'exécutent avec `sudo -u sigmgr /opt/sigmgr/bin/sigmgr-gateway <commande> --store /var/lib/sigmgr …`.
 
 ## 10. Dépannage
