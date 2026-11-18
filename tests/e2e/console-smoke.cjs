@@ -169,19 +169,32 @@ function png(width, height) {
   if (download.suggestedFilename() !== 'sigmgr-kit-passerelle-v1.zip') throw new Error('Kit : nom inattendu ' + download.suggestedFilename());
   await page.screenshot({ path: shots + '/console-publications.png', fullPage: true });
 
-  // Postes : un agent (simulé par l'API qu'il utilise) se présente avec un compte hors annuaire.
-  await page.evaluate(async () => {
-    const headers = { 'Content-Type': 'application/json', 'X-SigMgr-Csrf': '1' };
-    const agentId = '0123456789abcdef0123456789abcdef';
-    await fetch('/api/agent/checkin', { method: 'POST', headers, body: JSON.stringify({ agentId, machine: 'PC-ESSAI', user: 'remi', officeVersion: '16.0', accounts: ['remi@perso.example'], activeVersion: 0 }) });
-    await fetch('/api/agent/report', { method: 'POST', headers, body: JSON.stringify({ agentId, appliedVersion: 1, accounts: [{ account: 'remi@perso.example', appliedAddress: null, signatureName: null, status: 'Unknown', detail: '' }], corrections: 0, message: 'à jour' }) });
-  });
+  // « Essayer dans votre Outlook » : agent simulé ici (le vrai agent est testé sur Windows en CI et contre la console en .NET).
+  const call = (method, path, body) => fetch(new URL(path, base), { method, headers: { 'Content-Type': 'application/json', 'X-SigMgr-Csrf': '1' }, body: body ? JSON.stringify(body) : undefined });
+  const agentId = 'a'.repeat(32);
+  const account = 'remi.essai@perso.example';
+  const checkin = (version) => call('POST', '/api/agent/checkin', { agentId, machine: 'PC-ESSAI', user: 'remi', officeVersion: '16.0', accounts: [account], activeVersion: version });
   await page.goto(base + '#/agents');
+  await page.waitForSelector('text=En attente de l\'agent');
+  if ((await checkin(0)).status !== 200) throw new Error('Présentation de l\'agent refusée');
+  await page.waitForSelector('text=' + account, { timeout: 8000 });
+  await page.fill('#trial-name', 'Rémi Essai');
+  await page.fill('#trial-title', 'Gérant');
+  await page.fill('#trial-phone', '06 11 22 33 44');
+  await page.screenshot({ path: shots + '/console-essai-outlook-choix.png', fullPage: true });
+  await page.click('#trial-install');
+  await page.waitForSelector('text=Installation en cours', { timeout: 8000 });
+  const latest = (await (await call('GET', '/api/agents')).json()).latestVersion;
+  if (!(latest > 0)) throw new Error('Aucune publication après « Installer dans mon Outlook »');
+  await checkin(latest);
+  await call('POST', '/api/agent/report', { agentId, appliedVersion: latest, accounts: [{ account, appliedAddress: account, signatureName: 'Signature Manager', status: 'Installed', detail: 'signature installée' }], corrections: 0, message: '' });
+  await page.waitForSelector('text=Signature installée dans votre Outlook', { timeout: 10000 });
+  await page.screenshot({ path: shots + '/console-essai-outlook.png', fullPage: true });
+  const me = (await (await call('GET', '/api/directory')).json()).find((p) => p.email === account);
+  if (!me || me.fields.displayName !== 'Rémi Essai' || me.fields.jobTitle !== 'Gérant') throw new Error('Fiche de l\'utilisateur non créée');
   await page.waitForSelector('text=PC-ESSAI — remi');
-  await page.waitForSelector('text=Inconnu de l\'annuaire');
-  await page.selectOption('select[aria-label="Signature à utiliser pour remi@perso.example"]', 'alice.martin@exemple.fr');
-  await page.waitForSelector('text=Association enregistrée');
   await page.screenshot({ path: shots + '/console-postes.png', fullPage: true });
+
 
   // Mode expert (HTML) sur le modèle « Boîte partagée » : HTML prérempli depuis les blocs, contenu dangereux retiré et signalé.
   await page.goto(base + '#/templates/boite-partagee');

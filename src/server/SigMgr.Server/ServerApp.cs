@@ -93,6 +93,19 @@ public static class ServerApp
 
         api.MapGet("/directory", (WorkspaceStore store) => Results.Ok(store.GetDirectory().OrderBy(p => p.DisplayName, StringComparer.CurrentCultureIgnoreCase)));
 
+        // « Essayer dans mon Outlook » : fiche de l'utilisateur (adresse lue dans Outlook par l'agent).
+        api.MapPost("/directory/person", async (PersonRequest request, WorkspaceStore store) =>
+        {
+            try
+            {
+                return Results.Ok(await store.SavePersonAsync(request).ConfigureAwait(false));
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { ex.Message });
+            }
+        });
+
         api.MapPost("/directory/import", async (HttpRequest request, WorkspaceStore store) =>
         {
             using var buffer = new MemoryStream();

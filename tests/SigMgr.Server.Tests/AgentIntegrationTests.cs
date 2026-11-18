@@ -285,4 +285,48 @@ public sealed class AgentIntegrationTests
         runner.Uninstall();
         Assert.False(Directory.Exists(Path.GetDirectoryName(image)));
     }
+
+    [Fact]
+    public async Task Essai_avec_mon_nom_adresse_lue_dans_outlook()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        using HttpClient client = server.Client();
+        var outlook = new FakeOutlook { Accounts = { "remi.essai@perso.example" } };
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+        var runner = new AgentRunner(outlook, http, StateDirectory(), _ => { });
+        Assert.True(runner.RunCycle().ConsoleReached); // l'agent se présente : la console connaît l'adresse lue dans Outlook
+
+        // Association précédente à une personne de l'exemple : remplacée par la fiche « avec mon nom ».
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/agents/mappings", new { account = "remi.essai@perso.example", address = "alice.martin@exemple.fr" })).StatusCode);
+        HttpResponseMessage saved = await client.PostAsJsonAsync("/api/directory/person", new { email = "remi.essai@perso.example", displayName = "  Remi   Essai ", jobTitle = "Gerant", company = "Ma Societe", telephone = "06 11 22 33 44" });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        JsonNode mappings = JsonNode.Parse(await client.GetStringAsync("/api/agents"))!["mappings"]!;
+        Assert.Null(mappings["remi.essai@perso.example"]);
+        await Publish(server);
+
+        CycleReport report = runner.RunCycle();
+        Assert.Equal(AgentAccountState.Installed, Assert.Single(report.Accounts).Status);
+        string html = outlook.Html();
+        Assert.Contains("Remi Essai", html, StringComparison.Ordinal);
+        Assert.Contains("Gerant", html, StringComparison.Ordinal);
+        Assert.Contains("06 11 22 33 44", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Alice Martin", html, StringComparison.Ordinal);
+
+        // Mise à jour de la même fiche (pas de doublon) ; saisies refusées avec un message clair.
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/directory/person", new { email = "REMI.essai@perso.example", displayName = "Remi Essai", jobTitle = "Directeur" })).StatusCode);
+        JsonNode directory = JsonNode.Parse(await client.GetStringAsync("/api/directory"))!;
+        Assert.Single(directory.AsArray(), p => p!["email"]!.GetValue<string>().Equals("remi.essai@perso.example", StringComparison.OrdinalIgnoreCase));
+        foreach (object bad in new object[]
+        {
+            new { email = "remi.essai@perso.example", displayName = " " },
+            new { email = "pas-une-adresse", displayName = "Remi" },
+            new { email = "remi.essai@perso.example", displayName = "Remi", telephone = "<script>" },
+            new { email = "remi.essai@perso.example", displayName = new string('x', 101) },
+        })
+        {
+            HttpResponseMessage refused = await client.PostAsJsonAsync("/api/directory/person", bad);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+    }
 }

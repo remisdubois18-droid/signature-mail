@@ -310,7 +310,7 @@ public static class CsvDirectoryImporter
 
     private static bool IsFalse(string value) => Normalize(value) is "non" or "no" or "false" or "faux" or "0" or "inactif" or "desactive";
 
-    private static bool LooksLikeEmail(string value)
+    internal static bool LooksLikeEmail(string value)
     {
         int at = value.IndexOf('@', StringComparison.Ordinal);
         return at > 0 && at == value.LastIndexOf('@') && value.IndexOf('.', at) > at + 1 && !value.EndsWith('.') && value.Length <= 254

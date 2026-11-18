@@ -1,0 +1,31 @@
+﻿SIGNATURE MANAGER — POUR COMMENCER
+==================================
+
+Rien à installer : on lance les programmes d'un double-clic.
+Vous n'avez jamais à taper votre adresse e-mail : elle est lue dans votre Outlook.
+
+1. OUVRIR LA CONSOLE
+   Double-cliquez sur SignatureManager.exe.
+   Si Windows affiche un avertissement : « Informations complémentaires », puis « Exécuter quand même ».
+   Une fenêtre noire s'ouvre et la console s'affiche dans votre navigateur.
+   Laissez la fenêtre noire ouverte (la fermer arrête la console).
+
+2. VOIR VOTRE SIGNATURE DANS OUTLOOK (Outlook classique : menu « Fichier » en haut à gauche)
+   a. Dans la console, cliquez sur « Postes (Outlook) » dans le menu de gauche.
+   b. Double-cliquez sur SignatureManagerAgent.exe (même avertissement Windows).
+      Une 2e fenêtre noire s'ouvre : laissez-la ouverte.
+   c. Dans la console, votre adresse e-mail apparaît toute seule.
+      Tapez votre nom, puis cliquez sur « Installer dans mon Outlook ».
+   d. Quand la console affiche « Signature installée dans votre Outlook » :
+      fermez complètement Outlook, rouvrez-le, cliquez sur « Nouveau message ».
+   Votre signature actuelle n'est pas effacée.
+
+3. TOUT REMETTRE COMME AVANT
+   Fermez la fenêtre noire de l'agent, double-cliquez sur « Retirer la signature Outlook »,
+   puis fermez et rouvrez Outlook.
+
+Un problème ? Double-cliquez sur « Diagnostic agent » et envoyez le fichier
+diagnostic-agent.txt créé dans ce dossier, avec une capture d'écran.
+
+Guide complet (tous les essais : modèles, logo, règles, passerelle…) : LISEZMOI.md
+(clic droit > Ouvrir avec > Bloc-notes).

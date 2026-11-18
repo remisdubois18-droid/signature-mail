@@ -4,6 +4,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Modifié (2026-11-18) — essai de l'agent Outlook simplifié
+- Console, écran **Postes (Outlook)** : encadré **« Essayer dans votre Outlook »** en 3 étapes (agent détecté, signature choisie, Outlook rouvert), mis à jour tout seul. L'adresse est lue dans Outlook par l'agent ; l'utilisateur tape seulement son nom (fonction, société, téléphone facultatifs) ou choisit une personne de l'exemple ; le bouton **« Installer dans mon Outlook »** crée la fiche, publie et installe — plus besoin de « Publier » ni d'associer un compte à la main.
+- Agent : messages en clair avec l'étape suivante, affichés seulement quand ils changent ; vérification toutes les 10 s tant que la signature n'est pas en place ; retrouve la console même si elle a changé de port (adresse notée par la console).
+- Paquet Windows : fichier **COMMENCER ICI.txt** (démarrage en une page) ; guide réécrit (« En bref », étape 7, dépannage).
+
 ### Ajouté (2026-11-18, nuit) — signature tapée à la main
 - Passerelle : une signature écrite par l'utilisateur sous sa formule de politesse (« Cordialement, » puis nom, titre, téléphone…) est **remplacée** par la signature officielle quand c'est clairement une signature ; la formule est gardée ; au moindre doute, rien n'est retiré (signature ajoutée en dessous). HTML (Outlook, Gmail…) et texte brut, réponses comprises (historique intact). Désactivable : `--handwritten keep` / `SIGMGR_HANDWRITTEN=keep` (T-41).
 - Console : situation **« Signature tapée à la main »** dans Tester la passerelle (guide Windows, étape 2.3).

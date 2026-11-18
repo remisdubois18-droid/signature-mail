@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -41,6 +42,18 @@ public static class Program
         await using WebApplication app = ServerApp.Build(options);
         await app.StartAsync().ConfigureAwait(false);
         string url = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+
+        // L'agent Outlook du même PC retrouve ainsi la console, même si le port 5080 était pris.
+        try
+        {
+            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SignatureManager");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "console.url"), url);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // facultatif : l'agent essaie alors l'adresse par défaut
+        }
 
         Console.WriteLine("Signature Manager — mode poste (démonstration)");
         Console.WriteLine("Console : " + url);

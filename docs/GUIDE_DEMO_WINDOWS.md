@@ -2,12 +2,23 @@
 
 Version de démonstration locale (« mode poste »). La console ne touche **ni à votre messagerie, ni à Outlook** : tout reste sur votre PC et aucun message n'est envoyé. Seule l'étape 7, facultative, installe une signature dans votre Outlook (elle se retire en un double-clic).
 
+## En bref : deux programmes, rien à installer
+
+Le fichier téléchargé contient deux programmes. On les lance d'un double-clic, sans installation :
+
+| Programme | À quoi il sert |
+|---|---|
+| **SignatureManager.exe** | La **console** : le site (dans votre navigateur) où l'on crée les signatures, choisit qui reçoit quoi, et essaie la passerelle. |
+| **SignatureManagerAgent.exe** | Le **petit programme** qui pose la signature dans **votre Outlook** et la remet si on la modifie. Il n'y a rien à régler dedans : tout se fait depuis la console. |
+
+Vous n'avez **jamais à taper votre adresse e-mail** : l'agent la lit dans votre Outlook.
+
 > **Nouveau dans cette version** (18 novembre)
 > - **Votre logo depuis le PC** dans l'éditeur de modèles (étape 3.3), jusque dans Outlook (étape 7).
 > - **Onglet Expert (HTML)** pour modifier le code de la signature (étape 3.4).
 > - **Signature tapée à la main** remplacée par la signature officielle (étape 2.3).
 > - **Signatures temporaires** sur une période (étape 5).
-> - **Agent Outlook** : la signature directement dans votre Outlook 2019 (étape 7).
+> - **Agent Outlook** : la signature directement dans votre Outlook 2019, avec votre nom, en un bouton (étape 7).
 
 ## 1. Récupérer le fichier
 
@@ -29,7 +40,7 @@ L'outil démarre avec une société fictive, « Exemple SA » : 7 personnes, 3 m
 
 ## 3. Parcours de test conseillé (30 minutes)
 
-Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une capture d'écran.
+Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une capture d'écran. Les étapes sont indépendantes : **pour voir tout de suite votre signature dans Outlook, allez directement à l'étape 7.**
 
 > **Vous aviez déjà essayé une version précédente ?** Le programme reprend vos anciennes données. Pour retrouver exactement les résultats décrits ci-dessous, fermez la fenêtre noire, supprimez le dossier `%LOCALAPPDATA%\SignatureManager\poste` (collez ce chemin dans la barre d'adresse de l'Explorateur), puis relancez.
 
@@ -68,18 +79,28 @@ Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une
 1. Cliquez sur **Publier** en haut à droite → message « Version 1 publiée ».
 2. Menu **Publications** → **Télécharger le kit**. Le fichier `.zip` contient la publication signée, la clé qui permet de la vérifier et un mode d'emploi (`LISEZMOI.txt`). C'est ce fichier que l'informaticien du client installera sur la passerelle.
 
-**Étape 7 — La signature directement dans votre Outlook** (Outlook classique : menu « Fichier » en haut à gauche)
+**Étape 7 — Votre signature dans votre Outlook** (Outlook « classique » : celui qui a le menu **Fichier** en haut à gauche, comme votre Office 2019)
 
-L'agent installe la signature dans Outlook, la choisit par défaut pour les nouveaux messages et les réponses, et la remet en place si quelqu'un la modifie. Votre signature actuelle n'est **pas effacée** : elle reste dans la liste d'Outlook, et le fichier « Retirer la signature Outlook » rétablit vos réglages d'origine.
-1. Vérifiez qu'au moins une version est publiée (étape 6), et laissez la console ouverte.
-2. Dans le même dossier que SignatureManager.exe, double-cliquez sur **SignatureManagerAgent.exe** (même avertissement Windows : « Informations complémentaires » puis « Exécuter quand même »). Une deuxième fenêtre noire s'ouvre : laissez-la ouverte.
-3. Votre adresse personnelle n'est pas dans l'annuaire de démonstration : la fenêtre indique « inconnu de l'annuaire ». Dans la console, menu **Postes (Outlook)** : votre PC apparaît ; à côté de votre adresse, colonne « Signature à utiliser », choisissez par exemple **Alice Martin**.
-4. Dans la minute, la fenêtre de l'agent affiche « Signature « Signature Manager » installée ».
-5. **Fermez puis rouvrez Outlook**, cliquez sur **Nouveau message** → la signature d'Alice apparaît, avec le logo si vous l'avez ajouté à l'étape 3 (avant de publier). Faites aussi **Répondre** à un message.
-6. Essayez de la modifier : **Fichier → Options → Courrier → Signatures**, modifiez « Signature Manager », enregistrez → quelques secondes plus tard, la fenêtre de l'agent indique « remise en place ». Un nouveau message montre de nouveau la signature officielle.
-7. Pour tout remettre comme avant : fermez la fenêtre de l'agent, double-cliquez sur **Retirer la signature Outlook**, puis fermez et rouvrez Outlook.
+Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (et votre logo si vous l'avez ajouté à l'étape 3), en bas de chaque nouveau message dans Outlook. Votre signature actuelle n'est **pas effacée**.
 
-Si la signature n'apparaît pas, double-cliquez sur **Diagnostic agent** et envoyez-moi le fichier `diagnostic-agent.txt` créé dans le dossier : il indique ce que l'agent voit de votre Outlook (aucun mot de passe, aucun message).
+1. La console est ouverte. Cliquez sur **Postes (Outlook)** dans le menu de gauche. Un encadré **« Essayer dans votre Outlook »** affiche 3 étapes ; il se met à jour tout seul.
+2. Ouvrez le dossier où se trouve SignatureManager.exe et double-cliquez sur **SignatureManagerAgent.exe** (même avertissement Windows qu'au début : « Informations complémentaires » puis « Exécuter quand même »). Une deuxième fenêtre noire s'ouvre : **laissez-la ouverte** (vous pouvez la réduire).
+   → Dans la console, l'étape 1 devient verte (« Agent connecté ») et **votre adresse e-mail apparaît toute seule**.
+3. Étape 2 de l'encadré : tapez **votre nom et prénom** (la fonction, la société et le téléphone sont facultatifs), puis cliquez sur **Installer dans mon Outlook**.
+   → Une dizaine de secondes plus tard, l'encadré affiche **« Signature installée dans votre Outlook »**.
+4. **Fermez complètement Outlook, puis rouvrez-le.** Cliquez sur **Nouveau message** : votre signature est en bas. Elle est aussi utilisée quand vous répondez à un message.
+5. Facultatif — vérifier qu'elle est protégée : dans Outlook, **Fichier → Options → Courrier → Signatures**, modifiez « Signature Manager » et enregistrez. Quelques secondes plus tard, la fenêtre de l'agent indique « remise en place » : un nouveau message montre de nouveau la bonne signature.
+6. Facultatif — changer la signature : modifiez le modèle dans **Modèles** (par exemple la couleur), revenez dans **Postes (Outlook)** et cliquez de nouveau sur **Installer dans mon Outlook**, puis rouvrez Outlook.
+
+**Pour tout remettre comme avant** : fermez la fenêtre noire de l'agent, double-cliquez sur **Retirer la signature Outlook** (dans le même dossier), puis fermez et rouvrez Outlook. Vos réglages d'origine sont rétablis.
+
+**Si ça ne marche pas** :
+
+| Ce que vous voyez | Que faire |
+|---|---|
+| L'étape 1 reste « En attente de l'agent » | Vérifiez que la fenêtre noire de l'agent est ouverte et lisez son dernier message : il dit quoi faire. |
+| « Outlook classique est introuvable » | Vous utilisez peut-être le **nouvel Outlook** (interrupteur « Nouvel Outlook » en haut à droite) : il n'est pas encore pris en charge. Désactivez l'interrupteur pour revenir à Outlook classique. |
+| La signature n'apparaît pas dans Outlook | Outlook doit être **complètement** fermé puis rouvert (vérifiez qu'il n'est pas resté ouvert en bas à droite de l'écran). Sinon, double-cliquez sur **Diagnostic agent** et envoyez-moi le fichier `diagnostic-agent.txt` créé dans le dossier (il ne contient ni mot de passe ni message). |
 
 **Facultatif — Annuaire** : cliquez sur **Télécharger un fichier exemple**, ouvrez-le dans Excel, ajoutez des personnes fictives, enregistrez en CSV, puis importez-le.
 

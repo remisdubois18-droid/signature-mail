@@ -856,30 +856,155 @@ function since(iso) {
   return new Date(iso).toLocaleString('fr-FR');
 }
 
+// « Essayer dans votre Outlook » : parcours guidé en 3 étapes (agent détecté, signature choisie, Outlook rouvert).
+const trialForm = { mode: null, name: '', title: '', company: '', phone: '', person: '', busy: false, submittedAt: 0, account: null };
+
+function knownAddress(address) {
+  const a = (address || '').toLowerCase();
+  return state.directory.some((p) => p.email.toLowerCase() === a || (p.aliases || []).some((x) => x.toLowerCase() === a));
+}
+
+function trialCard(data, redraw) {
+  const { latestVersion, agents, mappings } = data;
+  const people = state.directory.filter((p) => p.enabled !== false && (p.kind || 'User') === 'User');
+  const agent = agents.slice().sort((a, b) => new Date(b.lastSeenUtc) - new Date(a.lastSeenUtc))[0];
+  const connected = Boolean(agent) && (Date.now() - new Date(agent.lastSeenUtc).getTime()) < 150000;
+  const account = agent && agent.accounts.length ? agent.accounts[0] : null;
+  const status = agent && account ? (agent.statuses || []).find((s) => s.account === account) : null;
+  const installed = Boolean(agent) && latestVersion > 0 && agent.appliedVersion === latestVersion && Boolean(status) && status.status === 'Installed';
+  const pending = !installed && trialForm.submittedAt > 0 && Date.now() - trialForm.submittedAt < 180000;
+
+  // Valeurs proposées : la fiche existante de cette adresse, ou la personne déjà associée.
+  if (account && trialForm.account !== account) {
+    trialForm.account = account;
+    const mine = state.directory.find((p) => p.email.toLowerCase() === account.toLowerCase());
+    const mapped = mappings[account] || mappings[account.toLowerCase()];
+    trialForm.mode = mapped ? 'example' : 'me';
+    trialForm.person = mapped || (people[0] && people[0].email) || '';
+    if (mine && mine.fields) {
+      trialForm.name = mine.fields.displayName || '';
+      trialForm.title = mine.fields.jobTitle || '';
+      trialForm.company = mine.fields.company || '';
+      trialForm.phone = mine.fields.telephone || '';
+    }
+  }
+
+  const step = (n, title, done, current, ...content) => h('li', { class: 'trial-step' + (done ? ' done' : '') + (current ? ' current' : '') },
+    h('div', { class: 'trial-num', text: done ? '✓' : String(n) }),
+    h('div', { class: 'stack trial-body' }, h('h3', { text: title }), ...content));
+
+  const input = (key, label, placeholder, required) => {
+    const el = h('input', { type: 'text', value: trialForm[key], placeholder, id: 'trial-' + key, required: required || undefined });
+    el.addEventListener('input', () => { trialForm[key] = el.value; });
+    return h('div', {}, h('label', { for: 'trial-' + key, text: label }), el);
+  };
+
+  async function install() {
+    if (trialForm.mode === 'me' && !trialForm.name.trim()) { toast('Indiquez votre nom et prénom.', true); return; }
+    trialForm.busy = true;
+    redraw(true);
+    const others = agent.accounts.filter((a) => a !== account);
+    let r;
+    if (trialForm.mode === 'me') {
+      r = await api('POST', '/api/directory/person', { email: account, displayName: trialForm.name, jobTitle: trialForm.title, company: trialForm.company, telephone: trialForm.phone });
+      for (const other of others.filter((a) => !knownAddress(a))) {
+        if (r.ok) r = await api('PUT', '/api/agents/mappings', { account: other, address: account });
+      }
+    } else {
+      r = { ok: true };
+      for (const a of agent.accounts) {
+        if (r.ok) r = await api('PUT', '/api/agents/mappings', { account: a, address: trialForm.person });
+      }
+    }
+    if (r.ok) r = await api('POST', '/api/publish');
+    trialForm.busy = false;
+    if (!r.ok) {
+      const issues = (r.data && r.data.issues) || [];
+      toast(((r.data && r.data.message) || 'Installation impossible.') + (issues.length ? ' ' + issues[0].message : ''), true);
+      redraw(true);
+      return;
+    }
+    trialForm.submittedAt = Date.now();
+    await loadAll();
+    await refreshStatus();
+    toast('C\'est parti : la signature arrive dans votre Outlook dans une dizaine de secondes.');
+    redraw(true);
+  }
+
+  let chooser;
+  if (!connected) {
+    chooser = [];
+  } else if (!agent.officeVersion) {
+    chooser = [h('p', { class: 'warning-box', text: 'Outlook classique est introuvable sur ce PC : l\'agent ne peut rien installer. (Le nouvel Outlook et Outlook sur le web ne sont pas encore pris en charge.)' })];
+  } else if (!account) {
+    chooser = [h('p', { class: 'warning-box', text: 'Aucun compte de messagerie trouvé dans Outlook. Ouvrez Outlook une fois avec votre compte, puis fermez et relancez l\'agent.' })];
+  } else {
+    const modeChoice = (value, label) => {
+      const radio = h('input', { type: 'radio', name: 'trial-mode', value, checked: trialForm.mode === value });
+      radio.addEventListener('change', () => { trialForm.mode = value; redraw(true); });
+      return h('label', { class: 'check' }, radio, label);
+    };
+    const select = h('select', { 'aria-label': 'Personne de l\'exemple' }, people.map((p) => h('option', { value: p.email, text: personName(p) })));
+    select.value = trialForm.person;
+    select.addEventListener('change', () => { trialForm.person = select.value; });
+    chooser = [
+      h('p', {}, 'Adresse trouvée dans votre Outlook : ', h('strong', { text: account }), ' — vous n\'avez rien à taper.'),
+      h('div', { class: 'row' }, modeChoice('me', 'Avec mon nom'), modeChoice('example', 'Avec la signature d\'une personne de l\'exemple')),
+      trialForm.mode === 'me'
+        ? h('div', { class: 'grid-fields' }, input('name', 'Nom et prénom', 'Marie Durand', true), input('title', 'Fonction (facultatif)', 'Directrice commerciale'),
+          input('company', 'Société (facultatif)', 'Ma Société'), input('phone', 'Téléphone (facultatif)', '06 12 34 56 78'))
+        : h('div', {}, h('label', { text: 'Personne' }), select),
+      h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'primary', id: 'trial-install', disabled: trialForm.busy || undefined, onclick: install, text: trialForm.busy ? 'Installation…' : 'Installer dans mon Outlook' }),
+        h('span', { class: 'muted small-text', text: 'Utilise le modèle « Signature classique » (avec votre logo si vous l\'avez ajouté). Après une modification de modèle, cliquez de nouveau ici.' })),
+    ];
+  }
+
+  return h('div', { class: 'card stack' },
+    h('h2', { text: 'Essayer dans votre Outlook' }),
+    h('p', { class: 'muted', text: 'Trois étapes ; cette page se met à jour toute seule. Votre signature actuelle n\'est pas effacée.' }),
+    h('ol', { class: 'trial-steps' },
+      step(1, 'Lancer l\'agent', connected, !connected,
+        connected
+          ? h('p', { class: 'ok-text', text: 'Agent connecté (' + agent.machine + ').' })
+          : h('div', { class: 'stack' },
+            h('p', { text: 'Dans le dossier où se trouve SignatureManager.exe, double-cliquez sur SignatureManagerAgent.exe. Si Windows affiche un avertissement : « Informations complémentaires » puis « Exécuter quand même ». Une fenêtre noire s\'ouvre : laissez-la ouverte.' }),
+            h('p', { class: 'muted', text: 'En attente de l\'agent…' }))),
+      step(2, 'Choisir la signature', installed, connected && !installed && !pending, ...chooser),
+      step(3, 'Rouvrir Outlook', false, installed || pending,
+        installed
+          ? h('div', { class: 'stack' },
+            h('p', { class: 'ok-box', text: 'Signature installée dans votre Outlook. Fermez complètement Outlook, rouvrez-le, puis cliquez sur « Nouveau message » : la signature est en bas. Elle est aussi utilisée pour les réponses.' }),
+            h('ul', { class: 'steps muted' },
+              h('li', { text: 'Essayez de la modifier (Fichier → Options → Courrier → Signatures, « Signature Manager ») : quelques secondes après, elle est remise en place.' }),
+              h('li', { text: 'Pour tout retirer : fermez la fenêtre noire de l\'agent, puis double-cliquez sur « Retirer la signature Outlook » dans le dossier, et rouvrez Outlook.' })))
+          : pending
+            ? h('p', { text: 'Installation en cours : l\'agent récupère la signature (une dizaine de secondes)…' })
+            : h('p', { class: 'muted', text: 'Après l\'étape 2.' }))));
+}
+
 async function renderAgents(main) {
-  const people = state.directory.filter((p) => p.enabled !== false);
   const head = h('div', { class: 'page-head' }, h('div', {},
     h('h1', { text: 'Postes (Outlook)' }),
-    h('p', { class: 'muted', text: 'L\'agent installe la signature directement dans Outlook classique pour Windows, la définit par défaut pour les nouveaux messages et les réponses, et la remet en place si quelqu\'un la modifie. Il applique la dernière version publiée.' })));
+    h('p', { class: 'muted', text: 'L\'agent installe la signature directement dans Outlook classique pour Windows, la choisit pour les nouveaux messages et les réponses, et la remet en place si quelqu\'un la modifie.' })));
+  const trial = h('div');
   const body = h('div', { class: 'stack' });
-  main.replaceChildren(head, body);
+  main.replaceChildren(head, trial, body);
 
-  const draw = async () => {
-    // Pas de rafraîchissement pendant qu'une liste est utilisée.
-    if (document.activeElement && document.activeElement.tagName === 'SELECT' && body.contains(document.activeElement)) return;
+  const draw = async (force = false) => {
+    // Pas de rafraîchissement pendant une saisie ou un choix dans une liste.
+    const active = document.activeElement;
+    if (!force && active && ['SELECT', 'INPUT'].includes(active.tagName) && main.contains(active)) return;
     const res = await api('GET', '/api/agents');
     if (!res.ok) return;
     const { latestVersion, agents, mappings } = res.data;
+    const people = state.directory.filter((p) => p.enabled !== false);
+    trial.replaceChildren(trialCard(res.data, draw));
     if (!agents.length) {
-      body.replaceChildren(h('div', { class: 'card stack' },
-        h('h2', { text: 'Aucun poste pour l\'instant' }),
-        h('ol', { class: 'steps' },
-          h('li', { text: 'Publiez une version (bouton « Publier » en haut à droite).' }),
-          h('li', { text: 'Sur ce PC, double-cliquez sur SignatureManagerAgent.exe (dans le même dossier que SignatureManager.exe), en laissant la console ouverte.' }),
-          h('li', { text: 'Le poste apparaît ici en quelques secondes ; ouvrez ensuite un nouveau message dans Outlook.' }))));
+      body.replaceChildren();
       return;
     }
-    body.replaceChildren(...agents.map((agent) => {
+    body.replaceChildren(h('h2', { text: 'Détail des postes' }), ...agents.map((agent) => {
       const upToDate = latestVersion > 0 && agent.appliedVersion === latestVersion;
       const versionPill = latestVersion === 0
         ? h('span', { class: 'pill warning', text: 'Rien de publié' })
@@ -915,7 +1040,7 @@ async function renderAgents(main) {
     }));
   };
   await draw();
-  viewTimer = setInterval(draw, 5000);
+  viewTimer = setInterval(draw, 4000);
 }
 
 // ---------- vue : publications ----------

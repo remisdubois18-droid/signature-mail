@@ -57,15 +57,49 @@ public static class Program
         Directory.CreateDirectory(state);
         logFile = Path.Combine(state, "agent.log");
         var host = new WindowsOutlookHost();
-        var serverUri = new Uri(options.GetValueOrDefault("serveur") ?? "http://127.0.0.1:5080");
+        bool explicitServer = options.ContainsKey("serveur");
+        Uri serverUri = explicitServer ? new Uri(options["serveur"]) : LocalConsole();
 
         if (options.ContainsKey("diagnostic"))
         {
             return Diagnostic(host, state, serverUri);
         }
 
-        using var server = new HttpAgentServer(serverUri, TimeSpan.FromSeconds(15));
+        var server = new HttpAgentServer(serverUri, TimeSpan.FromSeconds(15));
         var runner = new AgentRunner(host, server, state, Log);
+        try
+        {
+            return Loop(options, host, state, ref server, ref runner, serverUri, explicitServer);
+        }
+        finally
+        {
+            server.Dispose();
+        }
+    }
+
+    /// <summary>Adresse de la console de ce PC : notée par SignatureManager.exe au démarrage, sinon l'adresse par défaut.</summary>
+    private static Uri LocalConsole()
+    {
+        try
+        {
+            string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SignatureManager", "console.url");
+            if (File.Exists(file) && Uri.TryCreate(File.ReadAllText(file).Trim(), UriKind.Absolute, out Uri? uri)
+                && uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)
+            {
+                return uri;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // adresse par défaut
+        }
+
+        return new Uri("http://127.0.0.1:5080");
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static int Loop(Dictionary<string, string> options, WindowsOutlookHost host, string state, ref HttpAgentServer server, ref AgentRunner runner, Uri serverUri, bool explicitServer)
+    {
         if (options.ContainsKey("desinstaller"))
         {
             runner.Uninstall();
@@ -80,8 +114,10 @@ public static class Program
         }
 
         int interval = int.Parse(options.GetValueOrDefault("intervalle") ?? "60", CultureInfo.InvariantCulture);
-        Console.WriteLine("Agent Signature Manager — console : " + serverUri + " — vérification toutes les " + interval + " s.");
-        Console.WriteLine("Laissez cette fenêtre ouverte. Pour arrêter : fermez-la ou appuyez sur Ctrl+C.");
+        // Tant que la signature n'est pas en place (console fermée, rien choisi), vérification plus fréquente.
+        int quick = Math.Min(10, interval);
+        Console.WriteLine("Agent Signature Manager (console : " + serverUri + ")");
+        Console.WriteLine("Laissez cette fenêtre ouverte (vous pouvez la réduire). Pour arrêter : fermez-la.");
         Console.WriteLine();
         using var stop = new ManualResetEvent(false);
         using var changed = new AutoResetEvent(false);
@@ -97,18 +133,33 @@ public static class Program
         watcher.Renamed += (_, _) => changed.Set();
 
         bool contactConsole = true;
+        bool waiting = true;
         while (true)
         {
             try
             {
-                Summary(runner.RunCycle(contactConsole));
+                CycleReport report = runner.RunCycle(contactConsole);
+                if (!report.ConsoleReached && contactConsole && !explicitServer && LocalConsole() is var found && found != serverUri)
+                {
+                    // Console relancée sur une autre adresse : on la rejoint aussitôt.
+                    serverUri = found;
+                    server.Dispose();
+                    server = new HttpAgentServer(serverUri, TimeSpan.FromSeconds(15));
+                    runner = new AgentRunner(host, server, state, Log);
+                    Log("Console trouvée à l'adresse " + serverUri + ".");
+                    report = runner.RunCycle();
+                }
+
+                Guide(report);
+                waiting = !report.ConsoleReached || report.AppliedVersion == 0 || report.Accounts.Count == 0
+                    || report.Accounts.Any(a => a.Status == AgentAccountState.Unknown);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 Log("Erreur pendant la vérification (" + ex.GetType().Name + ") : " + ex.Message + " — nouvel essai au prochain cycle.");
             }
 
-            int signal = WaitHandle.WaitAny([stop, changed], TimeSpan.FromSeconds(interval));
+            int signal = WaitHandle.WaitAny([stop, changed], TimeSpan.FromSeconds(waiting ? quick : interval));
             if (signal == 0)
             {
                 Log("Agent arrêté.");
@@ -145,6 +196,45 @@ public static class Program
         Console.WriteLine("  Console                  : " + serverUri);
         Console.WriteLine("  Dossier de l'agent       : " + state);
         return 0;
+    }
+
+    private static string? lastGuidance;
+
+    /// <summary>Ce que voit l'utilisateur dans la fenêtre : l'état et l'étape suivante, affichés seulement quand ils changent.</summary>
+    private static void Guide(CycleReport report)
+    {
+        List<AgentAccountStatus> installed = [.. report.Accounts.Where(a => a.Status == AgentAccountState.Installed)];
+        string next = "dans la console (fenêtre du navigateur), menu « Postes (Outlook) », bouton « Installer dans mon Outlook ».";
+        string message;
+        if (!report.ConsoleReached && report.AppliedVersion == 0)
+        {
+            message = "La console ne répond pas : lancez SignatureManager.exe (même dossier) et laissez sa fenêtre ouverte. Nouvel essai toutes les 10 secondes.";
+        }
+        else if (report.Accounts.Count == 0)
+        {
+            message = "Aucun compte de messagerie trouvé dans Outlook classique sur ce PC. Ouvrez Outlook une fois avec votre compte, puis relancez l'agent.";
+        }
+        else if (installed.Count > 0)
+        {
+            message = "C'est fait : signature installée dans Outlook pour " + string.Join(", ", installed.Select(a => a.Account))
+                + ". Fermez complètement Outlook, rouvrez-le, puis cliquez sur « Nouveau message »."
+                + (report.ConsoleReached ? string.Empty : " (Console fermée : la signature reste en place et protégée.)");
+        }
+        else if (report.Accounts.All(a => a.Status == AgentAccountState.NoSignature))
+        {
+            message = "La règle de cette adresse est « aucune signature » : rien n'est installé. Pour en changer : " + next;
+        }
+        else
+        {
+            message = "Agent connecté. Adresse trouvée dans votre Outlook : " + string.Join(", ", report.Accounts.Select(a => a.Account))
+                + ". Étape suivante : " + next;
+        }
+
+        if (message != lastGuidance)
+        {
+            lastGuidance = message;
+            Log(message);
+        }
     }
 
     private static void Summary(CycleReport report)

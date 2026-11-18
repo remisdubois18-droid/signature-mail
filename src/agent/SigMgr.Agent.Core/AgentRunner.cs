@@ -29,6 +29,7 @@ public sealed class AgentRunner
     private readonly PackageStore store;
     private readonly SignatureInstaller installer;
     private readonly TimeProvider clock;
+    private bool consoleWasReached = true;
 
     /// <param name="clock">Horloge des signatures temporaires (tests).</param>
     public AgentRunner(IOutlookHost host, IAgentServer server, string stateDirectory, Action<string> log, TimeProvider? clock = null)
@@ -106,11 +107,17 @@ public sealed class AgentRunner
                 state.InstallationId = bootstrap.InstallationId;
                 state.PublicKey = bootstrap.PublicKey;
                 state.Save(stateDirectory);
-                log("Console reconnue (clé de publication " + bootstrap.PublicKey.KeyId + ") : seules ses publications signées seront acceptées.");
+                log("Console reconnue : l'agent n'acceptera que les signatures publiées par cette console (clé " + bootstrap.PublicKey.KeyId + ").");
             }
 
             long active = store.ReadActiveVersion() ?? 0;
             AgentConfiguration config = server.CheckIn(new AgentCheckIn(state.AgentId, Environment.MachineName, Environment.UserName, host.OfficeVersion, accounts, active));
+            if (!consoleWasReached)
+            {
+                log("Console de nouveau jointe.");
+            }
+
+            consoleWasReached = true;
             state.Mappings = new Dictionary<string, string>(config.Mappings, StringComparer.OrdinalIgnoreCase);
             if (config.LatestVersion > active)
             {
@@ -121,7 +128,13 @@ public sealed class AgentRunner
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Threading.Tasks.TaskCanceledException or IOException or JsonException or InvalidDataException)
         {
-            log("Console injoignable (" + ex.GetType().Name + ") : la dernière publication reçue reste appliquée.");
+            // Une seule fois par coupure : la fenêtre de l'agent ne se remplit pas pendant que la console est fermée.
+            if (consoleWasReached)
+            {
+                log("Console injoignable (" + ex.GetType().Name + ") : la dernière publication reçue reste appliquée.");
+            }
+
+            consoleWasReached = false;
             return false;
         }
     }

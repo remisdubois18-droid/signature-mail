@@ -110,7 +110,10 @@ jobs:
             New-ItemProperty -Path $accountKey -Name 'Account Name' -PropertyType Binary -Value ([System.Text.Encoding]::Unicode.GetBytes("alice.martin@exemple.fr`0")) -Force | Out-Null
             Set-ItemProperty -Path $outlookKey -Name 'DefaultProfile' -Value 'Essai'
             $agentState = Join-Path $env:RUNNER_TEMP 'agent-state'
-            & app\SignatureManagerAgent.exe --une-fois --serveur http://127.0.0.1:5099 --etat $agentState
+            # Sans --serveur, comme un double-clic : l'agent retrouve la console grâce à l'adresse qu'elle a notée (port 5099 ici).
+            $consoleUrl = Get-Content (Join-Path $env:LOCALAPPDATA 'SignatureManager\console.url') -Raw
+            if ($consoleUrl.Trim() -ne 'http://127.0.0.1:5099') { throw "Adresse de la console non notée ($consoleUrl)." }
+            & app\SignatureManagerAgent.exe --une-fois --etat $agentState
             if ($LASTEXITCODE -ne 0) { throw "Agent en échec ($LASTEXITCODE)." }
             $htm = Join-Path $env:APPDATA 'Microsoft\Signatures\Signature Manager.htm'
             if (-not (Test-Path $htm) -or (Get-Content $htm -Raw -Encoding utf8) -notmatch 'Alice Martin') { throw 'Signature non installée dans le dossier d''Outlook.' }

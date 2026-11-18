@@ -31,7 +31,7 @@ dotnet publish "$ROOT/src/agent/SigMgr.Agent" -c Release -p:SigMgrRuntime=win-x6
 
 cp "$OUT/publish-win-x64/SignatureManager.exe" "$STAGE/"
 cp "$OUT/publish-agent-win-x64/SignatureManagerAgent.exe" "$STAGE/"
-cp "$ROOT/deploy/windows/"*.cmd "$STAGE/"
+cp "$ROOT/deploy/windows/"*.cmd "$ROOT/deploy/windows/"*.txt "$STAGE/"
 cp "$ROOT/docs/GUIDE_DEMO_WINDOWS.md" "$STAGE/LISEZMOI.md"
 {
   echo "Composants tiers inclus dans SignatureManager.exe"
@@ -45,5 +45,5 @@ cp "$ROOT/docs/GUIDE_DEMO_WINDOWS.md" "$STAGE/LISEZMOI.md"
   echo "Registre complet : docs/legal/third-party-registry.yaml dans le dépôt source."
 } > "$STAGE/LICENCES-TIERS.txt"
 
-(cd "$STAGE" && sha256sum SignatureManager.exe SignatureManagerAgent.exe ./*.cmd LISEZMOI.md LICENCES-TIERS.txt > SHA256SUMS.txt)
+(cd "$STAGE" && sha256sum SignatureManager.exe SignatureManagerAgent.exe ./*.cmd "COMMENCER ICI.txt" LISEZMOI.md LICENCES-TIERS.txt > SHA256SUMS.txt)
 echo "Paquet prêt : $STAGE"
