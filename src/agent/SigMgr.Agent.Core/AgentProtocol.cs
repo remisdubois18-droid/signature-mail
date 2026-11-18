@@ -14,7 +14,11 @@ public sealed record AgentPublicKey(string KeyId, string X, string Y);
 public sealed record AgentCheckIn(string AgentId, string Machine, string User, string? OfficeVersion, IReadOnlyList<string> Accounts, long ActiveVersion);
 
 /// <summary>Réponse de la console : dernière version publiée et correspondances de comptes (compte Outlook → adresse de l'annuaire).</summary>
-public sealed record AgentConfiguration(long LatestVersion, IReadOnlyDictionary<string, string> Mappings);
+public sealed record AgentConfiguration(long LatestVersion, IReadOnlyDictionary<string, string> Mappings)
+{
+    /// <summary>Mode strict : masquer dans Outlook les autres signatures de l'utilisateur (mises de côté, jamais effacées).</summary>
+    public bool HideOtherSignatures { get; init; }
+}
 
 public static class AgentAccountState
 {

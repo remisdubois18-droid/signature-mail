@@ -253,6 +253,7 @@ async function renderResult(main) {
 const SCENARIOS = [
   { id: 'new', label: 'Nouveau message', help: 'L\'utilisateur écrit sans mettre de signature.' },
   { id: 'modified', label: 'Signature modifiée à la main', help: 'L\'utilisateur a retouché sa signature (titre changé).' },
+  { id: 'outlook', label: 'Ancienne signature choisie dans Outlook', help: 'L\'utilisateur a effacé la signature officielle et choisi son ancienne signature dans le menu « Signature » d\'Outlook.' },
   { id: 'handwritten', label: 'Signature tapée à la main', help: 'L\'utilisateur a écrit sa propre signature sous « Cordialement » (autre titre, autre numéro).' },
   { id: 'reply', label: 'Réponse à un client', help: 'Réponse avec l\'historique du message d\'origine.' },
   { id: 'protected', label: 'Message signé numériquement', help: 'Message protégé (S/MIME) : il ne doit jamais être modifié.' },
@@ -866,6 +867,7 @@ function knownAddress(address) {
 
 function trialCard(data, redraw) {
   const { latestVersion, agents, mappings } = data;
+  const settings = data.settings || { hideOtherSignatures: false };
   const people = state.directory.filter((p) => p.enabled !== false && (p.kind || 'User') === 'User');
   const agent = agents.slice().sort((a, b) => new Date(b.lastSeenUtc) - new Date(a.lastSeenUtc))[0];
   const connected = Boolean(agent) && (Date.now() - new Date(agent.lastSeenUtc).getTime()) < 150000;
@@ -977,10 +979,26 @@ function trialCard(data, redraw) {
             h('p', { class: 'ok-box', text: 'Signature installée dans votre Outlook. Fermez complètement Outlook, rouvrez-le, puis cliquez sur « Nouveau message » : la signature est en bas. Elle est aussi utilisée pour les réponses.' }),
             h('ul', { class: 'steps muted' },
               h('li', { text: 'Essayez de la modifier (Fichier → Options → Courrier → Signatures, « Signature Manager ») : quelques secondes après, elle est remise en place.' }),
-              h('li', { text: 'Pour tout retirer : fermez la fenêtre noire de l\'agent, puis double-cliquez sur « Retirer la signature Outlook » dans le dossier, et rouvrez Outlook.' })))
+              h('li', { text: 'Pour tout retirer : fermez la fenêtre noire de l\'agent, puis double-cliquez sur « Retirer la signature Outlook » dans le dossier, et rouvrez Outlook.' })),
+            strictToggle(settings, redraw))
           : pending
             ? h('p', { text: 'Installation en cours : l\'agent récupère la signature (une dizaine de secondes)…' })
             : h('p', { class: 'muted', text: 'Après l\'étape 2.' }))));
+}
+
+// Mode strict : l'agent retire de la liste d'Outlook les autres signatures (mises de côté, jamais effacées).
+function strictToggle(settings, redraw) {
+  const box = h('input', { type: 'checkbox', id: 'strict-mode', checked: Boolean(settings.hideOtherSignatures) });
+  box.addEventListener('change', async () => {
+    const r = await api('PUT', '/api/agents/settings', { hideOtherSignatures: box.checked });
+    toast(!r.ok ? 'Réglage impossible.' : box.checked
+      ? 'Mode strict activé : vos autres signatures disparaissent de la liste d\'Outlook dans quelques secondes (rouvrez Outlook).'
+      : 'Mode strict désactivé : vos autres signatures reviennent dans Outlook dans quelques secondes (rouvrez Outlook).', !r.ok);
+    redraw(true);
+  });
+  return h('div', { class: 'strict-box stack' },
+    h('label', { class: 'check', for: 'strict-mode' }, box, h('strong', { text: 'Mode strict : empêcher de choisir une autre signature dans Outlook' })),
+    h('p', { class: 'muted small-text', text: 'Vos autres signatures sont retirées de la liste d\'Outlook : on ne peut plus les choisir. Elles ne sont pas effacées : elles sont mises de côté et reviennent quand vous décochez cette case ou retirez l\'agent. Effacer la signature à la main dans un message reste possible : c\'est la passerelle, à l\'envoi, qui la remet.' }));
 }
 
 async function renderAgents(main) {

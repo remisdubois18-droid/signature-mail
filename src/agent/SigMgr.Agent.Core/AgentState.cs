@@ -33,6 +33,12 @@ public sealed class AgentState
 
     public int CorrectionsTotal { get; set; }
 
+    /// <summary>Mode strict demandé par la console (dernière valeur reçue, appliquée aussi hors ligne).</summary>
+    public bool HideOtherSignatures { get; set; }
+
+    /// <summary>Dossiers où des signatures de l'utilisateur ont été mises de côté (à restaurer).</summary>
+    public List<string> HiddenSignatures { get; set; } = [];
+
     public static AgentState Load(string directory)
     {
         string path = Path.Combine(directory, FileName);

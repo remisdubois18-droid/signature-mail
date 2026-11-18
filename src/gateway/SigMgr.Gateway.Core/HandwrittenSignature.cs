@@ -68,6 +68,39 @@ internal static partial class HandwrittenSignature
     [GeneratedRegex(@"<!--.*?-->", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex CommentPattern();
 
+    /// <summary>Repère posé par l'éditeur d'Outlook classique au début de la signature qu'il insère (signet « _MailAutoSig »).</summary>
+    [GeneratedRegex(@"<a\b[^>]*\bname\s*=\s*[""']?_MailAutoSig\b[^>]*>", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex OutlookSignatureAnchor();
+
+    public const int MaxOutlookSignatureLines = 25;
+    public const int MaxOutlookSignatureLength = 2500;
+
+    /// <summary>
+    /// Signature insérée par Outlook classique (choisie dans son menu « Signature ») : du repère « _MailAutoSig » jusqu'à
+    /// l'historique ou la fin du message (logo et lignes vides de l'ancienne signature compris). Prudence : un seul repère dans tout le message (pas celui d'un message cité),
+    /// 25 lignes et 2 500 caractères au plus ; sinon <c>null</c> et rien n'est retiré.
+    /// </summary>
+    public static (int Start, int TextEnd, int End)? FindOutlookSignature(string html, string zone, IReadOnlyList<Line> zoneLines)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        ArgumentNullException.ThrowIfNull(zone);
+        ArgumentNullException.ThrowIfNull(zoneLines);
+        MatchCollection anchors = OutlookSignatureAnchor().Matches(html);
+        if (anchors.Count != 1 || anchors[0].Index >= zone.Length)
+        {
+            return null;
+        }
+
+        int start = anchors[0].Index;
+        List<Line> after = [.. zoneLines.Where(l => l.End > start)];
+        if (after.Count == 0 || after.Count > MaxOutlookSignatureLines || after.Sum(l => l.Text.Length) > MaxOutlookSignatureLength)
+        {
+            return null;
+        }
+
+        return (start, after[^1].End, zone.Length);
+    }
+
     /// <summary>Ligne de texte visible et sa position dans le source (premier et dernier caractère visibles).</summary>
     public sealed record Line(string Text, int Start, int End);
 
@@ -181,11 +214,18 @@ internal static partial class HandwrittenSignature
     /// en gardant des balises équilibrées : les éléments fermés dans la portion retirée sont refermés avant le
     /// remplacement, ceux qui y sont ouverts sont rouverts après (la signature n'hérite pas d'un gras, d'un lien…).
     /// </summary>
-    public static string ReplaceBalanced(string html, int start, int end, string replacement)
+    /// <param name="closeAfterFrom">
+    /// Position à partir de laquelle les éléments refermés (ouverts avant la portion, comme le cadre de page d'Outlook) le
+    /// sont <b>après</b> le remplacement : la signature reste à l'intérieur du même cadre.
+    /// </param>
+    public static string ReplaceBalanced(string html, int start, int end, string replacement, int? closeAfterFrom = null)
     {
         ArgumentNullException.ThrowIfNull(html);
-        string removed = CommentPattern().Replace(html[start..end], string.Empty);
+        // Commentaires neutralisés à longueur égale : les positions restent celles du HTML d'origine.
+        string removed = CommentPattern().Replace(html[start..end], m => new string(' ', m.Length));
+        int split = (closeAfterFrom ?? end) - start;
         var closers = new StringBuilder();
+        var trailingClosers = new StringBuilder();
         var open = new List<(string Name, string Tag)>();
         foreach (Match m in TagPattern().Matches(removed))
         {
@@ -208,11 +248,11 @@ internal static partial class HandwrittenSignature
             }
             else
             {
-                closers.Append("</").Append(name).Append('>');
+                (m.Index >= split ? trailingClosers : closers).Append("</").Append(name).Append('>');
             }
         }
 
-        return html[..start] + closers + replacement + string.Concat(open.Select(o => o.Tag)) + html[end..];
+        return html[..start] + closers + replacement + trailingClosers + string.Concat(open.Select(o => o.Tag)) + html[end..];
     }
 
     private static bool LooksLikeSignature(IReadOnlyList<string> lines, int first, int last, string official)

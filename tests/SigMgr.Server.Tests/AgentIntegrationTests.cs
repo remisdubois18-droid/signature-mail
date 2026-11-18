@@ -329,4 +329,86 @@ public sealed class AgentIntegrationTests
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         }
     }
+
+    [Fact]
+    public async Task Mode_strict_masque_les_autres_signatures_sans_les_effacer()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        using HttpClient client = server.Client();
+        await Publish(server);
+        var outlook = new FakeOutlook { Accounts = { "alice.martin@exemple.fr" } };
+        Directory.CreateDirectory(outlook.SignaturesDirectory);
+        string signatures = outlook.SignaturesDirectory;
+        File.WriteAllText(Path.Combine(signatures, "Perso.htm"), "<p>Ancienne signature</p>");
+        File.WriteAllText(Path.Combine(signatures, "Perso.txt"), "Ancienne signature");
+        Directory.CreateDirectory(Path.Combine(signatures, "Perso_fichiers"));
+        File.WriteAllBytes(Path.Combine(signatures, "Perso_fichiers", "image001.png"), [1, 2, 3]);
+        File.WriteAllText(Path.Combine(signatures, "Perso_2.htm"), "<p>Autre</p>");
+        Directory.CreateDirectory(Path.Combine(signatures, "Perso_2_files"));
+        var log = new List<string>();
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+        var runner = new AgentRunner(outlook, http, StateDirectory(), log.Add);
+
+        // Sans mode strict : rien n'est touché.
+        runner.RunCycle();
+        Assert.True(File.Exists(Path.Combine(signatures, "Perso.htm")));
+
+        // Mode strict : les autres signatures quittent la liste d'Outlook, avec leurs dossiers d'images, sans rien effacer.
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/agents/settings", new { hideOtherSignatures = true })).StatusCode);
+        Assert.True(JsonNode.Parse(await client.GetStringAsync("/api/agents"))!["settings"]!["hideOtherSignatures"]!.GetValue<bool>());
+        runner.RunCycle();
+        Assert.Equal([SignatureInstaller.BaseName + ".htm", SignatureInstaller.BaseName + ".txt"], Directory.GetFiles(signatures).Select(Path.GetFileName).Order().ToArray());
+        Assert.Empty(Directory.GetDirectories(signatures));
+        string hidden = runner.HiddenSignaturesRoot;
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(hidden, "Perso", "Perso_fichiers", "image001.png")));
+        Assert.True(Directory.Exists(Path.Combine(hidden, "Perso_2", "Perso_2_files")));
+        Assert.Contains(log, l => l.Contains("« Perso » masquée", StringComparison.Ordinal));
+
+        // Une nouvelle signature créée ensuite est masquée à son tour (dossier distinct si le nom est repris).
+        File.WriteAllText(Path.Combine(signatures, "Perso.htm"), "<p>Recréée</p>");
+        runner.RunCycle(contactConsole: false);
+        Assert.False(File.Exists(Path.Combine(signatures, "Perso.htm")));
+        Assert.Equal("<p>Recréée</p>", File.ReadAllText(Path.Combine(hidden, "Perso (2)", "Perso.htm")));
+
+        // Mode strict désactivé : tout revient ; la version recréée, dont le nom est déjà pris, reste de côté (pas d'écrasement).
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/agents/settings", new { hideOtherSignatures = false })).StatusCode);
+        runner.RunCycle();
+        Assert.Equal("<p>Ancienne signature</p>", File.ReadAllText(Path.Combine(signatures, "Perso.htm")));
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(Path.Combine(signatures, "Perso_fichiers", "image001.png")));
+        Assert.True(File.Exists(Path.Combine(signatures, "Perso_2.htm")));
+        Assert.True(File.Exists(Path.Combine(hidden, "Perso (2)", "Perso.htm")));
+
+        // Désinstallation : ce qui reste de côté est conservé (jamais effacé).
+        runner.Uninstall();
+        Assert.True(File.Exists(Path.Combine(hidden, "Perso (2)", "Perso.htm")));
+        Assert.True(File.Exists(Path.Combine(signatures, "Perso.htm")));
+    }
+
+    [Fact]
+    public async Task Mode_strict_rien_n_est_masque_sans_signature_officielle_et_desinstallation_restaure()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        using HttpClient client = server.Client();
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/agents/settings", new { hideOtherSignatures = true })).StatusCode);
+        var outlook = new FakeOutlook { Accounts = { "inconnu@perso.example" } };
+        Directory.CreateDirectory(outlook.SignaturesDirectory);
+        File.WriteAllText(Path.Combine(outlook.SignaturesDirectory, "Perso.htm"), "<p>Ancienne</p>");
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+        var runner = new AgentRunner(outlook, http, StateDirectory(), _ => { });
+
+        // Compte hors annuaire : aucune signature officielle installée, donc rien n'est masqué (jamais laisser sans signature).
+        await Publish(server);
+        runner.RunCycle();
+        Assert.True(File.Exists(Path.Combine(outlook.SignaturesDirectory, "Perso.htm")));
+
+        // Une fois la signature officielle en place, l'ancienne est masquée ; la désinstallation la remet.
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/agents/mappings", new { account = "inconnu@perso.example", address = "alice.martin@exemple.fr" })).StatusCode);
+        runner.RunCycle();
+        Assert.False(File.Exists(Path.Combine(outlook.SignaturesDirectory, "Perso.htm")));
+        runner.Uninstall();
+        Assert.Equal("<p>Ancienne</p>", File.ReadAllText(Path.Combine(outlook.SignaturesDirectory, "Perso.htm")));
+        Assert.False(Directory.Exists(runner.HiddenSignaturesRoot));
+    }
 }

@@ -332,7 +332,14 @@ public static class ServerApp
             LatestVersion = store.Info.LastPublishedVersion,
             Agents = store.GetAgents().OrderByDescending(a => a.LastSeenUtc),
             Mappings = store.GetAccountMappings(),
+            Settings = store.GetAgentSettings(),
         }));
+
+        api.MapPut("/agents/settings", async (AgentSettings settings, WorkspaceStore store) =>
+        {
+            await store.SetAgentSettingsAsync(settings).ConfigureAwait(false);
+            return Results.Ok(settings);
+        });
 
         api.MapPut("/agents/mappings", async (AccountMappingRequest request, WorkspaceStore store) =>
         {

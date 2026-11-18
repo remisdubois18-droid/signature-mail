@@ -16,6 +16,7 @@ Logiciel de l'utilisateur ──► Plateforme (M365, Google, Exchange…) ─�
 
 - **Fail-open** : si le module de signature est arrêté, bloqué ou en erreur, Postfix transmet le message **sans le modifier**. Aucun courrier n'est perdu ni bloqué à cause de la passerelle.
 - **Jamais de relais ouvert** : la passerelle n'accepte que les serveurs autorisés (adresses IP), les domaines expéditeurs du client, et — par défaut — les messages portant le **jeton de soumission** secret (section 6).
+- **Ancienne signature choisie dans Outlook classique** (menu « Signature ») : reconnue grâce au repère que l'éditeur d'Outlook pose au début de la signature insérée (`_MailAutoSig`) et remplacée par la signature officielle, logo compris ; seulement si ce repère est unique dans le message et suivi de 25 lignes au plus. Désactivable avec le réglage suivant.
 - **Signature tapée à la main** : remplacée par la signature officielle seulement si c'est clairement une signature (formule de politesse seule sur sa ligne, puis 1 à 8 lignes courtes avec le nom de la personne ou des coordonnées, sans question ni phrase) ; la formule est gardée. Au moindre doute, rien n'est retiré. Désactivable : `SIGMGR_HANDWRITTEN=keep`.
 - **Messages jamais modifiés** : messages signés ou chiffrés (S/MIME, PGP), rapports de remise, invitations de calendrier, réponses automatiques, messages trop volumineux. Les pièces jointes ne sont jamais touchées (contrôle octet par octet).
 

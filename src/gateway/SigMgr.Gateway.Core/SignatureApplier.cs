@@ -53,6 +53,9 @@ public enum ApplyOutcome
 
     /// <summary>Signature tapée à la main (après « Cordialement »…) remplacée par la signature officielle.</summary>
     ReplacedHandwritten,
+
+    /// <summary>Autre signature choisie dans Outlook (menu « Signature ») remplacée par la signature officielle.</summary>
+    ReplacedOutlookSignature,
 }
 
 public sealed class ApplyResult
@@ -93,7 +96,10 @@ public sealed class SignatureApplierOptions
     /// <summary>Jeton de soumission exigé (T-33) ; <c>null</c> = relais autorisé sur la seule base de Postfix (IP, certificat).</summary>
     public SubmissionToken? SubmissionToken { get; set; }
 
-    /// <summary>Remplacer une signature tapée à la main quand c'est clairement une signature (voir <see cref="HandwrittenSignature"/>).</summary>
+    /// <summary>
+    /// Remplacer une signature personnelle : tapée à la main quand c'est clairement une signature, ou choisie dans le menu
+    /// « Signature » d'Outlook classique (voir <see cref="HandwrittenSignature"/>). Sinon, la signature officielle est ajoutée en dessous.
+    /// </summary>
     public bool ReplaceHandwritten { get; set; } = true;
 }
 
@@ -323,9 +329,16 @@ public sealed class SignatureApplier
         }
 
         ApplyOutcome outcome = htmlDecision == Decision.Replace || textDecision == Decision.Replace ? ApplyOutcome.Replaced
+            : htmlDecision == Decision.ReplaceOutlookSignature ? ApplyOutcome.ReplacedOutlookSignature
             : htmlDecision == Decision.ReplaceHandwritten || textDecision == Decision.ReplaceHandwritten ? ApplyOutcome.ReplacedHandwritten
             : ApplyOutcome.Inserted;
-        return new ApplyResult(outcome, outcome == ApplyOutcome.ReplacedHandwritten ? "signature manuelle remplacée" : "signature appliquée", newBody, changes, variant.Id);
+        string detail = outcome switch
+        {
+            ApplyOutcome.ReplacedHandwritten => "signature manuelle remplacée",
+            ApplyOutcome.ReplacedOutlookSignature => "autre signature d'Outlook remplacée",
+            _ => "signature appliquée",
+        };
+        return new ApplyResult(outcome, detail, newBody, changes, variant.Id);
     }
 
     private enum Decision
@@ -334,6 +347,7 @@ public sealed class SignatureApplier
         Insert,
         Replace,
         ReplaceHandwritten,
+        ReplaceOutlookSignature,
     }
 
     private static (Decision Decision, string? NewText) DecideHtml(string html, GatewayVariant variant, bool replaceHandwritten)
@@ -365,6 +379,11 @@ public sealed class SignatureApplier
         if (replaceHandwritten && marker.Status == MarkerSearchStatus.NotFound)
         {
             List<HandwrittenSignature.Line> lines = HandwrittenSignature.HtmlLines(zone);
+            if (HandwrittenSignature.FindOutlookSignature(html, zone, lines) is (int start, int textEnd, int end))
+            {
+                return (Decision.ReplaceOutlookSignature, HandwrittenSignature.ReplaceBalanced(html, start, end, variant.Html, textEnd));
+            }
+
             if (HandwrittenSignature.Find([.. lines.Select(l => l.Text)], variant.PlainSignature) is (int first, int last))
             {
                 return (Decision.ReplaceHandwritten, HandwrittenSignature.ReplaceBalanced(html, lines[first].Start, lines[last].End, variant.Html));

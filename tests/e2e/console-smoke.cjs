@@ -189,6 +189,9 @@ function png(width, height) {
   await checkin(latest);
   await call('POST', '/api/agent/report', { agentId, appliedVersion: latest, accounts: [{ account, appliedAddress: account, signatureName: 'Signature Manager', status: 'Installed', detail: 'signature installée' }], corrections: 0, message: '' });
   await page.waitForSelector('text=Signature installée dans votre Outlook', { timeout: 10000 });
+  await page.check('#strict-mode');
+  await page.waitForSelector('text=Mode strict activé');
+  if (!(await (await call('GET', '/api/agents')).json()).settings.hideOtherSignatures) throw new Error('Mode strict non enregistré');
   await page.screenshot({ path: shots + '/console-essai-outlook.png', fullPage: true });
   const me = (await (await call('GET', '/api/directory')).json()).find((p) => p.email === account);
   if (!me || me.fields.displayName !== 'Rémi Essai' || me.fields.jobTitle !== 'Gérant') throw new Error('Fiche de l\'utilisateur non créée');

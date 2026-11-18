@@ -11,6 +11,13 @@ using SigMgr.Agent;
 
 namespace SigMgr.Server.Workspace;
 
+/// <summary>Réglages envoyés aux agents.</summary>
+public sealed class AgentSettings
+{
+    /// <summary>Mode strict : masquer dans Outlook les autres signatures (mises de côté par l'agent, restaurées en désactivant).</summary>
+    public bool HideOtherSignatures { get; set; }
+}
+
 /// <summary>Poste équipé de l'agent, tel que la console le connaît (dernier contact, état de chaque compte Outlook).</summary>
 public sealed class AgentRecord
 {
@@ -103,7 +110,27 @@ public sealed partial class WorkspaceStore
 
         Dictionary<string, string> mappings = GetAccountMappings();
         return new AgentConfiguration(Info.LastPublishedVersion,
-            accounts.Where(mappings.ContainsKey).ToDictionary(a => a, a => mappings[a], StringComparer.OrdinalIgnoreCase));
+            accounts.Where(mappings.ContainsKey).ToDictionary(a => a, a => mappings[a], StringComparer.OrdinalIgnoreCase))
+        {
+            HideOtherSignatures = GetAgentSettings().HideOtherSignatures,
+        };
+    }
+
+    /// <summary>Réglages communs aux agents (mode poste : un seul jeu de réglages).</summary>
+    public AgentSettings GetAgentSettings() => Read<AgentSettings>("agent-settings.json") ?? new AgentSettings();
+
+    public async Task SetAgentSettingsAsync(AgentSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        await gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Write("agent-settings.json", settings);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     public async Task<bool> AgentReportAsync(AgentReport report)

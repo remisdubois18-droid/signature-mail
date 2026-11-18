@@ -4,6 +4,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-18) — empêcher le changement de signature
+- Passerelle : une **ancienne signature choisie dans le menu « Signature » d'Outlook classique** (repère `_MailAutoSig` de son éditeur) est remplacée par la signature officielle, logo compris, à sa place ; prudence : repère unique dans le message, 25 lignes au plus ; désactivable avec `SIGMGR_HANDWRITTEN=keep`. Situation **« Ancienne signature choisie dans Outlook »** dans Tester la passerelle.
+- Agent : **mode strict** (case à cocher dans Postes (Outlook)) — les autres signatures sont retirées de la liste d'Outlook pour qu'on ne puisse plus les choisir ; mises de côté dans « Signatures masquées (Signature Manager) », jamais effacées, restaurées en décochant ou à la désinstallation (T-42).
+- Agent : messages d'état affichés une seule fois tant que la situation ne change pas.
+
 ### Modifié (2026-11-18) — essai de l'agent Outlook simplifié
 - Console, écran **Postes (Outlook)** : encadré **« Essayer dans votre Outlook »** en 3 étapes (agent détecté, signature choisie, Outlook rouvert), mis à jour tout seul. L'adresse est lue dans Outlook par l'agent ; l'utilisateur tape seulement son nom (fonction, société, téléphone facultatifs) ou choisit une personne de l'exemple ; le bouton **« Installer dans mon Outlook »** crée la fiche, publie et installe — plus besoin de « Publier » ni d'associer un compte à la main.
 - Agent : messages en clair avec l'étape suivante, affichés seulement quand ils changent ; vérification toutes les 10 s tant que la signature n'est pas en place ; retrouve la console même si elle a changé de port (adresse notée par la console).

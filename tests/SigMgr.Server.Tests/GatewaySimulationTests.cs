@@ -67,6 +67,19 @@ public sealed class GatewaySimulationTests : IClassFixture<ServerFixture>
     }
 
     [Fact]
+    public async Task Ancienne_signature_choisie_dans_outlook_remplacee()
+    {
+        JsonNode s = await Simulate(new { from = "alice.martin@exemple.fr", scenario = "outlook", format = "html", message = "Bonjour,\n\nVoici le devis.\n\nCordialement," });
+        Assert.Equal("ReplacedOutlookSignature", s["outcome"]!.GetValue<string>());
+        Assert.Equal("Ancienne signature remplacée", s["verdict"]!.GetValue<string>());
+        Assert.Contains("ancien-site", s["before"]!["html"]!.GetValue<string>(), StringComparison.Ordinal);
+        string after = s["after"]!["html"]!.GetValue<string>();
+        Assert.DoesNotContain("ancien-site", after, StringComparison.Ordinal);
+        Assert.Contains("Voici le devis.", after, StringComparison.Ordinal);
+        Assert.Contains("Alice Martin", after, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Reponse_signature_au_dessus_de_l_historique()
     {
         JsonNode s = await Simulate(new { from = "bruno.leroy@exemple.fr", scenario = "reply", format = "html", message = "Oui, c'est possible." });

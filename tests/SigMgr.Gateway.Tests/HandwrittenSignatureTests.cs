@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using SigMgr.Gateway;
 using Xunit;
 
@@ -132,6 +133,68 @@ public sealed class HandwrittenSignatureTests
         int start = html.IndexOf("Alice", StringComparison.Ordinal);
         int end = html.IndexOf("06 99", StringComparison.Ordinal) + 5;
         Assert.Equal("<div><b>Cordialement,<br></b>[SIG]<a href=\"tel:0699\"></a></div>", HandwrittenSignature.ReplaceBalanced(html, start, end, "[SIG]"));
+    }
+
+    // Forme produite par l'éditeur d'Outlook classique (signet « _MailAutoSig » au début de la signature insérée).
+    private const string OutlookOldSignature = "<p class=MsoNormal><a name=\"_MailAutoSig\"><b><span style='color:#7030A0'>Rémi D.</span></b></a><o:p></o:p></p>"
+        + "<p class=MsoNormal><span>Ancienne fonction</span><o:p></o:p></p><p class=MsoNormal>www.ancien-site.fr<o:p></o:p></p>"
+        + "<p class=MsoNormal><img width=120 height=40 src=\"cid:image001.png@01DB0000.00000000\" alt=\"Ancien logo\"><o:p></o:p></p>";
+
+    [Fact]
+    public void Ancienne_signature_choisie_dans_outlook_remplacee_logo_compris()
+    {
+        string html = "<html><body><div class=WordSection1><p class=MsoNormal>Bonjour,<o:p></o:p></p><p class=MsoNormal>Voici le devis.<o:p></o:p></p>"
+            + "<p class=MsoNormal><o:p>&nbsp;</o:p></p>" + OutlookOldSignature + "</div></body></html>";
+        (ApplyOutcome outcome, string body) = Send(html, html: true);
+        Assert.Equal(ApplyOutcome.ReplacedOutlookSignature, outcome);
+        Assert.Contains("Voici le devis.", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ancienne fonction", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("ancien-site", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ancien logo", body, StringComparison.Ordinal);
+        Assert.Contains("Alice Martin", body, StringComparison.Ordinal);
+        string beforeSignature = body[..body.IndexOf("sm1-b.", StringComparison.Ordinal)];
+        Assert.Equal(Count(beforeSignature, "<b>"), Count(beforeSignature, "</b>"));
+        Assert.Contains("</div>", body[body.IndexOf("sm1-e", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Equal(ApplyOutcome.AlreadyValid, Send(body, html: true).Outcome);
+    }
+
+    [Fact]
+    public void Ancienne_signature_dans_une_reponse_historique_intact()
+    {
+        string html = "<html><body><p class=MsoNormal>Oui, c'est possible.<o:p></o:p></p>" + OutlookOldSignature
+            + "<div style='border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0cm 0cm 0cm'><p class=MsoNormal><b>De :</b> Client<o:p></o:p></p></div>"
+            + "<p class=MsoNormal>Pouvez-vous confirmer ?<o:p></o:p></p><p class=MsoNormal>Paul Client<o:p></o:p></p></body></html>";
+        (ApplyOutcome outcome, string body) = Send(html, html: true);
+        Assert.Equal(ApplyOutcome.ReplacedOutlookSignature, outcome);
+        Assert.DoesNotContain("Ancienne fonction", body, StringComparison.Ordinal);
+        Assert.Contains("Pouvez-vous confirmer ?", body, StringComparison.Ordinal);
+        Assert.Contains("Paul Client", body, StringComparison.Ordinal);
+        Assert.True(body.IndexOf("sm1-b.", StringComparison.Ordinal) < body.IndexOf("border-top:solid #E1E1E1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Repere_outlook_en_double_ou_texte_trop_long_rien_n_est_retire()
+    {
+        // Deux repères (l'un vient d'un message cité) : on ne sait pas lequel est le bon.
+        string twice = "<html><body><p>Bonjour<o:p></o:p></p>" + OutlookOldSignature + "<p>Message transféré :</p>" + OutlookOldSignature + "</body></html>";
+        (ApplyOutcome outcome, string body) = Send(twice, html: true);
+        Assert.Equal(ApplyOutcome.Inserted, outcome);
+        Assert.Equal(2, Count(body, "Ancienne fonction"));
+
+        // Après le repère, beaucoup plus de texte qu'une signature : rien n'est retiré.
+        string longText = string.Concat(Enumerable.Repeat("<p class=MsoNormal>Une ligne de texte du message, assez longue pour compter.</p>", 30));
+        (ApplyOutcome outcome2, string body2) = Send("<html><body><p class=MsoNormal><a name=\"_MailAutoSig\">Rémi</a></p>" + longText + "</body></html>", html: true);
+        Assert.Equal(ApplyOutcome.Inserted, outcome2);
+        Assert.Equal(30, Count(body2, "Une ligne de texte du message"));
+    }
+
+    [Fact]
+    public void Option_desactivee_ancienne_signature_outlook_conservee()
+    {
+        string html = "<html><body><p class=MsoNormal>Bonjour<o:p></o:p></p>" + OutlookOldSignature + "</body></html>";
+        (ApplyOutcome outcome, string body) = Send(html, html: true, new SignatureApplierOptions { ReplaceHandwritten = false });
+        Assert.Equal(ApplyOutcome.Inserted, outcome);
+        Assert.Contains("Ancienne fonction", body, StringComparison.Ordinal);
     }
 
     private static int Count(string value, string token) => value.Split(token).Length - 1;

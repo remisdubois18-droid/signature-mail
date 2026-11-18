@@ -30,6 +30,7 @@ public sealed class AgentRunner
     private readonly SignatureInstaller installer;
     private readonly TimeProvider clock;
     private bool consoleWasReached = true;
+    private string? lastNotice;
 
     /// <param name="clock">Horloge des signatures temporaires (tests).</param>
     public AgentRunner(IOutlookHost host, IAgentServer server, string stateDirectory, Action<string> log, TimeProvider? clock = null)
@@ -55,17 +56,19 @@ public sealed class AgentRunner
         PublishedSignatures? published = LoadPublished(state);
         if (host.OfficeVersion is null)
         {
-            log("Outlook classique introuvable sur ce poste : rien à installer.");
+            Notice("Outlook classique introuvable sur ce poste : rien à installer.");
         }
         else if (published is null)
         {
-            log("Aucune publication valide reçue pour l'instant.");
+            Notice("Aucune publication valide reçue pour l'instant.");
         }
         else
         {
+            lastNotice = null;
             corrections = Apply(state, accounts, published, statuses);
         }
 
+        ApplyStrictMode(state, installedAny: statuses.Any(s => s.Status == AgentAccountState.Installed));
         long applied = published?.Version ?? 0;
         state.CorrectionsTotal += corrections;
         state.Save(stateDirectory);
@@ -88,6 +91,7 @@ public sealed class AgentRunner
             log("Signature retirée : " + installed.Name);
         }
 
+        RestoreHidden(state);
         RestoreDefaults(state);
         if (Directory.Exists(stateDirectory))
         {
@@ -95,6 +99,91 @@ public sealed class AgentRunner
         }
 
         log("Agent désinstallé : les réglages d'Outlook d'origine sont rétablis.");
+    }
+
+    /// <summary>Message d'état affiché une seule fois tant que la situation ne change pas.</summary>
+    private void Notice(string message)
+    {
+        if (message != lastNotice)
+        {
+            lastNotice = message;
+            log(message);
+        }
+    }
+
+    /// <summary>Dossier où sont mises de côté les autres signatures en mode strict (hors du dossier de l'agent : jamais effacé).</summary>
+    public string HiddenSignaturesRoot =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(host.SignaturesDirectory).TrimEnd(Path.DirectorySeparatorChar))!, "Signatures masquées (Signature Manager)");
+
+    /// <summary>
+    /// Mode strict : les autres signatures de l'utilisateur sont retirées de la liste d'Outlook (mises de côté) pour qu'il ne
+    /// puisse pas en choisir une autre ; seulement si une signature officielle est en place. Sans mode strict, elles reviennent.
+    /// </summary>
+    private void ApplyStrictMode(AgentState state, bool installedAny)
+    {
+        if (state.HideOtherSignatures && installedAny)
+        {
+            foreach (string name in installer.OtherSignatures())
+            {
+                // Toujours un dossier neuf (une signature recréée sous le même nom ne se mélange pas à l'ancienne),
+                // noté avant de déplacer : même un déplacement interrompu sera restauré.
+                string target = Path.Combine(HiddenSignaturesRoot, name);
+                for (int n = 2; Directory.Exists(target); n++)
+                {
+                    target = Path.Combine(HiddenSignaturesRoot, name + " (" + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+                }
+
+                state.HiddenSignatures.Add(target);
+                try
+                {
+                    installer.MoveSignatureTo(name, target);
+
+                    log("Mode strict : signature « " + name + " » masquée dans Outlook (mise de côté, pas effacée : " + target + ").");
+                }
+                catch (IOException ex)
+                {
+                    log("Mode strict : signature « " + name + " » pas encore masquée (" + ex.Message + ") — nouvel essai au prochain passage.");
+                }
+            }
+        }
+        else if (!state.HideOtherSignatures && state.HiddenSignatures.Count > 0)
+        {
+            RestoreHidden(state);
+        }
+    }
+
+    private void RestoreHidden(AgentState state)
+    {
+        foreach (string folder in state.HiddenSignatures.ToList())
+        {
+            try
+            {
+                int left = installer.RestoreFrom(folder);
+                if (left == 0)
+                {
+                    if (Directory.Exists(folder))
+                    {
+                        Directory.Delete(folder, recursive: false);
+                    }
+
+                    state.HiddenSignatures.Remove(folder);
+                    log("Signature « " + Path.GetFileName(folder) + " » remise dans Outlook.");
+                }
+                else
+                {
+                    log("Signature « " + Path.GetFileName(folder) + " » : une signature du même nom existe déjà dans Outlook ; ses fichiers restent dans " + folder + ".");
+                }
+            }
+            catch (IOException ex)
+            {
+                log("Signature « " + Path.GetFileName(folder) + " » pas encore remise (" + ex.Message + ") — nouvel essai au prochain passage.");
+            }
+        }
+
+        if (state.HiddenSignatures.Count == 0 && Directory.Exists(HiddenSignaturesRoot) && !Directory.EnumerateFileSystemEntries(HiddenSignaturesRoot).Any())
+        {
+            Directory.Delete(HiddenSignaturesRoot);
+        }
     }
 
     private bool Synchronize(AgentState state, IReadOnlyList<string> accounts)
@@ -119,6 +208,7 @@ public sealed class AgentRunner
 
             consoleWasReached = true;
             state.Mappings = new Dictionary<string, string>(config.Mappings, StringComparer.OrdinalIgnoreCase);
+            state.HideOtherSignatures = config.HideOtherSignatures;
             if (config.LatestVersion > active)
             {
                 Install(state, server.DownloadPackage(config.LatestVersion));

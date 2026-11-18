@@ -143,6 +143,90 @@ public sealed class SignatureInstaller
         return Hash(Encoding.UTF8.GetBytes(builder.ToString()));
     }
 
+    /// <summary>Signatures de l'utilisateur présentes dans le dossier d'Outlook (toutes sauf celles de l'agent).</summary>
+    public IReadOnlyList<string> OtherSignatures()
+    {
+        if (!Directory.Exists(directory))
+        {
+            return [];
+        }
+
+        return [.. Directory.GetFiles(directory)
+            .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".htm" or ".rtf" or ".txt")
+            .Select(Path.GetFileNameWithoutExtension)
+            .OfType<string>()
+            .Where(n => !n.StartsWith(BaseName, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>
+    /// Met de côté une signature de l'utilisateur dans <paramref name="target"/> : ses fichiers (.htm, .rtf, .txt) et son
+    /// dossier d'images (« Nom_files », « Nom_fichiers »… selon la langue d'Office). Rien n'est effacé.
+    /// </summary>
+    public void MoveSignatureTo(string name, string target)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        Directory.CreateDirectory(target);
+        IReadOnlyList<string> all = OtherSignatures();
+        foreach (string extension in new[] { ".htm", ".rtf", ".txt" })
+        {
+            string file = Path.Combine(directory, name + extension);
+            if (File.Exists(file))
+            {
+                File.Move(file, Path.Combine(target, name + extension));
+            }
+        }
+
+        foreach (string folder in Directory.GetDirectories(directory, name + "_*"))
+        {
+            // Le dossier appartient à la signature au nom le plus long qui le préfixe (« Perso_2_files » est à « Perso_2 »).
+            string folderName = Path.GetFileName(folder);
+            string owner = all.Where(n => folderName.StartsWith(n + "_", StringComparison.OrdinalIgnoreCase)).MaxBy(n => n.Length) ?? name;
+            if (string.Equals(owner, name, StringComparison.OrdinalIgnoreCase))
+            {
+                Directory.Move(folder, Path.Combine(target, folderName));
+            }
+        }
+    }
+
+    /// <summary>Remet dans le dossier d'Outlook ce qui a été mis de côté ; renvoie le nombre d'éléments laissés (nom déjà pris).</summary>
+    public int RestoreFrom(string source)
+    {
+        if (!Directory.Exists(source))
+        {
+            return 0;
+        }
+
+        Directory.CreateDirectory(directory);
+        int left = 0;
+        foreach (string file in Directory.GetFiles(source))
+        {
+            string destination = Path.Combine(directory, Path.GetFileName(file));
+            if (File.Exists(destination) || Directory.Exists(destination))
+            {
+                left++;
+                continue;
+            }
+
+            File.Move(file, destination);
+        }
+
+        foreach (string folder in Directory.GetDirectories(source))
+        {
+            string destination = Path.Combine(directory, Path.GetFileName(folder));
+            if (File.Exists(destination) || Directory.Exists(destination))
+            {
+                left++;
+                continue;
+            }
+
+            Directory.Move(folder, destination);
+        }
+
+        return left;
+    }
+
     private bool Matches(string file, string sha256)
     {
         string path = Path.Combine(directory, file);

@@ -54,6 +54,7 @@ public static partial class GatewaySimulator
     {
         [ApplyOutcome.Inserted] = ("Signature ajoutée", "La passerelle a ajouté la signature attribuée à cet expéditeur, sous son texte.", "ok"),
         [ApplyOutcome.Replaced] = ("Signature rétablie", "La signature présente ne correspondait pas à la signature officielle : la passerelle l'a remplacée.", "ok"),
+        [ApplyOutcome.ReplacedOutlookSignature] = ("Ancienne signature remplacée", "L'utilisateur avait choisi une autre signature dans Outlook : la passerelle l'a remplacée par la signature officielle (logo compris). Le reste du message n'est pas touché.", "ok"),
         [ApplyOutcome.ReplacedHandwritten] = ("Signature tapée à la main remplacée", "Les lignes tapées sous la formule de politesse (nom, titre, téléphone) ont été remplacées par la signature officielle ; la formule est gardée. En cas de doute, la passerelle ne retire rien et ajoute la signature en dessous.", "ok"),
         [ApplyOutcome.AlreadyValid] = ("Déjà conforme", "La signature officielle était déjà présente et intacte : le message passe tel quel.", "ok"),
         [ApplyOutcome.SkippedNoSignatureRule] = ("Transmis sans signature", "La règle de cet expéditeur est « aucune signature » : la passerelle ne modifie rien.", "neutral"),
@@ -87,7 +88,7 @@ public static partial class GatewaySimulator
         }
 
         string scenario = request.Scenario ?? "new";
-        if (scenario is not ("new" or "modified" or "handwritten" or "reply" or "protected"))
+        if (scenario is not ("new" or "modified" or "handwritten" or "outlook" or "reply" or "protected"))
         {
             throw new ArgumentException("Situation inconnue : " + scenario);
         }
@@ -112,12 +113,13 @@ public static partial class GatewaySimulator
             || p.Aliases.Any(a => a.Equals(from, StringComparison.OrdinalIgnoreCase)));
         PublishedVariant? variant = draft.VariantFor(from);
 
-        if (scenario == "handwritten")
+        if (scenario == "handwritten" || (scenario == "outlook" && !html))
         {
             text = WithHandwrittenSignature(text, person?.DisplayName ?? from[..from.IndexOf('@', StringComparison.Ordinal)]);
         }
 
         byte[] raw = BuildMessage(from, person?.DisplayName, subject, text, html, scenario, variant);
+        // (« outlook » en HTML : l'ancienne signature est ajoutée par BuildMessage, sous la forme produite par Outlook.)
         (List<HeaderField> headers, byte[] body) = SignatureApplier.Split(raw);
         var envelope = new MessageEnvelope { MailFrom = from };
         envelope.Recipients.Add(Recipient);
@@ -175,6 +177,11 @@ public static partial class GatewaySimulator
                 builder.Append(TamperHtml(variant.Html));
             }
 
+            if (scenario == "outlook")
+            {
+                builder.Append(OutlookOldSignature(displayName ?? from));
+            }
+
             if (scenario == "reply")
             {
                 builder.Append("<div id=\"divRplyFwdMsg\"><hr><p><b>De :</b> Client &lt;").Append(Recipient).Append("&gt;<br><b>Envoyé :</b> hier<br><b>Objet :</b> ")
@@ -219,6 +226,19 @@ public static partial class GatewaySimulator
         string last = text.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim().TrimEnd(',', '.').ToLowerInvariant() ?? string.Empty;
         bool closing = last is "cordialement" or "bien cordialement" or "bien à vous" or "sincères salutations" or "amicalement";
         return text.TrimEnd() + (closing ? string.Empty : "\n\nCordialement,") + "\n" + shortName + "\nDirecteur général\n06 99 99 99 99";
+    }
+
+    /// <summary>
+    /// Ancienne signature choisie dans le menu « Signature » d'Outlook classique : l'éditeur d'Outlook pose le signet
+    /// « _MailAutoSig » au début de la signature insérée (forme reproduite ici, à confirmer sur des messages réels).
+    /// </summary>
+    private static string OutlookOldSignature(string displayName)
+    {
+        string[] names = displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string shortName = names.Length > 1 ? names[0] + " " + char.ToUpperInvariant(names[^1][0]) + "." : displayName;
+        return "<p class=MsoNormal><a name=\"_MailAutoSig\"><b><span style='color:#7030A0'>" + WebUtility.HtmlEncode(shortName) + "</span></b></a></p>"
+            + "<p class=MsoNormal style='color:#7030A0'>Ancienne signature — Directeur général</p>"
+            + "<p class=MsoNormal style='color:#7030A0'>Tél. 06 99 99 99 99 · www.ancien-site.example</p>";
     }
 
     /// <summary>Simule une retouche de l'utilisateur : une ligne ajoutée à l'intérieur du bloc de signature.</summary>

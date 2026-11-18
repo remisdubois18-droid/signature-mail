@@ -184,3 +184,5 @@ details > summary { cursor: pointer; font-weight: 600; }
 .trial-step:not(.current):not(.done) .trial-body > :not(h3) { opacity: .75; }
 .ok-text { color: var(--success); font-weight: 600; margin: 0; }
 .warning-box { background: var(--warning-soft); color: var(--warning); padding: 8px 10px; border-radius: 6px; }
+.strict-box { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; background: var(--bg); }
+.strict-box p { margin: 0; }
