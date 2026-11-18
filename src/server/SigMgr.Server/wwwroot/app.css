@@ -49,6 +49,9 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover { background: var(--accent-strong); }
 button.danger { color: var(--danger); }
 button.small { padding: 2px 8px; font-size: 13px; }
+.button-link { display: inline-block; border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; color: var(--accent); text-decoration: none; font-weight: 600; white-space: nowrap; background: var(--surface); }
+.button-link:hover { border-color: var(--accent); }
+.button-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button:disabled { opacity: 0.5; cursor: default; }
 
 input[type="text"], input[type="number"], input[type="url"], select, textarea {

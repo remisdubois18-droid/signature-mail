@@ -48,6 +48,10 @@ const { chromium } = require('playwright');
   await page.waitForSelector('tbody tr');
   await page.click('#publish-button');
   await page.waitForSelector('text=Version 1 publiée', { timeout: 5000 });
+  await page.waitForSelector('a.button-link');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('a.button-link')]);
+  if (download.suggestedFilename() !== 'sigmgr-kit-passerelle-v1.zip') throw new Error('Kit : nom inattendu ' + download.suggestedFilename());
+  await page.screenshot({ path: shots + '/console-publications.png', fullPage: true });
 
   await browser.close();
   if (errors.length) throw new Error('Erreurs console : ' + errors.join(' | '));

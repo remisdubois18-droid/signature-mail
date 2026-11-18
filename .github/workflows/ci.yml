@@ -92,6 +92,11 @@ jobs:
 
             $published = Invoke-RestMethod -Method Post -Headers @{ 'X-SigMgr-Csrf' = '1' } 'http://127.0.0.1:5099/api/publish'
             if ($published.version -ne 1) { throw 'Publication en échec.' }
+            $kit = Join-Path $env:RUNNER_TEMP 'kit.zip'
+            Invoke-WebRequest 'http://127.0.0.1:5099/api/publications/1/kit' -OutFile $kit
+            $kitDir = Join-Path $env:RUNNER_TEMP 'kit'
+            Expand-Archive -Path $kit -DestinationPath $kitDir
+            if (-not (Test-Path (Join-Path $kitDir 'publication-key.public.json')) -or -not (Test-Path (Join-Path $kitDir 'paquet'))) { throw 'Kit passerelle incomplet.' }
 
             # « Tester la passerelle » : le moteur réel de la passerelle tourne dans l'exécutable Windows.
             $simulation = @{ from = 'alice.martin@exemple.fr'; scenario = 'modified'; format = 'html'; message = 'Bonjour' } | ConvertTo-Json

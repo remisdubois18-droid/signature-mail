@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -195,6 +197,60 @@ public sealed class WorkspaceStore : IDisposable
         Path.Combine(PublicationsRoot, version.ToString(CultureInfo.InvariantCulture), "package");
 
     public TrustedKey PublicKey() => keys.PublicKey();
+
+    /// <summary>
+    /// Kit de la passerelle pour une publication (archive ZIP) : le paquet signé tel quel, la clé publique qui permet
+    /// de le vérifier et un mode d'emploi avec l'identifiant d'installation. <c>null</c> si la version n'existe pas.
+    /// </summary>
+    public byte[]? BuildGatewayKit(long version)
+    {
+        string package = PackageDirectory(version);
+        if (!Directory.Exists(package))
+        {
+            return null;
+        }
+
+        WorkspaceInfo info = Info;
+        string v = version.ToString(CultureInfo.InvariantCulture);
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (string file in Directory.GetFiles(package, "*", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
+            {
+                string name = "paquet/" + Path.GetRelativePath(package, file).Replace('\\', '/');
+                zip.CreateEntryFromFile(file, name, CompressionLevel.Optimal);
+            }
+
+            AddText(zip, "publication-key.public.json", keys.PublicKeyFileContent());
+            AddText(zip, "LISEZMOI.txt", string.Join("\r\n",
+                "Kit de la passerelle — publication n° " + v,
+                "",
+                "Identifiant d'installation : " + info.InstallationId,
+                "Clé de publication         : " + info.KeyId,
+                "",
+                "Première installation (une seule fois) :",
+                "  - copier publication-key.public.json à côté de compose.yaml ;",
+                "  - indiquer SIGMGR_INSTALLATION_ID=" + info.InstallationId + " dans compose.yaml.",
+                "",
+                "À chaque publication :",
+                "  1. copier le dossier « paquet » de ce kit dans le dossier « paquets/" + v + " » du serveur de la passerelle ;",
+                "  2. lancer : docker exec sigmgr-gateway sigmgr import /import/" + v,
+                "  La passerelle vérifie la signature du paquet et l'applique en moins de 10 secondes.",
+                "  Une version plus ancienne ou un paquet modifié est refusé.",
+                "",
+                "Guide complet : LISEZMOI.md du paquet d'installation de la passerelle (docs/GUIDE_PASSERELLE.md).",
+                ""));
+        }
+
+        return buffer.ToArray();
+    }
+
+    private static void AddText(ZipArchive zip, string name, string content)
+    {
+        ZipArchiveEntry entry = zip.CreateEntry(name, CompressionLevel.Optimal);
+        using Stream stream = entry.Open();
+        stream.Write(Encoding.UTF8.GetBytes(content));
+    }
 
     private void Initialize()
     {

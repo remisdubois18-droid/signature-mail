@@ -230,6 +230,11 @@ public static class ServerApp
 
         api.MapGet("/publications", (WorkspaceStore store) => Results.Ok(store.GetPublications()));
 
+        api.MapGet("/publications/{version:long}/kit", (long version, WorkspaceStore store) =>
+            store.BuildGatewayKit(version) is { } kit
+                ? Results.File(kit, "application/zip", "sigmgr-kit-passerelle-v" + version.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".zip")
+                : Results.NotFound());
+
         // « Tester la passerelle » : moteur réel de la passerelle sur la configuration actuelle (non publiée).
         api.MapPost("/gateway/simulate", (SimulationRequest request, WorkspaceStore store) =>
         {

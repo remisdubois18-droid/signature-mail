@@ -64,6 +64,13 @@ internal sealed class KeyStore
         return "k-" + Convert.ToHexStringLower(digest, 0, 6);
     }
 
+    /// <summary>Clé publique au format lu par la passerelle (<c>--trusted-key</c>).</summary>
+    public string PublicKeyFileContent()
+    {
+        using ECDsa key = LoadOrCreate(out string keyId);
+        return PublicKeyJson(key, keyId);
+    }
+
     private static string PublicKeyJson(ECDsa key, string keyId)
     {
         ECParameters p = key.ExportParameters(false);
