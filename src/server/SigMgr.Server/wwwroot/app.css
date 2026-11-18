@@ -134,6 +134,8 @@ tr.selected td { background: var(--accent-soft); }
 .scenario input { margin-top: 3px; }
 .scenario span { display: grid; gap: 2px; }
 .sim-result { margin-top: 16px; }
+.detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.detail-head h2 { margin: 0; }
 .verdict { border-left-width: 4px; }
 .verdict.ok { border-left-color: var(--success); }
 .verdict.neutral { border-left-color: var(--muted); }

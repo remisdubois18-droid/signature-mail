@@ -22,6 +22,13 @@ const { chromium } = require('playwright');
   const preview = await page.frameLocator('iframe.preview-frame').locator('body').innerText();
   if (!preview.includes('Votre texte')) throw new Error('Aperçu non mis à jour');
 
+  // Raccourci « Tester avec cette personne » depuis Qui reçoit quoi.
+  await page.goto(base);
+  await page.waitForSelector('tbody tr');
+  await page.locator('tbody tr', { hasText: 'Bruno Leroy' }).click();
+  await page.click('a:has-text("Tester avec cette personne")');
+  await page.waitForFunction(() => (document.getElementById('sim-sender') || {}).value === 'bruno.leroy@exemple.fr', null, { timeout: 8000 });
+
   // Tester la passerelle : moteur réel de la passerelle exécuté par la console.
   await page.goto(base + '#/simulator');
   const verdict = async (expected) => {
@@ -71,7 +78,7 @@ const { chromium } = require('playwright');
   await page.selectOption('#sim-sender', 'emma.petit@exemple.fr');
   await page.waitForFunction(() => {
     const f = document.querySelector('iframe[title="Message reçu"]');
-    return f && f.contentDocument && f.contentDocument.body.innerText.includes('Découvrez nos offres');
+    return Boolean(f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.innerText.includes('Découvrez nos offres'));
   }, null, { timeout: 8000 });
 
   await page.goto(base + '#/rules');

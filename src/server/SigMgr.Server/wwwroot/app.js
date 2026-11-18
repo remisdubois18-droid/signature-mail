@@ -172,7 +172,9 @@ async function renderResult(main) {
       tr.classList.add('selected');
       const sig = await api('GET', '/api/signature?address=' + encodeURIComponent(row.address));
       detail.replaceChildren(
-        h('h2', { text: row.displayName + ' — ' + row.address }),
+        h('div', { class: 'detail-head' },
+          h('h2', { text: row.displayName + ' — ' + row.address }),
+          h('a', { class: 'button-link', href: '#/simulator/' + encodeURIComponent(row.address), text: 'Tester avec cette personne' })),
         previewFrame(sig.data && sig.data.html),
         h('h3', { text: 'Version texte' }),
         h('pre', { class: 'preview-text', text: (sig.data && sig.data.text) || '—' }));
@@ -219,11 +221,12 @@ function mailView(message, title) {
   return h('pre', { class: 'preview-text mail-text', text: (message && message.text) || '—' });
 }
 
-async function renderSimulator(main) {
+async function renderSimulator(main, preselected) {
   const people = state.directory.filter((p) => p.enabled !== false);
   const sender = h('select', { id: 'sim-sender' },
     people.map((p) => h('option', { value: p.email, text: personName(p) + ' — ' + p.email })),
     h('option', { value: UNKNOWN_SENDER, text: 'Personne hors annuaire — ' + UNKNOWN_SENDER }));
+  if (preselected && [...sender.options].some((o) => o.value === preselected)) sender.value = preselected;
   const format = h('select', { id: 'sim-format' }, h('option', { value: 'html', text: 'Mis en forme (HTML)' }), h('option', { value: 'text', text: 'Texte brut' }));
   const subject = h('input', { type: 'text', id: 'sim-subject', value: 'Votre demande' });
   const message = h('textarea', { id: 'sim-message', rows: '5' });
