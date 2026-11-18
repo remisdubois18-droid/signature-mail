@@ -24,6 +24,8 @@ L'outil démarre avec une société fictive, « Exemple SA » : 7 personnes, 3 m
 
 Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une capture d'écran.
 
+> **Vous aviez déjà essayé une version précédente ?** Le programme reprend vos anciennes données. Pour retrouver exactement les résultats décrits ci-dessous, fermez la fenêtre noire, supprimez le dossier `%LOCALAPPDATA%\SignatureManager\poste` (collez ce chemin dans la barre d'adresse de l'Explorateur), puis relancez.
+
 **Étape 1 — Qui reçoit quoi** (menu de gauche)
 - Cliquez sur **Alice Martin** : signature bleue « classique ».
 - Cliquez sur **Bruno Leroy** : signature rouge de l'équipe commerciale (il est dans le groupe Ventes).
