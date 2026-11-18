@@ -182,4 +182,59 @@ public sealed class PublicationCompilerTests : IDisposable
         PublicationResult result = PublicationCompiler.Compile(Input(directory: [bad]));
         Assert.Contains(result.Warnings, w => w.Subject.Contains("u-x", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Signature_temporaire_programmee_dans_la_publication()
+    {
+        var today = new DateOnly(2027, 3, 1);
+        TimeZoneInfo paris = TimeZoneInfo.FindSystemTimeZoneById("Europe/Paris");
+        PublicationInput baseInput = Input();
+        var rules = new List<SignatureRule>(baseInput.Rules)
+        {
+            new() { Id = "salon", Priority = 5, Target = RuleTarget.Group("Ventes"), TemplateId = "standard", ValidFrom = today.AddDays(2), ValidUntil = today.AddDays(4) },
+        };
+        PublicationResult result = PublicationCompiler.Compile(new PublicationInput
+        {
+            InstallationId = baseInput.InstallationId, Version = 1, Templates = baseInput.Templates, Rules = rules, Directory = baseInput.Directory,
+            Today = today, TimeZone = paris,
+        });
+
+        PublishedAssignment bruno = result.Assignments.Single(a => a.Address == "bruno@exemple.fr");
+        Assert.Equal("ventes", bruno.TemplateId); // base : jour de la publication
+        PublishedPeriod period = Assert.Single(bruno.Periods!);
+        Assert.Equal(new DateTimeOffset(2027, 3, 3, 0, 0, 0, TimeSpan.FromHours(1)), period.From); // minuit, heure de Paris
+        Assert.Equal(new DateTimeOffset(2027, 3, 6, 0, 0, 0, TimeSpan.FromHours(1)), period.Until); // lendemain du dernier jour
+        Assert.Equal("standard", period.TemplateId);
+        Assert.Contains(result.Variants, v => v.Id == period.VariantId);
+        Assert.Null(result.Assignments.Single(a => a.Address == "alice@exemple.fr").Periods);
+        Assert.Equal([today.AddDays(2), today.AddDays(5)], result.ScheduledChanges);
+
+        // Le calendrier est dans le paquet ; sans règle temporaire, le format ne change pas.
+        string json = System.Text.Encoding.UTF8.GetString(PublicationCompiler.PackageFiles(result)[PublicationCompiler.AssignmentsFile]);
+        Assert.Contains("\"periods\"", json, StringComparison.Ordinal);
+        string plain = System.Text.Encoding.UTF8.GetString(PublicationCompiler.PackageFiles(PublicationCompiler.Compile(Input()))[PublicationCompiler.AssignmentsFile]);
+        Assert.DoesNotContain("periods", plain, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Regle_temporaire_en_cours_le_jour_de_publication_puis_retour_a_la_normale()
+    {
+        var today = new DateOnly(2027, 3, 1);
+        PublicationInput baseInput = Input();
+        var rules = new List<SignatureRule>(baseInput.Rules)
+        {
+            new() { Id = "conges", Priority = 5, Target = RuleTarget.Group("Ventes"), TemplateId = "standard", ValidFrom = today.AddDays(-2), ValidUntil = today.AddDays(1) },
+        };
+        PublicationResult result = PublicationCompiler.Compile(new PublicationInput
+        {
+            InstallationId = "inst-1", Version = 1, Templates = baseInput.Templates, Rules = rules, Directory = baseInput.Directory, Today = today, TimeZone = TimeZoneInfo.Utc,
+        });
+
+        PublishedAssignment bruno = result.Assignments.Single(a => a.Address == "bruno@exemple.fr");
+        Assert.Equal("standard", bruno.TemplateId);
+        PublishedPeriod back = Assert.Single(bruno.Periods!);
+        Assert.Equal("ventes", back.TemplateId);
+        Assert.Null(back.Until);
+        Assert.Equal(new DateTimeOffset(2027, 3, 3, 0, 0, 0, TimeSpan.Zero), back.From);
+    }
 }

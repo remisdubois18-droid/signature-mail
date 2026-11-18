@@ -129,13 +129,15 @@ public sealed partial class WorkspaceStore : IDisposable
         }
     }
 
-    public PublicationInput BuildInput(long version) => new()
+    /// <param name="today">Jour de référence (aperçu « à la date du ») ; aujourd'hui par défaut.</param>
+    public PublicationInput BuildInput(long version, DateOnly? today = null) => new()
     {
         InstallationId = Info.InstallationId,
         Version = version,
         Templates = GetTemplates(),
         Rules = GetRules(),
         Directory = GetDirectory().Select(r => r.ToEntry()).ToList(),
+        Today = today,
     };
 
     /// <summary>Compile, signe et enregistre une nouvelle publication (version précédente + 1).</summary>
@@ -164,6 +166,7 @@ public sealed partial class WorkspaceStore : IDisposable
                 Variants = result.Variants.Count,
                 WithoutSignature = result.Assignments.Count(a => a.VariantId is null),
                 Warnings = [.. result.Warnings],
+                ScheduledChanges = [.. result.ScheduledChanges],
             };
             File.WriteAllText(Path.Combine(staging, "summary.json"), JsonSerializer.Serialize(summary, Json));
             Directory.Move(staging, versionDir);

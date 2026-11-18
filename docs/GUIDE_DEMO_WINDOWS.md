@@ -20,7 +20,7 @@ La console n'est accessible que depuis votre PC : elle n'écoute que l'adresse l
 
 L'outil démarre avec une société fictive, « Exemple SA » : 7 personnes, 3 modèles de signature et 4 règles.
 
-## 3. Parcours de test conseillé (20 minutes)
+## 3. Parcours de test conseillé (25 minutes)
 
 Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une capture d'écran.
 
@@ -49,14 +49,19 @@ Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une
 1. Menu **Règles** → **+ Ajouter une règle**. Sur la nouvelle ligne : colonne « Pour qui », choisissez **Une personne / adresse** puis **Emma Petit** ; colonne « Signature », choisissez **Équipe commerciale**. Cliquez sur **Enregistrer les règles**.
 2. **Tester la passerelle**, expéditeur Emma → elle reçoit la signature commerciale (« Découvrez nos offres sur exemple.fr »).
 
-**Étape 5 — Publier et récupérer le kit de la passerelle**
+**Étape 5 — Une signature temporaire (salon, congés, campagne…)**
+1. Menu **Règles** → **+ Ajouter une règle** : nom « Salon », « Pour qui » **Un groupe** → **Communication**, « Signature » **Équipe commerciale**, et dans la colonne « Période » une date de début dans 2 jours et une date de fin dans 4 jours. **Enregistrer les règles**.
+2. **Qui reçoit quoi** : sous le titre, « Signatures temporaires : changements le … ». Cliquez sur la première date → Alice reçoit la signature commerciale ce jour-là ; revenez à aujourd'hui avec « À la date du » → sa signature habituelle.
+3. **Tester la passerelle**, expéditeur Alice : changez la **Date d'envoi** → la signature change toute seule selon la date. Une fois publiée, la signature temporaire s'applique et se retire d'elle-même aux bonnes dates, sur les postes comme sur la passerelle, sans republier.
+
+**Étape 6 — Publier et récupérer le kit de la passerelle**
 1. Cliquez sur **Publier** en haut à droite → message « Version 1 publiée ».
 2. Menu **Publications** → **Télécharger le kit**. Le fichier `.zip` contient la publication signée, la clé qui permet de la vérifier et un mode d'emploi (`LISEZMOI.txt`). C'est ce fichier que l'informaticien du client installera sur la passerelle.
 
-**Étape 6 — La signature directement dans votre Outlook** (Outlook classique : menu « Fichier » en haut à gauche)
+**Étape 7 — La signature directement dans votre Outlook** (Outlook classique : menu « Fichier » en haut à gauche)
 
 L'agent installe la signature dans Outlook, la choisit par défaut pour les nouveaux messages et les réponses, et la remet en place si quelqu'un la modifie. Votre signature actuelle n'est **pas effacée** : elle reste dans la liste d'Outlook, et le fichier « Retirer la signature Outlook » rétablit vos réglages d'origine.
-1. Vérifiez qu'au moins une version est publiée (étape 5), et laissez la console ouverte.
+1. Vérifiez qu'au moins une version est publiée (étape 6), et laissez la console ouverte.
 2. Dans le même dossier que SignatureManager.exe, double-cliquez sur **SignatureManagerAgent.exe** (même avertissement Windows : « Informations complémentaires » puis « Exécuter quand même »). Une deuxième fenêtre noire s'ouvre : laissez-la ouverte.
 3. Votre adresse personnelle n'est pas dans l'annuaire de démonstration : la fenêtre indique « inconnu de l'annuaire ». Dans la console, menu **Postes (Outlook)** : votre PC apparaît ; à côté de votre adresse, colonne « Signature à utiliser », choisissez par exemple **Alice Martin**.
 4. Dans la minute, la fenêtre de l'agent affiche « Signature « Signature Manager » installée ».

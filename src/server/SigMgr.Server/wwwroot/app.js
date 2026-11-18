@@ -133,6 +133,17 @@ async function loadAll() {
 
 const views = { result: renderResult, simulator: renderSimulator, templates: renderTemplates, rules: renderRules, directory: renderDirectory, publications: renderPublications, agents: renderAgents };
 let viewTimer = null;
+let previewDate = '';
+
+function isoToday() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function frDate(iso) {
+  const [y, m, d] = iso.split('-');
+  return d + '/' + m + '/' + y;
+}
 
 async function navigate() {
   clearInterval(viewTimer);
@@ -152,11 +163,19 @@ async function navigate() {
 // ---------- vue : qui reçoit quoi ----------
 
 async function renderResult(main) {
-  const res = await api('GET', '/api/assignments');
+  const day = previewDate || isoToday();
+  const dateQuery = '&date=' + day;
+  const res = await api('GET', '/api/assignments?' + dateQuery.slice(1));
   const detail = h('div', { class: 'card stack' }, h('p', { class: 'muted', text: 'Cliquez sur une personne pour voir sa signature.' }));
+  const dateInput = h('input', { type: 'date', id: 'result-date', value: day });
+  dateInput.addEventListener('change', () => { previewDate = dateInput.value; navigate(); });
+  const changes = (res.data && res.data.scheduledChanges) || [];
   const head = h('div', { class: 'page-head' },
     h('div', {}, h('h1', { text: 'Qui reçoit quoi' }),
-      h('p', { class: 'muted', text: 'Résultat des règles actuelles, avant publication. Rien n\'est envoyé tant que vous n\'avez pas publié.' })));
+      h('p', { class: 'muted', text: 'Résultat des règles actuelles, avant publication. Rien n\'est envoyé tant que vous n\'avez pas publié.' }),
+      changes.length ? h('p', { class: 'small-text' }, 'Signatures temporaires : changements le ',
+        changes.flatMap((c, i) => [i ? ', ' : '', h('a', { href: '#/result', class: 'date-link', onclick: (e) => { e.preventDefault(); previewDate = c; navigate(); }, text: frDate(c) })])) : null),
+    h('div', {}, h('label', { for: 'result-date', text: 'À la date du' }), dateInput));
   if (!res.data || !res.data.ok) {
     main.replaceChildren(head, h('div', { class: 'card stack' }, h('h2', { text: 'Corrections nécessaires avant publication' }), issuesList(res.data && res.data.issues)));
     return;
@@ -173,7 +192,7 @@ async function renderResult(main) {
     const select = async () => {
       tbody.querySelectorAll('tr').forEach((r) => r.classList.remove('selected'));
       tr.classList.add('selected');
-      const sig = await api('GET', '/api/signature?address=' + encodeURIComponent(row.address));
+      const sig = await api('GET', '/api/signature?address=' + encodeURIComponent(row.address) + dateQuery);
       detail.replaceChildren(
         h('div', { class: 'detail-head' },
           h('h2', { text: row.displayName + ' — ' + row.address }),
@@ -232,6 +251,7 @@ async function renderSimulator(main, preselected) {
   if (preselected && [...sender.options].some((o) => o.value === preselected)) sender.value = preselected;
   const format = h('select', { id: 'sim-format' }, h('option', { value: 'html', text: 'Mis en forme (HTML)' }), h('option', { value: 'text', text: 'Texte brut' }));
   const subject = h('input', { type: 'text', id: 'sim-subject', value: 'Votre demande' });
+  const sendDate = h('input', { type: 'date', id: 'sim-date', value: previewDate || isoToday() });
   const message = h('textarea', { id: 'sim-message', rows: '5' });
   message.value = 'Bonjour Monsieur Durand,\n\nVous trouverez ci-dessous les informations demandées.\n\nBien cordialement,';
   const scenarioList = h('div', { class: 'scenarios', role: 'radiogroup', 'aria-label': 'Situation' },
@@ -249,6 +269,7 @@ async function renderSimulator(main, preselected) {
       format: format.value,
       subject: subject.value,
       message: message.value,
+      date: sendDate.value || null,
     };
     const res = await api('POST', '/api/gateway/simulate', body);
     if (id !== sequence) return; // une saisie plus récente a déjà relancé la simulation
@@ -275,7 +296,7 @@ async function renderSimulator(main, preselected) {
         h('pre', { class: 'preview-text raw-message', text: s.after.raw })));
   };
   const runSoon = debounce(run, 500);
-  [sender, format].forEach((el) => el.addEventListener('change', run));
+  [sender, format, sendDate].forEach((el) => el.addEventListener('change', run));
   scenarioList.addEventListener('change', run);
   [subject, message].forEach((el) => el.addEventListener('input', runSoon));
 
@@ -287,7 +308,8 @@ async function renderSimulator(main, preselected) {
       h('div', { class: 'grid-fields' },
         h('div', {}, h('label', { for: 'sim-sender', text: 'Expéditeur' }), sender),
         h('div', {}, h('label', { for: 'sim-format', text: 'Format du message' }), format),
-        h('div', {}, h('label', { for: 'sim-subject', text: 'Objet' }), subject)),
+        h('div', {}, h('label', { for: 'sim-subject', text: 'Objet' }), subject),
+        h('div', {}, h('label', { for: 'sim-date', text: 'Date d\'envoi' }), sendDate)),
       h('div', {}, h('span', { class: 'field-label', text: 'Situation' }), scenarioList),
       h('div', {}, h('label', { for: 'sim-message', text: 'Texte écrit par l\'utilisateur' }), message),
       h('p', { class: 'muted small-text', text: 'La vraie passerelle ajoute en plus le sceau DKIM et vérifie le code secret de la messagerie : ces deux contrôles dépendent du serveur de messagerie et ne sont pas simulés ici.' })),
@@ -593,6 +615,11 @@ async function renderRules(main) {
       const lock = h('select', { 'aria-label': 'Verrouillage' }, h('option', { value: 'Enforced', text: 'Imposée' }), h('option', { value: 'FillOnly', text: 'Remplie seulement' }));
       lock.value = rule.lock || 'Enforced';
       lock.addEventListener('change', () => { rule.lock = lock.value; });
+      const from = h('input', { type: 'date', value: rule.validFrom || '', 'aria-label': 'Début de la période' });
+      const until = h('input', { type: 'date', value: rule.validUntil || '', 'aria-label': 'Fin de la période' });
+      from.addEventListener('change', () => { rule.validFrom = from.value || null; });
+      until.addEventListener('change', () => { rule.validUntil = until.value || null; });
+      const period = h('div', { class: 'period' }, h('span', { class: 'muted small-text', text: 'du' }), from, h('span', { class: 'muted small-text', text: 'au' }), until);
       const enabled = h('input', { type: 'checkbox', checked: rule.enabled !== false, 'aria-label': 'Règle active' });
       enabled.addEventListener('change', () => { rule.enabled = enabled.checked; });
       return h('tr', {},
@@ -600,6 +627,7 @@ async function renderRules(main) {
         h('td', {}, name, rule.exclusions.length ? h('div', { class: 'muted', text: rule.exclusions.length + ' exclusion(s)' }) : ''),
         h('td', {}, targetControls(rule)),
         h('td', {}, action),
+        h('td', {}, period),
         h('td', {}, lock),
         h('td', {}, enabled),
         h('td', {}, h('button', { type: 'button', class: 'small danger', 'aria-label': 'Supprimer la règle', onclick: () => { rules.splice(index, 1); draw(); }, text: '✕' })));
@@ -630,10 +658,11 @@ async function renderRules(main) {
   main.replaceChildren(
     h('div', { class: 'page-head' },
       h('div', {}, h('h1', { text: 'Règles' }),
-        h('p', { class: 'muted', text: 'Chaque personne reçoit la signature de la première règle qui la concerne, dans l\'ordre des priorités (1 = la plus prioritaire). La règle « Tous les utilisateurs » sert de règle par défaut : gardez-la en dernier.' })),
+        h('p', { class: 'muted', text: 'Chaque personne reçoit la signature de la première règle qui la concerne, dans l\'ordre des priorités (1 = la plus prioritaire). La règle « Tous les utilisateurs » sert de règle par défaut : gardez-la en dernier.' }),
+        h('p', { class: 'muted', text: 'Signature temporaire (salon, congés, campagne…) : indiquez une période ; la règle ne s\'applique que ces jours-là (dates incluses) et la signature habituelle revient ensuite toute seule, sans republier.' })),
       h('div', { class: 'row' }, h('button', { type: 'button', onclick: add, text: '+ Ajouter une règle' }), h('button', { type: 'button', class: 'primary', onclick: save, text: 'Enregistrer les règles' }))),
     h('div', { class: 'table-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Priorité', 'Nom', 'Pour qui', 'Signature', 'Verrouillage', 'Active', ''].map((t) => h('th', { text: t })))),
+      h('thead', {}, h('tr', {}, ['Priorité', 'Nom', 'Pour qui', 'Signature', 'Période (facultatif)', 'Verrouillage', 'Active', ''].map((t) => h('th', { text: t })))),
       tbody)),
     h('div', { class: 'card', style: 'margin-top:16px' }, h('h3', { text: 'Vérifications' }), issuesBox));
 }
@@ -780,7 +809,7 @@ async function renderPublications(main) {
       h('p', { class: 'muted', text: 'Chaque publication fige une version signée de toutes les signatures. Les connecteurs et la passerelle n\'appliqueront que des versions publiées. Le « kit passerelle » contient tout ce qu\'il faut pour appliquer une version sur le serveur de la passerelle.' }))),
     items.length
       ? h('div', { class: 'table-wrap' }, h('table', {},
-        h('thead', {}, h('tr', {}, ['Version', 'Date', 'Adresses', 'Signatures différentes', 'Sans signature', 'Points d\'attention', 'Passerelle'].map((t) => h('th', { text: t })))),
+        h('thead', {}, h('tr', {}, ['Version', 'Date', 'Adresses', 'Signatures différentes', 'Sans signature', 'Points d\'attention', 'Changements programmés', 'Passerelle'].map((t) => h('th', { text: t })))),
         h('tbody', {}, items.map((p) => h('tr', {},
           h('td', {}, h('strong', { text: String(p.version) })),
           h('td', { text: new Date(p.publishedAtUtc).toLocaleString('fr-FR') }),
@@ -788,6 +817,7 @@ async function renderPublications(main) {
           h('td', { text: String(p.variants) }),
           h('td', { text: String(p.withoutSignature) }),
           h('td', { text: String((p.warnings || []).length) }),
+          h('td', { class: 'small-text', text: (p.scheduledChanges || []).length ? p.scheduledChanges.map(frDate).join(', ') : '—' }),
           h('td', {}, h('a', { class: 'button-link', href: '/api/publications/' + p.version + '/kit', download: 'sigmgr-kit-passerelle-v' + p.version + '.zip', text: 'Télécharger le kit' })))))))
       : h('p', { class: 'empty', text: 'Aucune publication pour l\'instant. Cliquez sur « Publier » en haut à droite.' }));
 }

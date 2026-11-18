@@ -26,6 +26,12 @@ public sealed class PublicationInput
     public required IReadOnlyList<SignatureRule> Rules { get; init; }
 
     public required IReadOnlyList<DirectoryEntry> Directory { get; init; }
+
+    /// <summary>Jour de la publication (affectation de base) ; aujourd'hui par défaut.</summary>
+    public DateOnly? Today { get; init; }
+
+    /// <summary>Fuseau des dates des règles temporaires (minuit local) ; celui de la machine par défaut.</summary>
+    public TimeZoneInfo? TimeZone { get; init; }
 }
 
 /// <summary>Signature rendue, dédupliquée : plusieurs personnes au rendu identique partagent la même variante.</summary>
@@ -41,6 +47,25 @@ public sealed record PublishedVariant(
 public sealed record PublishedAssignment(
     [property: JsonPropertyName("address")] string Address,
     [property: JsonPropertyName("personId")] string PersonId,
+    [property: JsonPropertyName("ruleId")] string RuleId,
+    [property: JsonPropertyName("action")] RuleAction Action,
+    [property: JsonPropertyName("lock")] LockLevel Lock,
+    [property: JsonPropertyName("templateId")] string? TemplateId,
+    [property: JsonPropertyName("variantId")] string? VariantId)
+{
+    /// <summary>
+    /// Changements programmés par des règles temporaires : à partir de <c>from</c> (inclus) et jusqu'à <c>until</c>
+    /// (exclu, <c>null</c> = sans fin), cette affectation remplace celle de base. Absent si aucune règle temporaire.
+    /// </summary>
+    [JsonPropertyName("periods")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PublishedPeriod>? Periods { get; init; }
+}
+
+/// <summary>Affectation valable sur une période (signature temporaire).</summary>
+public sealed record PublishedPeriod(
+    [property: JsonPropertyName("from")] DateTimeOffset From,
+    [property: JsonPropertyName("until")] DateTimeOffset? Until,
     [property: JsonPropertyName("ruleId")] string RuleId,
     [property: JsonPropertyName("action")] RuleAction Action,
     [property: JsonPropertyName("lock")] LockLevel Lock,
@@ -95,8 +120,10 @@ public sealed class PublicationResult
         IReadOnlyList<PublishedVariant> variants,
         IReadOnlyList<AddressConflict> conflicts,
         IReadOnlyList<PublicationIssue> warnings,
-        int skippedPersons)
+        int skippedPersons,
+        IReadOnlyList<DateOnly> scheduledChanges)
     {
+        ScheduledChanges = scheduledChanges;
         Version = version;
         Assignments = assignments;
         Variants = variants;
@@ -119,6 +146,10 @@ public sealed class PublicationResult
 
     public int SkippedPersons { get; }
 
+    /// <summary>Jours où au moins une affectation change (règles temporaires), triés.</summary>
+    public IReadOnlyList<DateOnly> ScheduledChanges { get; }
+
+    /// <summary>Variante de base (jour de la publication) d'une adresse.</summary>
     public PublishedVariant? VariantFor(string address)
     {
         PublishedAssignment? assignment = Assignments.FirstOrDefault(a => string.Equals(a.Address, address, StringComparison.OrdinalIgnoreCase));
@@ -183,7 +214,9 @@ public static class PublicationCompiler
             profiles[entry.Person.Id] = entry.Profile;
         }
 
-        CompiledAssignments compiled = RulesEngine.Compile(input.Rules, input.Directory.Select(d => d.Person), templateIds);
+        DateOnly today = input.Today ?? DateOnly.FromDateTime(DateTime.Now);
+        TimeZoneInfo zone = input.TimeZone ?? TimeZoneInfo.Local;
+        CompiledAssignments compiled = RulesEngine.Compile(input.Rules, input.Directory.Select(d => d.Person), templateIds, today);
         foreach (AddressConflict conflict in compiled.Conflicts)
         {
             warnings.Add(new PublicationIssue(PublicationIssueSeverity.Warning, "Adresse " + conflict.Address,
@@ -194,17 +227,46 @@ public static class PublicationCompiler
         var variantByPersonAndTemplate = new Dictionary<(string PersonId, string TemplateId), string>();
         var assignments = new List<PublishedAssignment>();
 
+        string? Variant(string personId, RuleDecision decision)
+        {
+            if (decision.Action != RuleAction.ApplyTemplate || decision.TemplateId is null)
+            {
+                return null;
+            }
+
+            var key = (personId, decision.TemplateId);
+            if (!variantByPersonAndTemplate.TryGetValue(key, out string? id))
+            {
+                id = RenderVariant(input, decision.TemplateId, personId, profiles, variants, warnings);
+                variantByPersonAndTemplate[key] = id;
+            }
+
+            return id;
+        }
+
+        // Calendrier des règles temporaires : une compilation par période, seules les différences avec la base sont gardées.
+        IReadOnlyList<DateOnly> changes = RulesEngine.ChangeDates(input.Rules, today);
+        var segments = changes.Select(start => (Start: start, Compiled: RulesEngine.Compile(input.Rules, input.Directory.Select(d => d.Person), templateIds, start))).ToList();
+        var scheduled = new SortedSet<DateOnly>();
         foreach (AddressAssignment assignment in compiled.Assignments)
         {
             RuleDecision decision = assignment.Decision;
-            string? variantId = null;
-            if (decision.Action == RuleAction.ApplyTemplate && decision.TemplateId is not null)
+            var periods = new List<PublishedPeriod>();
+            for (int i = 0; i < segments.Count; i++)
             {
-                var key = (assignment.PersonId, decision.TemplateId);
-                if (!variantByPersonAndTemplate.TryGetValue(key, out variantId))
+                AddressAssignment? later = segments[i].Compiled.Assignments.FirstOrDefault(a => a.Address == assignment.Address);
+                if (later is null || later.Decision == decision)
                 {
-                    variantId = RenderVariant(input, decision.TemplateId, assignment.PersonId, profiles, variants, warnings);
-                    variantByPersonAndTemplate[key] = variantId;
+                    continue;
+                }
+
+                DateTimeOffset? until = i + 1 < segments.Count ? LocalMidnight(segments[i + 1].Start, zone) : null;
+                periods.Add(new PublishedPeriod(LocalMidnight(segments[i].Start, zone), until, later.Decision.RuleId, later.Decision.Action,
+                    later.Decision.Lock, later.Decision.TemplateId, Variant(later.PersonId, later.Decision)));
+                scheduled.Add(segments[i].Start);
+                if (i + 1 < segments.Count)
+                {
+                    scheduled.Add(segments[i + 1].Start);
                 }
             }
 
@@ -215,7 +277,10 @@ public static class PublicationCompiler
                 decision.Action,
                 decision.Lock,
                 decision.TemplateId,
-                variantId));
+                Variant(assignment.PersonId, decision))
+            {
+                Periods = periods.Count > 0 ? periods : null,
+            });
         }
 
         return new PublicationResult(
@@ -224,7 +289,14 @@ public static class PublicationCompiler
             variants.Values.OrderBy(v => v.Id, StringComparer.Ordinal).ToList(),
             compiled.Conflicts,
             warnings,
-            compiled.SkippedPersons);
+            compiled.SkippedPersons,
+            [.. scheduled]);
+    }
+
+    private static DateTimeOffset LocalMidnight(DateOnly date, TimeZoneInfo zone)
+    {
+        DateTime local = date.ToDateTime(TimeOnly.MinValue);
+        return new DateTimeOffset(local, zone.GetUtcOffset(local));
     }
 
     /// <summary>Contenu du paquet (chemin → octets) : affectations et variantes, en JSON compact déterministe.</summary>

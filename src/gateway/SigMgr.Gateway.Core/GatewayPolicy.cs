@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SigMgr.Signature.Core.Fingerprinting;
@@ -64,6 +65,9 @@ public sealed class GatewayVariant
 
 public sealed record GatewayAssignment(GatewayAction Action, GatewayLock Lock, string? VariantId);
 
+/// <summary>Affectation programmée (règle temporaire) : de <see cref="From"/> inclus à <see cref="Until"/> exclu (null = sans fin).</summary>
+public sealed record GatewayPeriod(DateTimeOffset From, DateTimeOffset? Until, GatewayAssignment Assignment);
+
 /// <summary>
 /// Politique locale de la passerelle, construite depuis un paquet de publication <b>déjà vérifié</b>
 /// (signature, intégrité, version : ADR-006). Immuable : un rechargement crée une nouvelle instance.
@@ -77,12 +81,14 @@ public sealed class GatewayPolicy
     };
 
     private readonly Dictionary<string, GatewayAssignment> assignments;
+    private readonly Dictionary<string, List<GatewayPeriod>> periods;
     private readonly Dictionary<string, GatewayVariant> variants;
 
-    private GatewayPolicy(long version, Dictionary<string, GatewayAssignment> assignments, Dictionary<string, GatewayVariant> variants)
+    private GatewayPolicy(long version, Dictionary<string, GatewayAssignment> assignments, Dictionary<string, List<GatewayPeriod>> periods, Dictionary<string, GatewayVariant> variants)
     {
         Version = version;
         this.assignments = assignments;
+        this.periods = periods;
         this.variants = variants;
     }
 
@@ -124,21 +130,45 @@ public sealed class GatewayPolicy
         }
 
         var assignments = new Dictionary<string, GatewayAssignment>(StringComparer.OrdinalIgnoreCase);
+        var periods = new Dictionary<string, List<GatewayPeriod>>(StringComparer.OrdinalIgnoreCase);
         foreach (AssignmentDto a in assignmentDtos)
         {
-            if (a.VariantId is not null && !variants.ContainsKey(a.VariantId))
+            foreach (string? id in (a.Periods ?? []).Select(p => p.VariantId).Append(a.VariantId))
             {
-                throw new InvalidDataException("Variante inconnue référencée : " + a.VariantId);
+                if (id is not null && !variants.ContainsKey(id))
+                {
+                    throw new InvalidDataException("Variante inconnue référencée : " + id);
+                }
             }
 
             assignments[a.Address.Trim()] = new GatewayAssignment(a.Action, a.Lock, a.VariantId);
+            if (a.Periods is { Count: > 0 })
+            {
+                periods[a.Address.Trim()] = a.Periods.Select(p => new GatewayPeriod(p.From, p.Until, new GatewayAssignment(p.Action, p.Lock, p.VariantId))).ToList();
+            }
         }
 
-        return new GatewayPolicy(version, assignments, variants);
+        return new GatewayPolicy(version, assignments, periods, variants);
     }
 
-    public GatewayAssignment? Find(string address) =>
-        assignments.TryGetValue(address.Trim(), out GatewayAssignment? assignment) ? assignment : null;
+    /// <summary>Affectation en vigueur maintenant.</summary>
+    public GatewayAssignment? Find(string address) => Find(address, DateTimeOffset.UtcNow);
+
+    /// <summary>Affectation en vigueur à l'instant donné : période programmée en cours, sinon affectation de base.</summary>
+    public GatewayAssignment? Find(string address, DateTimeOffset at)
+    {
+        string key = address.Trim();
+        if (periods.TryGetValue(key, out List<GatewayPeriod>? scheduled))
+        {
+            GatewayPeriod? current = scheduled.FirstOrDefault(p => p.From <= at && (p.Until is null || at < p.Until));
+            if (current is not null)
+            {
+                return current.Assignment;
+            }
+        }
+
+        return assignments.TryGetValue(key, out GatewayAssignment? assignment) ? assignment : null;
+    }
 
     public GatewayVariant Variant(string id) => variants[id];
 
@@ -146,7 +176,9 @@ public sealed class GatewayPolicy
 
     internal sealed record VariantsFile(long Version, List<VariantDto> Variants);
 
-    internal sealed record AssignmentDto(string Address, GatewayAction Action, GatewayLock Lock, string? VariantId);
+    internal sealed record AssignmentDto(string Address, GatewayAction Action, GatewayLock Lock, string? VariantId, List<PeriodDto>? Periods);
+
+    internal sealed record PeriodDto(DateTimeOffset From, DateTimeOffset? Until, GatewayAction Action, GatewayLock Lock, string? VariantId);
 
     internal sealed record VariantDto(string Id, string Html, string Text, string HtmlFingerprint);
 }

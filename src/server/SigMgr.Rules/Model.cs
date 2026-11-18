@@ -72,6 +72,17 @@ public sealed class SignatureRule
     public string? TemplateId { get; set; }
 
     public LockLevel Lock { get; set; } = LockLevel.Enforced;
+
+    /// <summary>Premier jour d'application (inclus) d'une règle temporaire ; <c>null</c> : sans début.</summary>
+    public DateOnly? ValidFrom { get; set; }
+
+    /// <summary>Dernier jour d'application (inclus) d'une règle temporaire ; <c>null</c> : sans fin.</summary>
+    public DateOnly? ValidUntil { get; set; }
+
+    /// <summary>Vrai si la règle a une période (salon, congés, campagne…).</summary>
+    public bool IsTemporary => ValidFrom is not null || ValidUntil is not null;
+
+    public bool IsActiveOn(DateOnly date) => (ValidFrom is null || date >= ValidFrom) && (ValidUntil is null || date <= ValidUntil);
 }
 
 public enum PersonKind

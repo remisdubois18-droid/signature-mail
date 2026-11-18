@@ -69,6 +69,7 @@ const { chromium } = require('playwright');
   const index = await page.$$eval('tbody tr', (rows) => rows.findIndex((r) => (r.querySelector('input[type="text"]') || {}).value === 'Nouvelle règle'));
   if (index < 0) throw new Error('Nouvelle règle introuvable');
   const added = page.locator('tbody tr').nth(index);
+  await added.locator('input[type="text"]').fill('Emma — commerciale');
   await added.locator('select').first().selectOption('User');
   await added.locator('select').nth(1).selectOption('emma.petit@exemple.fr');
   await added.locator('select[aria-label="Signature"]').selectOption('t:commercial');
@@ -79,6 +80,40 @@ const { chromium } = require('playwright');
   await page.waitForFunction(() => {
     const f = document.querySelector('iframe[title="Message reçu"]');
     return Boolean(f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.innerText.includes('Découvrez nos offres'));
+  }, null, { timeout: 8000 });
+
+  // Signature temporaire : règle « Salon » (groupe Communication → signature commerciale), dans 2 à 4 jours.
+  const iso = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  await page.goto(base + '#/rules');
+  await page.waitForSelector('tbody tr');
+  await page.click('button:has-text("+ Ajouter une règle")');
+  const salonIndex = await page.$$eval('tbody tr', (rows) => rows.findIndex((r) => (r.querySelector('input[type="text"]') || {}).value === 'Nouvelle règle'));
+  const salon = page.locator('tbody tr').nth(salonIndex);
+  await salon.locator('input[type="text"]').fill('Salon');
+  await salon.locator('select').nth(1).selectOption('Communication');
+  await salon.locator('select[aria-label="Signature"]').selectOption('t:commercial');
+  await salon.locator('input[aria-label="Début de la période"]').fill(iso(2));
+  await salon.locator('input[aria-label="Fin de la période"]').fill(iso(4));
+  await page.click('button:has-text("Enregistrer les règles")');
+  await page.waitForSelector('text=Règles enregistrées.');
+  await page.goto(base + '#/result');
+  await page.waitForSelector('text=Signatures temporaires : changements le');
+  await page.locator('a.date-link').first().click();
+  await page.waitForFunction(() => document.getElementById('result-date') && document.getElementById('result-date').value !== '' && [...document.querySelectorAll('tbody tr')].some((r) => r.innerText.includes('Alice Martin') && r.innerText.includes('Salon')), null, { timeout: 8000 });
+  await page.screenshot({ path: shots + '/console-signature-temporaire.png', fullPage: true });
+  await page.goto(base + '#/simulator');
+  await verdict('Signature ajoutée');
+  await page.fill('#sim-date', iso(3));
+  await page.dispatchEvent('#sim-date', 'change');
+  await page.waitForFunction(() => {
+    const f = document.querySelector('iframe[title="Message reçu"]');
+    return Boolean(f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.innerText.includes('Découvrez nos offres'));
+  }, null, { timeout: 8000 });
+  await page.fill('#sim-date', iso(6));
+  await page.dispatchEvent('#sim-date', 'change');
+  await page.waitForFunction(() => {
+    const f = document.querySelector('iframe[title="Message reçu"]');
+    return Boolean(f && f.contentDocument && f.contentDocument.body && !f.contentDocument.body.innerText.includes('Découvrez nos offres') && f.contentDocument.body.innerText.includes('Alice Martin'));
   }, null, { timeout: 8000 });
 
   await page.goto(base + '#/rules');

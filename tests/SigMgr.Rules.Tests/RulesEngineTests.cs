@@ -249,4 +249,37 @@ public class RulesEngineTests
         Assert.Equal(10000, compiled.Assignments.Count);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), "Compilation trop lente : " + watch.Elapsed);
     }
+
+    private static readonly DateOnly Day = new(2027, 3, 1);
+
+    private static SignatureRule Temporary(string id, string group, string template, int priority, DateOnly? from, DateOnly? until) => new()
+    {
+        Id = id, Name = id, Priority = priority, Target = RuleTarget.Group(group), TemplateId = template, ValidFrom = from, ValidUntil = until,
+    };
+
+    [Fact]
+    public void Regle_temporaire_appliquee_seulement_pendant_sa_periode()
+    {
+        SignatureRule salon = Temporary("salon", "Ventes", "direction", 5, Day.AddDays(2), Day.AddDays(4));
+        SignatureRule[] rules = [Default(), ForGroup("ventes", "Ventes", "ventes", 10), salon];
+        Assert.Equal("ventes", RulesEngine.Evaluate(rules, Bruno, Day)!.TemplateId);
+        Assert.Equal("direction", RulesEngine.Evaluate(rules, Bruno, Day.AddDays(2))!.TemplateId);
+        Assert.Equal("direction", RulesEngine.Evaluate(rules, Bruno, Day.AddDays(4))!.TemplateId); // dernier jour inclus
+        Assert.Equal("ventes", RulesEngine.Evaluate(rules, Bruno, Day.AddDays(5))!.TemplateId);
+        Assert.Equal("standard", RulesEngine.Evaluate(rules, Alice, Day.AddDays(3))!.TemplateId);
+        Assert.Equal([Day.AddDays(2), Day.AddDays(5)], RulesEngine.ChangeDates(rules, Day));
+        Assert.Equal([Day.AddDays(5)], RulesEngine.ChangeDates(rules, Day.AddDays(3)));
+    }
+
+    [Fact]
+    public void Periode_inversee_refusee_et_regle_par_defaut_temporaire_insuffisante()
+    {
+        IReadOnlyList<RuleIssue> inverted = RulesEngine.Validate([Default(), Temporary("t", "Ventes", "ventes", 5, Day.AddDays(3), Day)], Templates);
+        Assert.Contains(inverted, i => i.Severity == RuleIssueSeverity.Error && i.RuleId == "t");
+
+        SignatureRule temporaryDefault = Default();
+        temporaryDefault.ValidUntil = Day;
+        IReadOnlyList<RuleIssue> issues = RulesEngine.Validate([temporaryDefault], Templates);
+        Assert.Contains(issues, i => i.Severity == RuleIssueSeverity.Error && i.Message.Contains("sans période", StringComparison.Ordinal));
+    }
 }

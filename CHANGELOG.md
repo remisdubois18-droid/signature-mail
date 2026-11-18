@@ -11,6 +11,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 - **Paquet Linux** de la passerelle (`tools/package-gateway.sh`) : exécutable autonome, Dockerfile (image construite chez le client), configuration Postfix fermée par défaut et validée, compte de service, relance automatique du module, sonde de santé, secrets Docker pour la HA, unité systemd, guide `docs/GUIDE_PASSERELLE.md`.
 - CI : test de l'image conteneur construite depuis le paquet (`tools/gateway-container.sh`, 28 vérifications) ; artefact `sigmgr-gateway-linux-x64`.
 
+### Ajouté (2026-11-18) — signatures temporaires
+- Règles avec **période** (du … au …, dates incluses) : salon, congés, campagne. La publication contient le calendrier des changements ; la passerelle et l'agent appliquent puis retirent d'eux-mêmes la signature temporaire aux bonnes dates (minuit, fuseau de la console), sans republier, même hors ligne. Format de paquet compatible (champ `periods` facultatif).
+- Console : colonne « Période » dans Règles ; « À la date du » dans Qui reçoit quoi (avec les dates de changement cliquables) ; « Date d'envoi » dans Tester la passerelle ; changements programmés dans Publications.
+- La règle par défaut « Tous les utilisateurs » doit être permanente (une règle temporaire ne la remplace pas).
+
 ### Ajouté (2026-11-18) — agent Outlook classique
 - `SignatureManagerAgent.exe` (Windows, livré avec la console) : récupère la publication signée, vérifie la clé et la version, installe la signature dans Outlook classique (dossier des signatures, signature par défaut des nouveaux messages et des réponses), la remet en place si elle est modifiée (vérification chaque minute et dès qu'un fichier change), continue hors ligne avec la dernière publication valide, se désinstalle en rétablissant les réglages d'origine. Spécification clean-room CR-001 (sources publiques).
 - Console : écran **Postes (Outlook)** (état de chaque poste, version appliquée, corrections, association d'un compte hors annuaire à une personne).

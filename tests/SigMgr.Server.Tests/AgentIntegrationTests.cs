@@ -213,4 +213,39 @@ public sealed class AgentIntegrationTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/agent/packages/7")).StatusCode);
     }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now.ToUniversalTime();
+    }
+
+    [Fact]
+    public async Task Signature_temporaire_installee_pendant_sa_periode_puis_retiree()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        using HttpClient client = server.Client();
+        JsonNode rules = JsonNode.Parse(await client.GetStringAsync("/api/rules"))!["rules"]!;
+        DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+        rules.AsArray().Add(JsonNode.Parse("{\"id\":\"\",\"name\":\"Salon\",\"priority\":7,\"enabled\":true,\"target\":{\"kind\":\"Group\",\"value\":\"Communication\"},"
+            + "\"exclusions\":[],\"action\":\"ApplyTemplate\",\"templateId\":\"commercial\",\"lock\":\"Enforced\",\"validFrom\":\"" + today.AddDays(2).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + "\",\"validUntil\":\"" + today.AddDays(4).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + "\"}"));
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsync("/api/rules", new StringContent(rules.ToJsonString(), Encoding.UTF8, "application/json"))).StatusCode);
+        await Publish(server);
+
+        var outlook = new FakeOutlook { Accounts = { "alice.martin@exemple.fr" } };
+        string state = StateDirectory();
+        DateTimeOffset Noon(int days) => new(DateTime.Today.AddDays(days).AddHours(12));
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+
+        new AgentRunner(outlook, http, state, _ => { }, new FixedClock(Noon(0))).RunCycle();
+        Assert.DoesNotContain("nos offres sur exemple.fr", outlook.Html(), StringComparison.Ordinal);
+
+        CycleReport during = new AgentRunner(outlook, http, state, _ => { }, new FixedClock(Noon(3))).RunCycle(contactConsole: false);
+        Assert.Equal(0, during.Corrections); // changement programmé, pas une correction
+        Assert.Contains("nos offres sur exemple.fr", outlook.Html(), StringComparison.Ordinal);
+
+        new AgentRunner(outlook, http, state, _ => { }, new FixedClock(Noon(5))).RunCycle(contactConsole: false);
+        Assert.DoesNotContain("nos offres sur exemple.fr", outlook.Html(), StringComparison.Ordinal);
+        Assert.Contains("Alice Martin", outlook.Html(), StringComparison.Ordinal);
+    }
 }

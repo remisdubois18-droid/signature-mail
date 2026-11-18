@@ -72,4 +72,7 @@ public sealed class PublicationSummary
     public int WithoutSignature { get; set; }
 
     public List<PublicationIssue> Warnings { get; set; } = [];
+
+    /// <summary>Jours où une signature temporaire commence ou se termine (appliqués sans republier).</summary>
+    public List<DateOnly> ScheduledChanges { get; set; } = [];
 }

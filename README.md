@@ -9,7 +9,7 @@ Plateforme **auto-hébergée** de gestion centralisée des signatures de mail, *
 
 ## État
 
-État au 2026-11-18 : console web locale « mode poste » exécutable sous Windows (avec simulation de la passerelle et export du kit), et **passerelle de signature** (signature DKIM comprise) livrée en paquet Linux / image conteneur, validée avec un vrai Postfix (fail-open compris). 246 tests automatisés + parcours Chromium, tests Windows, Postfix et image conteneur en CI. Voir `STATUS.md`.
+État au 2026-11-18 : console web locale « mode poste » exécutable sous Windows (avec simulation de la passerelle et export du kit), et **passerelle de signature** (signature DKIM comprise) livrée en paquet Linux / image conteneur, validée avec un vrai Postfix (fail-open compris). 252 tests automatisés + parcours Chromium, tests Windows, Postfix et image conteneur en CI. Voir `STATUS.md`.
 
 ## Essayer la console (Windows)
 

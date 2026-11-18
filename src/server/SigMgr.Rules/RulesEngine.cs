@@ -61,6 +61,11 @@ public static class RulesEngine
                 continue;
             }
 
+            if (rule.ValidFrom is not null && rule.ValidUntil is not null && rule.ValidUntil < rule.ValidFrom)
+            {
+                issues.Add(Error(rule.Id, "La date de fin de la période précède la date de début."));
+            }
+
             if (rule.Priority <= 0)
             {
                 issues.Add(Error(rule.Id, "La priorité doit être un entier positif (1 = évaluée en premier)."));
@@ -75,10 +80,11 @@ public static class RulesEngine
             }
         }
 
-        List<SignatureRule> defaults = rules.Where(r => r.Enabled && r.Target?.Kind == TargetKind.All && r.Exclusions.Count == 0).ToList();
+        // La règle par défaut doit être permanente : une règle temporaire ne couvre pas toutes les dates.
+        List<SignatureRule> defaults = rules.Where(r => r.Enabled && r.Target?.Kind == TargetKind.All && r.Exclusions.Count == 0 && !r.IsTemporary).ToList();
         if (defaults.Count == 0)
         {
-            issues.Add(Error(string.Empty, "Une règle par défaut « Tous les utilisateurs », active et sans exclusion, est obligatoire."));
+            issues.Add(Error(string.Empty, "Une règle par défaut « Tous les utilisateurs », active, sans exclusion et sans période, est obligatoire."));
         }
         else
         {
@@ -92,19 +98,43 @@ public static class RulesEngine
         return issues;
     }
 
-    /// <summary>Décision pour une personne. Renvoie <c>null</c> si aucune règle ne correspond (impossible avec un ensemble valide).</summary>
-    public static RuleDecision? Evaluate(IEnumerable<SignatureRule> rules, DirectoryPerson person)
+    /// <summary>
+    /// Décision pour une personne à une date donnée (aujourd'hui par défaut). Renvoie <c>null</c> si aucune règle ne
+    /// correspond (impossible avec un ensemble valide).
+    /// </summary>
+    public static RuleDecision? Evaluate(IEnumerable<SignatureRule> rules, DirectoryPerson person, DateOnly? on = null)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(person);
-        return Evaluate(Order(rules), person);
+        return Evaluate(Order(rules, on ?? Today()), person);
+    }
+
+    /// <summary>Dates (après <paramref name="from"/>) où l'affectation peut changer : début et lendemain de fin des règles temporaires.</summary>
+    public static IReadOnlyList<DateOnly> ChangeDates(IEnumerable<SignatureRule> rules, DateOnly from)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        var dates = new SortedSet<DateOnly>();
+        foreach (SignatureRule rule in rules.Where(r => r.Enabled && r.IsTemporary))
+        {
+            if (rule.ValidFrom is { } start && start > from)
+            {
+                dates.Add(start);
+            }
+
+            if (rule.ValidUntil is { } end && end < DateOnly.MaxValue && end.AddDays(1) > from)
+            {
+                dates.Add(end.AddDays(1));
+            }
+        }
+
+        return [.. dates];
     }
 
     /// <summary>
     /// Compile les affectations par adresse d'envoi (adresse principale et alias). Les personnes désactivées
     /// sont ignorées. Une adresse revendiquée par deux personnes est exclue et signalée.
     /// </summary>
-    public static CompiledAssignments Compile(IReadOnlyCollection<SignatureRule> rules, IEnumerable<DirectoryPerson> persons, IReadOnlySet<string> knownTemplateIds)
+    public static CompiledAssignments Compile(IReadOnlyCollection<SignatureRule> rules, IEnumerable<DirectoryPerson> persons, IReadOnlySet<string> knownTemplateIds, DateOnly? on = null)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(persons);
@@ -115,7 +145,7 @@ public static class RulesEngine
             throw new RuleSetValidationException(errors);
         }
 
-        IReadOnlyList<SignatureRule> ordered = Order(rules);
+        IReadOnlyList<SignatureRule> ordered = Order(rules, on ?? Today());
         var byAddress = new Dictionary<string, AddressAssignment>(StringComparer.OrdinalIgnoreCase);
         var conflicts = new List<AddressConflict>();
         var conflicted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -159,8 +189,10 @@ public static class RulesEngine
         return new CompiledAssignments(assignments, conflicts, skipped, issues.Where(i => i.Severity == RuleIssueSeverity.Warning).ToList());
     }
 
-    private static List<SignatureRule> Order(IEnumerable<SignatureRule> rules) =>
-        rules.Where(r => r.Enabled)
+    private static DateOnly Today() => DateOnly.FromDateTime(DateTime.Now);
+
+    private static List<SignatureRule> Order(IEnumerable<SignatureRule> rules, DateOnly on) =>
+        rules.Where(r => r.Enabled && r.IsActiveOn(on))
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id, StringComparer.Ordinal)
             .ToList();

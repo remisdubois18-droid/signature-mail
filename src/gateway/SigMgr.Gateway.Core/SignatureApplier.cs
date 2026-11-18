@@ -84,6 +84,9 @@ public sealed class SignatureApplierOptions
     /// <summary>Domaines internes : si tous les destinataires y appartiennent, la signature n'est pas imposée (H-006). Vide = toujours imposer.</summary>
     public IReadOnlySet<string> InternalDomains { get; set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Horloge des signatures temporaires (tests, simulation à une date donnée).</summary>
+    public TimeProvider Clock { get; set; } = TimeProvider.System;
+
     /// <summary>Jeton de soumission exigé (T-33) ; <c>null</c> = relais autorisé sur la seule base de Postfix (IP, certificat).</summary>
     public SubmissionToken? SubmissionToken { get; set; }
 }
@@ -237,7 +240,7 @@ public sealed class SignatureApplier
             return Skip(ApplyOutcome.SkippedNoSender, "expéditeur absent");
         }
 
-        GatewayAssignment? assignment = policy.Find(sender);
+        GatewayAssignment? assignment = policy.Find(sender, options.Clock.GetUtcNow());
         if (assignment is null)
         {
             return Skip(ApplyOutcome.SkippedNoAssignment, "expéditeur non géré");

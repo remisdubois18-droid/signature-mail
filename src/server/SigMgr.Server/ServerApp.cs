@@ -180,9 +180,9 @@ public static class ServerApp
             return Results.Ok(new { Rules = rules.OrderBy(r => r.Priority), Issues = RulesEngine.Validate(rules, store.GetTemplates().Keys.ToHashSet(StringComparer.Ordinal)) });
         });
 
-        api.MapGet("/assignments", (WorkspaceStore store) =>
+        api.MapGet("/assignments", (string? date, WorkspaceStore store) =>
         {
-            if (!TryCompileDraft(store, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues))
+            if (!TryCompileDraft(store, ParseDate(date), out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues))
             {
                 return Results.Ok(new { Ok = false, Issues = issues });
             }
@@ -203,12 +203,12 @@ public static class ServerApp
                 a.Lock,
                 a.VariantId,
             });
-            return Results.Ok(new { Ok = true, Rows = rows, result.Warnings, result.Conflicts, result.SkippedPersons });
+            return Results.Ok(new { Ok = true, Rows = rows, result.Warnings, result.Conflicts, result.SkippedPersons, result.ScheduledChanges });
         });
 
-        api.MapGet("/signature", (string address, WorkspaceStore store) =>
+        api.MapGet("/signature", (string address, string? date, WorkspaceStore store) =>
         {
-            if (!TryCompileDraft(store, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues))
+            if (!TryCompileDraft(store, ParseDate(date), out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues))
             {
                 return Results.Ok(new { Ok = false, Issues = issues });
             }
@@ -280,7 +280,8 @@ public static class ServerApp
         // « Tester la passerelle » : moteur réel de la passerelle sur la configuration actuelle (non publiée).
         api.MapPost("/gateway/simulate", (SimulationRequest request, WorkspaceStore store) =>
         {
-            if (!TryCompileDraft(store, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues))
+            DateOnly? on = ParseDate(request.Date);
+            if (!TryCompileDraft(store, on, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues))
             {
                 return Results.Ok(new { Ok = false, Issues = issues });
             }
@@ -297,11 +298,15 @@ public static class ServerApp
         });
     }
 
-    private static bool TryCompileDraft(WorkspaceStore store, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues)
+    /// <summary>Date « aaaa-mm-jj » facultative (aperçu à une date) ; invalide ou absente : aujourd'hui.</summary>
+    private static DateOnly? ParseDate(string? value) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateOnly date) ? date : null;
+
+    private static bool TryCompileDraft(WorkspaceStore store, DateOnly? on, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues)
     {
         try
         {
-            result = PublicationCompiler.Compile(store.BuildInput(store.Info.LastPublishedVersion + 1));
+            result = PublicationCompiler.Compile(store.BuildInput(store.Info.LastPublishedVersion + 1, on));
             issues = result.Warnings;
             return true;
         }

@@ -28,9 +28,12 @@ public sealed class AgentRunner
     private readonly Action<string> log;
     private readonly PackageStore store;
     private readonly SignatureInstaller installer;
+    private readonly TimeProvider clock;
 
-    public AgentRunner(IOutlookHost host, IAgentServer server, string stateDirectory, Action<string> log)
+    /// <param name="clock">Horloge des signatures temporaires (tests).</param>
+    public AgentRunner(IOutlookHost host, IAgentServer server, string stateDirectory, Action<string> log, TimeProvider? clock = null)
     {
+        this.clock = clock ?? TimeProvider.System;
         this.host = host ?? throw new ArgumentNullException(nameof(host));
         this.server = server ?? throw new ArgumentNullException(nameof(server));
         this.stateDirectory = stateDirectory ?? throw new ArgumentNullException(nameof(stateDirectory));
@@ -172,7 +175,7 @@ public sealed class AgentRunner
         foreach (string account in accounts)
         {
             string address = state.Mappings.GetValueOrDefault(account) ?? account;
-            PublishedSignatures.Assignment? assignment = published.Find(address);
+            PublishedSignatures.Assignment? assignment = published.Find(address, clock.GetUtcNow());
             PublishedSignatures.Variant? variant = assignment is null ? null : published.VariantFor(assignment);
             if (assignment is null)
             {

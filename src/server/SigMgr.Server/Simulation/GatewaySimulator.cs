@@ -15,7 +15,8 @@ using SigMgr.Server.Workspace;
 namespace SigMgr.Server.Simulation;
 
 /// <summary>Demande de simulation : un expéditeur, une situation, un texte.</summary>
-public sealed record SimulationRequest(string? From, string? Scenario, string? Format, string? Subject, string? Message);
+/// <param name="Date">Jour d'envoi simulé (« aaaa-mm-jj ») pour voir une signature temporaire ; aujourd'hui par défaut.</param>
+public sealed record SimulationRequest(string? From, string? Scenario, string? Format, string? Subject, string? Message, string? Date = null);
 
 /// <summary>Contenu affichable d'un message (avant ou après la passerelle).</summary>
 public sealed record SimulatedMessage(string? Html, string? Text, string Raw);
@@ -110,7 +111,11 @@ public static partial class GatewaySimulator
         (List<HeaderField> headers, byte[] body) = SignatureApplier.Split(raw);
         var envelope = new MessageEnvelope { MailFrom = from };
         envelope.Recipients.Add(Recipient);
-        var applier = new SignatureApplier(policy, new ProcessedStamp(RandomNumberGenerator.GetBytes(32)), new SignatureApplierOptions());
+        // Horloge au jour simulé (midi) : la passerelle choisit la signature en vigueur ce jour-là.
+        DateTimeOffset at = DateOnly.TryParseExact(request.Date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateOnly day)
+            ? new DateTimeOffset(day.ToDateTime(new TimeOnly(12, 0)), TimeZoneInfo.Local.GetUtcOffset(day.ToDateTime(new TimeOnly(12, 0))))
+            : DateTimeOffset.Now;
+        var applier = new SignatureApplier(policy, new ProcessedStamp(RandomNumberGenerator.GetBytes(32)), new SignatureApplierOptions { Clock = new FixedClock(at) });
         ApplyResult result = applier.Apply(headers, body, envelope);
         byte[] after = SignatureApplier.Rewrite(headers, body, result);
 
@@ -241,6 +246,11 @@ public static partial class GatewaySimulator
         }
 
         return changes;
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now.ToUniversalTime();
     }
 
     private static string SingleLine(string? value, string fallback)
