@@ -16,7 +16,7 @@ Tâches de court terme. Vision d'ensemble : `ROADMAP.md`.
 
 ## Prochaines actions (réalisables maintenant)
 - [ ] Passerelle : contrôle d'autorisation indépendant du module (service de politique Postfix « fermé »), pour R-23
-- [ ] Passerelle : fuzzing MIME, endurance (au moins plusieurs heures en CI planifiée), corpus élargi
+- [ ] Passerelle : endurance (au moins plusieurs heures en CI planifiée), corpus de messages réels élargi (fuzzing MIME de base fait le 18/11)
 - [ ] Passerelle : métriques de supervision (taux de fail-open, refus, DKIM) exposées localement
 - [ ] CI : génération SBOM CycloneDX, scan de secrets
 - [ ] Rendu : profils de sortie multiples (passerelle, Outlook classique, complément Outlook sans CSS en ligne, Gmail) avec **empreinte canonique identique** entre profils

@@ -78,7 +78,7 @@ Nouveaux actifs : **A8** passerelle (voit en clair tout le courrier sortant), **
 | T-29 | **T** Rupture DKIM / DMARC par modification du message | Passerelle | **Fait** : signature DKIM du message final par la passerelle (RFC 6376), vérifiée par deux implémentations indépendantes ; si la signature est impossible pour un domaine qui l'attend, le message passe **intact** (la signature amont reste valide). Reste : tests DMARC réels (POC G2/G3) | Faible si respecté |
 | T-30 | **E/I** Vol des identifiants des connecteurs (délégation Google à tout le domaine, application Graph) | Serveur central | Portées minimales (paramètres de messagerie uniquement, lecture d'annuaire), secrets chiffrés, rotation, certificats plutôt que secrets pour Entra ID, alerte sur usage anormal | Moyen (une délégation Google est puissante par nature) |
 | T-31 | **T** Injection via le complément Outlook (hébergé par le serveur central) | Complément | Fichiers statiques signés/intègres, CSP stricte, pas de contenu dynamique non échappé, HTTPS obligatoire | Faible |
-| T-32 | **D** Message pathologique (MIME malformé, profondeur excessive, très gros corps) bloquant le module | Passerelle | Limites de taille/profondeur, budget temps, fail-open, fuzzing MIME en CI | Faible |
+| T-32 | **D** Message pathologique (MIME malformé, profondeur excessive, très gros corps) bloquant le module | Passerelle | Limites de taille/profondeur, budget temps, fail-open ; **fuzzing MIME en CI** (2 000 messages mutés à graine fixe, 5 000 niveaux d'imbrication, 5 000 parties, 20 000 en-têtes : ni blocage ni plantage, 18/11) | Faible |
 
 ### Révision 2026-11-17 (soir) — DKIM et paquet de la passerelle
 

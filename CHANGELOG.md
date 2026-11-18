@@ -16,6 +16,8 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 - **Kit passerelle** : chaque publication se télécharge en une archive (paquet signé, clé publique, mode d'emploi) prête à importer sur la passerelle.
 - Guide Windows réécrit en parcours de test pas à pas ; parcours vérifié automatiquement dans Chromium (nouveau job CI `console-chromium`).
 
+- Passerelle : tests de robustesse (fuzzing MIME à graine fixe, imbrication et volumes extrêmes) : ni blocage ni plantage.
+
 ### Corrigé (2026-11-18)
 - DKIM : signature invalide chez le destinataire pour un message contenant des lignes de plus de 998 caractères (Postfix les coupe après la signature). La signature est maintenant calculée sur le message tel que Postfix l'émet ; en-têtes trop longs exclus de la signature (message intact si c'est l'expéditeur). Vérifié avec Postfix 3.8.6 pour des lignes de 997 à 5 000 caractères.
 - Configuration Postfix de la passerelle : `smtp_line_length_limit` fixé explicitement, protection contre la contrebande SMTP (`smtpd_forbid_bare_newline = normalize`).
