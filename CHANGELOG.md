@@ -4,6 +4,13 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-18, soir) — images choisies sur le PC
+- Éditeur de modèles : bouton **Choisir une image sur le PC…** dans le bloc « Image / logo » (taille ajustée à 200 px de large au plus, proportions conservées, modifiable) et **Insérer une image du PC…** dans l'onglet Expert. Les adresses https restent possibles.
+- Console : images conservées dans l'espace de travail (`assets/`), nom = empreinte du contenu ; seuls PNG, JPEG et GIF sont acceptés d'après le contenu réel, 1 Mo au plus (T-39).
+- Publication : images embarquées dans le paquet signé (`assets/`) ; une image disparue bloque la publication avec un message clair.
+- Agent Outlook classique : image déposée dans le dossier `Signature Manager_files` à côté de la signature (convention d'Outlook), référencée en relatif ; remise en place si elle est supprimée ou modifiée ; retirée à la désinstallation.
+- Passerelle : option `--asset-base-url` / `SIGMGR_ASSET_BASE_URL` (adresse https d'hébergement des images) ; sans elle, les images du PC sont retirées des signatures ajoutées (T-40). « Tester la passerelle » affiche les images servies par la console.
+
 ### Ajouté (2026-11-17, soir) — DKIM et paquet de la passerelle
 - Signature **DKIM** du message final (RFC 6376, rsa-sha256, relaxed/relaxed) implémentée sur le RSA natif de .NET ; en-tête inséré avant toute signature amont, replié à 78 colonnes, `From` sur-signé ; sous-domaines signés par la clé du parent ; message laissé intact si la signature est impossible pour un domaine qui l'attend. Vérifiée par MimeKit (unitaires) et dkimpy (après Postfix).
 - Clés DKIM : génération (`dkim-keygen`), rotation sans interruption (`--rotate` puis `dkim-activate`), enregistrements DNS (`dkim-records`), reprise de clés PKCS#1, rechargement à chaud.

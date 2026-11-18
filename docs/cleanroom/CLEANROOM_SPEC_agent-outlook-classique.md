@@ -18,6 +18,7 @@
 |---|---|---|
 | Outlook classique pour Windows stocke les signatures dans `%APPDATA%\Microsoft\Signatures` (dossier caché) ; le nom du dossier peut être traduit selon la langue | 🟡 concordant, non officiel | Guides publics (Exclaimer FR, Ablebits, universités) ; recherche du 18/11/2026 |
 | Une signature = fichiers `<nom>.htm`, `<nom>.txt`, `<nom>.rtf` et un dossier `<nom>_files` pour les images | 🟡 | Mêmes sources |
+| Les images du dossier `<nom>_files`, référencées **en relatif** depuis le `.htm` (`src="<nom encodé>_files/<image>"`), sont intégrées au message quand Outlook insère la signature | 🟡 comportement observé publiquement (signatures créées par l'éditeur d'Outlook), non documenté officiellement | Guides publics de création manuelle de signatures HTML ; **à confirmer** sur Outlook 2019 (guide, étape 7) |
 | Signature par défaut : valeurs `NewSignature` (nouveaux messages) et `ReplySignature` (réponses/transferts) sous `HKCU\Software\Microsoft\Office\16.0\Common\MailSettings`, de type **REG_EXPAND_SZ** (une valeur REG_SZ est signalée inopérante) ; contenu = nom de la signature sans extension | 🟡 retours de terrain concordants | Microsoft Q&A « How can I enable new/reply signatures through the registry? », base de connaissances CodeTwo, Petri |
 | Ces valeurs peuvent griser le choix de signature dans Outlook (observations divergentes) | ❌ à observer | Fils de discussion archivés |
 | Signatures itinérantes (stockées dans la boîte) : Outlook pour Microsoft 365 à partir de la version 2303 seulement ; **pas Office 2019** | 🟡 | Article Microsoft « Outlook roaming signatures » cité par des tiers |
@@ -31,4 +32,5 @@
 - Valeurs `NewSignature` / `ReplySignature` : écrites pour le premier compte ; les valeurs précédentes sont **sauvegardées** dans l'état de l'agent et restaurées à la désinstallation.
 - Correspondance de comptes : un compte Outlook absent de l'annuaire peut recevoir la signature d'une personne choisie dans la console (écran « Postes ») — utile pour la démonstration et pour les alias.
 - Confiance : au premier contact, l'agent mémorise la clé publique et l'identifiant d'installation ; toute publication signée par une autre clé est refusée. En déploiement réel, la clé est fournie à l'installation (MSI/GPO), pas apprise.
-- Hors périmètre V1 : nouvel Outlook (complément obligatoire, ADR-008), Outlook pour Mac, signatures itinérantes, RTF, images locales (`_files`).
+- **Images choisies sur le PC** (révision du 18/11, soir) : embarquées dans la publication signée (`assets/`), déposées par l'agent dans `<nom>_files/` (fichier nommé d'après l'empreinte du contenu), le `.htm` les référence en relatif ; leur contenu est vérifié à chaque passage comme les autres fichiers ; seules les images de l'agent sont retirées du dossier. Images en ligne (https) : laissées telles quelles.
+- Hors périmètre V1 : nouvel Outlook (complément obligatoire, ADR-008), Outlook pour Mac, signatures itinérantes, RTF.

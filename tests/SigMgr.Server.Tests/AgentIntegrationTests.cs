@@ -248,4 +248,41 @@ public sealed class AgentIntegrationTests
         Assert.DoesNotContain("nos offres sur exemple.fr", outlook.Html(), StringComparison.Ordinal);
         Assert.Contains("Alice Martin", outlook.Html(), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Image_du_pc_deposee_a_cote_de_la_signature_et_remise_si_supprimee()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        using HttpClient client = server.Client();
+        byte[] png = AssetTests.Png(150, 50);
+        string name = (await AssetTests.Upload(client, png))["name"]!.GetValue<string>();
+        await AssetTests.AddImageToDefaultTemplate(client, "asset:" + name);
+        await Publish(server);
+
+        var outlook = new FakeOutlook { Accounts = { "alice.martin@exemple.fr" } };
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+        var runner = new AgentRunner(outlook, http, StateDirectory(), _ => { });
+        runner.RunCycle();
+
+        // Convention d'Outlook : images dans « <nom>_files », référencées en relatif depuis le .htm.
+        string image = Path.Combine(outlook.SignaturesDirectory, SignatureInstaller.BaseName + "_files", name);
+        Assert.Equal(png, File.ReadAllBytes(image));
+        string html = outlook.Html();
+        Assert.Contains("src=\"Signature%20Manager_files/" + name + "\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("asset:", html, StringComparison.Ordinal);
+
+        // Image supprimée ou remplacée sur le poste : remise en place au cycle suivant (sans la console).
+        File.Delete(image);
+        Assert.Equal(1, runner.RunCycle(contactConsole: false).Corrections);
+        Assert.Equal(png, File.ReadAllBytes(image));
+        File.WriteAllBytes(image, [1, 2, 3]);
+        Assert.Equal(1, runner.RunCycle(contactConsole: false).Corrections);
+        Assert.Equal(png, File.ReadAllBytes(image));
+        Assert.Equal(0, runner.RunCycle(contactConsole: false).Corrections);
+
+        // Désinstallation : le dossier d'images part avec la signature.
+        runner.Uninstall();
+        Assert.False(Directory.Exists(Path.GetDirectoryName(image)));
+    }
 }

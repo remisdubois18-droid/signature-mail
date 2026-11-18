@@ -44,6 +44,9 @@ public static partial class GatewaySimulator
     public const string Recipient = "client@destinataire.example";
     public const int MaxMessageLength = 20_000;
 
+    /// <summary>Adresse où la console sert les images envoyées depuis le PC.</summary>
+    public const string AssetPreviewBase = "/api/assets/";
+
     [GeneratedRegex(@"^[^@\s<>""(),;:\\\[\]]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$", RegexOptions.CultureInvariant)]
     private static partial Regex AddressPattern();
 
@@ -102,7 +105,8 @@ public static partial class GatewaySimulator
         }
 
         IReadOnlyDictionary<string, byte[]> files = PublicationCompiler.PackageFiles(draft);
-        GatewayPolicy policy = GatewayPolicy.FromFiles(files[PublicationCompiler.AssignmentsFile], files[PublicationCompiler.VariantsFile]);
+        // Images du PC servies par la console, comme si la passerelle avait une adresse d'hébergement (SIGMGR_ASSET_BASE_URL).
+        GatewayPolicy policy = GatewayPolicy.FromFiles(files[PublicationCompiler.AssignmentsFile], files[PublicationCompiler.VariantsFile], AssetPreviewBase);
         DirectoryRecord? person = directory.FirstOrDefault(p => p.Email.Equals(from, StringComparison.OrdinalIgnoreCase)
             || p.Aliases.Any(a => a.Equals(from, StringComparison.OrdinalIgnoreCase)));
         PublishedVariant? variant = draft.VariantFor(from);

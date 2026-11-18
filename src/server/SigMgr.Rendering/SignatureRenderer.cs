@@ -198,7 +198,12 @@ public static class SignatureRenderer
 
     private static string RenderImage(ImageBlock block)
     {
-        SafeValues.TryHttpUrl(block.Source, requireHttps: true, out string source);
+        string source = AssetReference.TryParse(block.Source, out string asset) ? AssetReference.Scheme + asset : string.Empty;
+        if (source.Length == 0)
+        {
+            SafeValues.TryHttpUrl(block.Source, requireHttps: true, out source);
+        }
+
         string img = "<img src=\"" + Encode(source) + "\" alt=\"" + Encode(block.AltText.Trim()) + "\" width=\"" + Int(block.WidthPx)
             + "\" height=\"" + Int(block.HeightPx) + "\" border=\"0\" style=\"display:block;border:0;outline:none;text-decoration:none;width:"
             + Px(block.WidthPx) + ";height:" + Px(block.HeightPx) + "\">";

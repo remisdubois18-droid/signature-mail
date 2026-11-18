@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using SigMgr.Signature.Core.Assets;
 
 namespace SigMgr.Agent;
 
@@ -12,6 +13,7 @@ public sealed class PublishedSignatures
     private readonly Dictionary<string, Assignment> assignments = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<Period>> periods = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Variant> variants = new(StringComparer.Ordinal);
+    private string packageDirectory = string.Empty;
 
     public sealed record Assignment(string Address, string Action, string? VariantId)
     {
@@ -32,7 +34,7 @@ public sealed class PublishedSignatures
     public static PublishedSignatures Load(string packageDirectory)
     {
         ArgumentNullException.ThrowIfNull(packageDirectory);
-        var result = new PublishedSignatures();
+        var result = new PublishedSignatures { packageDirectory = packageDirectory };
         AssignmentsFile a = JsonSerializer.Deserialize<AssignmentsFile>(File.ReadAllBytes(Path.Combine(packageDirectory, "data", "assignments.json")), HttpAgentServer.Json)
             ?? throw new InvalidDataException("assignments.json vide");
         VariantsFile v = JsonSerializer.Deserialize<VariantsFile>(File.ReadAllBytes(Path.Combine(packageDirectory, "data", "variants.json")), HttpAgentServer.Json)
@@ -66,4 +68,21 @@ public sealed class PublishedSignatures
 
     public Variant? VariantFor(Assignment assignment) =>
         assignment?.VariantId is { } id ? variants.GetValueOrDefault(id) : null;
+
+    /// <summary>Images (choisies sur le PC dans la console) utilisées par une signature : nom → contenu du paquet vérifié.</summary>
+    public IReadOnlyDictionary<string, byte[]> ImagesFor(Variant variant)
+    {
+        ArgumentNullException.ThrowIfNull(variant);
+        var images = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (string name in SignatureAssets.Find(variant.Html))
+        {
+            string path = Path.Combine(packageDirectory, SignatureAssets.PackageDirectory, name);
+            if (File.Exists(path))
+            {
+                images[name] = File.ReadAllBytes(path);
+            }
+        }
+
+        return images;
+    }
 }

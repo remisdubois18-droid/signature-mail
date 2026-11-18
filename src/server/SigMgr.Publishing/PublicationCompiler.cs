@@ -32,6 +32,9 @@ public sealed class PublicationInput
 
     /// <summary>Fuseau des dates des règles temporaires (minuit local) ; celui de la machine par défaut.</summary>
     public TimeZoneInfo? TimeZone { get; init; }
+
+    /// <summary>Contenu d'une image envoyée depuis le PC (<c>asset:</c>), ou <c>null</c> si elle n'existe pas.</summary>
+    public Func<string, byte[]?>? AssetLoader { get; init; }
 }
 
 /// <summary>Signature rendue, dédupliquée : plusieurs personnes au rendu identique partagent la même variante.</summary>
@@ -121,9 +124,11 @@ public sealed class PublicationResult
         IReadOnlyList<AddressConflict> conflicts,
         IReadOnlyList<PublicationIssue> warnings,
         int skippedPersons,
-        IReadOnlyList<DateOnly> scheduledChanges)
+        IReadOnlyList<DateOnly> scheduledChanges,
+        IReadOnlyDictionary<string, byte[]> assets)
     {
         ScheduledChanges = scheduledChanges;
+        Assets = assets;
         Version = version;
         Assignments = assignments;
         Variants = variants;
@@ -149,6 +154,9 @@ public sealed class PublicationResult
     /// <summary>Jours où au moins une affectation change (règles temporaires), triés.</summary>
     public IReadOnlyList<DateOnly> ScheduledChanges { get; }
 
+    /// <summary>Images utilisées par les signatures (nom → octets), embarquées dans le paquet signé.</summary>
+    public IReadOnlyDictionary<string, byte[]> Assets { get; }
+
     /// <summary>Variante de base (jour de la publication) d'une adresse.</summary>
     public PublishedVariant? VariantFor(string address)
     {
@@ -165,6 +173,7 @@ public static class PublicationCompiler
 {
     public const string AssignmentsFile = "data/assignments.json";
     public const string VariantsFile = "data/variants.json";
+    public const string AssetsDirectory = "assets/";
 
     private static readonly JsonSerializerOptions PackageJson = new()
     {
@@ -283,6 +292,19 @@ public static class PublicationCompiler
             });
         }
 
+        // Images envoyées depuis le PC : embarquées dans le paquet signé ; une image absente bloque la publication.
+        var assets = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (string name in variants.Values.SelectMany(v => AssetReference.Find(v.Html)).Distinct(StringComparer.Ordinal))
+        {
+            byte[]? content = input.AssetLoader?.Invoke(name);
+            if (content is null)
+            {
+                throw new PublicationException([new PublicationIssue(PublicationIssueSeverity.Error, "Image " + name, "Image introuvable : choisissez-la de nouveau dans le modèle.")]);
+            }
+
+            assets[name] = content;
+        }
+
         return new PublicationResult(
             input.Version,
             assignments,
@@ -290,7 +312,8 @@ public static class PublicationCompiler
             compiled.Conflicts,
             warnings,
             compiled.SkippedPersons,
-            [.. scheduled]);
+            [.. scheduled],
+            assets);
     }
 
     private static DateTimeOffset LocalMidnight(DateOnly date, TimeZoneInfo zone)
@@ -303,11 +326,17 @@ public static class PublicationCompiler
     public static IReadOnlyDictionary<string, byte[]> PackageFiles(PublicationResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
-        return new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
             [AssignmentsFile] = JsonSerializer.SerializeToUtf8Bytes(new { version = result.Version, assignments = result.Assignments }, PackageJson),
             [VariantsFile] = JsonSerializer.SerializeToUtf8Bytes(new { version = result.Version, variants = result.Variants }, PackageJson),
         };
+        foreach ((string name, byte[] content) in result.Assets)
+        {
+            files[AssetsDirectory + name] = content;
+        }
+
+        return files;
     }
 
     /// <summary>Écrit et signe le paquet de la publication.</summary>

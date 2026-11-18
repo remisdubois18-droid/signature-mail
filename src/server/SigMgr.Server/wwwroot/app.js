@@ -90,7 +90,38 @@ function issuesList(issues) {
   }));
 }
 
+// Images envoyées depuis le PC : « asset:… » dans la signature, servies par la console pour l'aperçu.
+function showAssets(html) {
+  return (html || '').replace(/(["'])asset:([0-9a-f]{32}\.(?:png|jpg|gif))\1/g, '$1/api/assets/$2$1');
+}
+
+// Envoie une image choisie sur le PC ; renvoie { source, width, height } ou null (message déjà affiché).
+async function uploadImage(file) {
+  if (!file) return null;
+  if (file.size > 1024 * 1024) { toast('Image trop volumineuse (1 Mo au plus) : réduisez-la avant de l\'envoyer.', true); return null; }
+  const r = await api('POST', '/api/assets', file, true);
+  if (!r.ok) { toast((r.data && r.data.message) || 'Image refusée.', true); return null; }
+  return r.data;
+}
+
+// Taille d'affichage raisonnable pour une signature (largeur 200 px au plus, proportions conservées).
+function fitImage(width, height, maxWidth = 200, maxHeight = 400) {
+  const ratio = Math.min(1, maxWidth / width, maxHeight / height);
+  return { widthPx: Math.max(1, Math.round(width * ratio)), heightPx: Math.max(1, Math.round(height * ratio)) };
+}
+
+function imagePicker(onPicked, label) {
+  const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif', hidden: true });
+  input.addEventListener('change', async () => {
+    const result = await uploadImage(input.files[0]);
+    input.value = '';
+    if (result) onPicked(result);
+  });
+  return h('span', {}, input, h('button', { type: 'button', class: 'small', onclick: () => input.click(), text: label }));
+}
+
 function previewFrame(html) {
+  html = showAssets(html);
   const doc = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:12px;font-family:Arial,sans-serif">'
     + '<p style="color:#555;font-size:13px;margin:0 0 12px">Bonjour,<br><br>Voici les éléments demandés.<br><br>Cordialement,</p>'
     + (html || '<p style="color:#999">Aucune signature.</p>') + '</body></html>';
@@ -228,6 +259,7 @@ const SCENARIOS = [
 const UNKNOWN_SENDER = 'inconnu@ailleurs.example';
 
 function mailFrame(html, title) {
+  html = showAssets(html);
   // Styles en attribut uniquement : la politique de sécurité de la console (héritée par l'aperçu) interdit les blocs <style>.
   const doc = '<meta charset="utf-8"><body style="margin:12px 14px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222;background:#fff">' + html;
   const frame = h('iframe', { class: 'mail-frame', sandbox: 'allow-same-origin', title, srcdoc: doc });
@@ -449,10 +481,24 @@ async function renderTemplateEditor(main, id) {
       case 'field':
         return [h('div', { class: 'grid-fields' }, field('Libellé', textInput(block, 'label')), field('Valeur', textInput(block, 'value')), field('Lien', select(block, 'link', LINK_KINDS))),
           h('p', { class: 'muted', text: 'La ligne disparaît automatiquement si la valeur est vide pour une personne.' })];
-      case 'image':
-        return [field('Adresse de l\'image (https)', textInput(block, 'source', { placeholder: 'https://www.votre-site.fr/logo.png' })),
+      case 'image': {
+        const fromPc = /^asset:/.test(block.source || '');
+        const picker = imagePicker((img) => {
+          block.source = img.source;
+          Object.assign(block, fitImage(img.width, img.height));
+          drawBlocks();
+          changed();
+        }, fromPc ? 'Changer d\'image…' : 'Choisir une image sur le PC…');
+        const sourceRow = fromPc
+          ? h('div', { class: 'row' }, h('img', { class: 'thumb', src: '/api/assets/' + block.source.slice('asset:'.length), alt: '' }),
+            h('span', { class: 'muted', text: 'Image choisie sur le PC (PNG, JPG ou GIF).' }), picker,
+            h('button', { type: 'button', class: 'small', onclick: () => { block.source = 'https://'; drawBlocks(); changed(); }, text: 'Utiliser une adresse https' }))
+          : h('div', { class: 'stack' }, h('div', { class: 'row' }, picker, h('span', { class: 'muted', text: 'ou indiquez l\'adresse d\'une image déjà en ligne :' })),
+            textInput(block, 'source', { placeholder: 'https://www.votre-site.fr/logo.png' }));
+        return [field('Image', sourceRow),
           field('Texte alternatif (obligatoire)', textInput(block, 'altText')),
           h('div', { class: 'grid-fields' }, field('Largeur (px)', numberInput(block, 'widthPx', 1, 600)), field('Hauteur (px)', numberInput(block, 'heightPx', 1, 400)), field('Lien (facultatif)', textInput(block, 'linkUrl', { placeholder: 'https://' })))];
+      }
       case 'separator':
         return [h('div', { class: 'grid-fields' }, field('Épaisseur (px)', numberInput(block, 'thicknessPx', 1, 4)), field('Couleur', colorInput(block, 'color', template.style.accentColor)))];
       case 'spacer':
@@ -563,6 +609,14 @@ async function renderTemplateEditor(main, id) {
     h('div', {}, h('label', { for: 'expert-html', text: 'Code HTML' }), htmlInput),
     h('div', {}, h('label', { for: 'expert-text', text: 'Version texte' }), textVersion),
     h('div', { class: 'row' },
+      imagePicker((img) => {
+        const size = fitImage(img.width, img.height);
+        const tag = '<img src="' + img.source + '" alt="Logo" width="' + size.widthPx + '" height="' + size.heightPx + '" style="display:block;border:0">';
+        const start = htmlInput.selectionStart ?? htmlInput.value.length;
+        htmlInput.value = htmlInput.value.slice(0, start) + tag + htmlInput.value.slice(htmlInput.selectionEnd ?? start);
+        template.customHtml = htmlInput.value;
+        changed();
+      }, 'Insérer une image du PC…'),
       h('button', { type: 'button', onclick: () => startFromBlocks(true), text: 'Repartir des blocs' }),
       h('button', { type: 'button', onclick: () => setMode(false), text: 'Revenir à l\'éditeur simple' })));
   const simpleButton = h('button', { type: 'button', class: 'tab', onclick: () => setMode(false), text: 'Éditeur simple (blocs)' });

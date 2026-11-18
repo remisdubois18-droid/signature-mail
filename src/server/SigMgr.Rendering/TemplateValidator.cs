@@ -138,9 +138,9 @@ public static class TemplateValidator
                     CheckText(issues, location, field.Value, required: true);
                     break;
                 case ImageBlock image:
-                    if (!SafeValues.TryHttpUrl(image.Source, requireHttps: true, out _))
+                    if (!AssetReference.TryParse(image.Source, out _) && !SafeValues.TryHttpUrl(image.Source, requireHttps: true, out _))
                     {
-                        issues.Add(Error(location, "L'image doit être une adresse https valide."));
+                        issues.Add(Error(location, "Choisissez une image sur le PC ou indiquez une adresse https valide."));
                     }
 
                     if (string.IsNullOrWhiteSpace(image.AltText))

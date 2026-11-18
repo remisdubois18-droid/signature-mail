@@ -2,6 +2,24 @@
 // Usage : lancer le serveur (dotnet run --project src/server/SigMgr.Server -- --port 5092 --no-browser --workspace <tmp>),
 // puis : node tests/e2e/console-smoke.cjs http://127.0.0.1:5092/ <dossier captures>
 const { chromium } = require('playwright');
+const zlib = require('zlib');
+
+// PNG uni (bleu) de la taille voulue : un vrai fichier que le navigateur sait afficher.
+function png(width, height) {
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = table[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc(body), 8 + data.length);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, Buffer.from([11, 83, 148]))]);
+  const raw = Buffer.concat(Array.from({ length: height }, () => row));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 
 (async () => {
   const [base, shots = '.'] = process.argv.slice(2);
@@ -61,6 +79,28 @@ const { chromium } = require('playwright');
   await verdict('Signature ajoutée');
   const recolored = await page.frameLocator('iframe[title="Message reçu"]').locator('body').innerHTML();
   if (!/#aa0000/i.test(recolored)) throw new Error('Couleur du modèle non appliquée dans la simulation');
+
+  // Logo choisi sur le PC : envoyé à la console, taille ajustée (400×100 → 200×50), visible dans l'aperçu et la simulation.
+  await page.goto(base + '#/templates/classique');
+  await page.waitForSelector('.block-card');
+  await page.selectOption('select:has(option[value="image"])', 'image');
+  const imageCard = page.locator('.block-card').last();
+  await imageCard.locator('input[type="file"]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png(400, 100) });
+  await page.waitForSelector('.block-card img.thumb');
+  const size = await page.locator('.block-card').last().locator('input[type="number"]').evaluateAll((inputs) => inputs.map((i) => i.value));
+  if (size[0] !== '200' || size[1] !== '50') throw new Error('Taille du logo non ajustée : ' + size.join('×'));
+  const imageLoaded = (selector) => page.waitForFunction((sel) => {
+    const f = document.querySelector(sel);
+    const img = f && f.contentDocument && f.contentDocument.querySelector('img[src*="/api/assets/"]');
+    return Boolean(img && img.complete && img.naturalWidth === 400);
+  }, selector, { timeout: 8000 });
+  await imageLoaded('iframe.preview-frame');
+  await page.screenshot({ path: shots + '/console-logo-pc.png', fullPage: true });
+  await page.click('button.primary:has-text("Enregistrer")');
+  await page.waitForSelector('text=Modèle enregistré.');
+  await page.goto(base + '#/simulator');
+  await verdict('Signature ajoutée');
+  await imageLoaded('iframe[title="Message reçu"]');
 
   // Étape 4 du guide : règle pour une seule personne (Emma → signature commerciale).
   await page.goto(base + '#/rules');
@@ -148,6 +188,8 @@ const { chromium } = require('playwright');
   await page.fill('#expert-html', expertHtml + '<p>Mode expert OK</p><script>alert(1)</script><div style="display:flex">x</div>');
   await page.waitForSelector('text=balise <script>');
   await page.waitForSelector('text=Mise en page « flex »');
+  await page.locator('.card:has(#expert-html) input[type="file"]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png(120, 40) });
+  await page.waitForFunction(() => /<img src="asset:[0-9a-f]{32}\.png" alt="Logo" width="120" height="40"/.test(document.getElementById('expert-html').value), null, { timeout: 8000 });
   const previewHtml = await page.frameLocator('iframe.preview-frame').locator('body').innerHTML();
   if (/<script/i.test(previewHtml) || !previewHtml.includes('Mode expert OK')) throw new Error('Aperçu expert incorrect');
   await page.screenshot({ path: shots + '/console-mode-expert.png', fullPage: true });

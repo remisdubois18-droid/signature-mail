@@ -50,6 +50,36 @@ public class ValidationTests
         Assert.True(HasError(With(new ImageBlock { Source = source, AltText = "Logo", WidthPx = 10, HeightPx = 10 })));
     }
 
+    [Theory]
+    [InlineData("asset:0123456789abcdef0123456789abcdef.png", false)]
+    [InlineData("asset:0123456789abcdef0123456789abcdef.jpg", false)]
+    [InlineData("asset:0123456789ABCDEF0123456789ABCDEF.png", true)]
+    [InlineData("asset:0123456789abcdef0123456789abcdef.svg", true)]
+    [InlineData("asset:../workspace.json", true)]
+    [InlineData("asset:", true)]
+    public void Image_du_pc_reference_controlee(string source, bool error)
+    {
+        Assert.Equal(error, HasError(With(new ImageBlock { Source = source, AltText = "Logo", WidthPx = 10, HeightPx = 10 })));
+    }
+
+    [Fact]
+    public void Image_du_pc_rendue_avec_sa_reference()
+    {
+        const string source = "asset:0123456789abcdef0123456789abcdef.png";
+        RenderedSignature rendered = SignatureRenderer.Render(With(new ImageBlock { Source = source, AltText = "Logo", WidthPx = 120, HeightPx = 40 }), new SignatureProfile());
+        Assert.Contains("src=\"" + source + "\"", rendered.Html, System.StringComparison.Ordinal);
+        Assert.Equal(["0123456789abcdef0123456789abcdef.png"], AssetReference.Find(rendered.Html));
+    }
+
+    [Fact]
+    public void Image_du_pc_conservee_en_mode_expert()
+    {
+        const string html = "<p>{{displayName}}</p><img src=\"asset:0123456789abcdef0123456789abcdef.gif\" alt=\"Logo\" width=\"50\" height=\"20\"><img src=\"file:///c:/x.png\" alt=\"x\">";
+        RenderedSignature rendered = SignatureRenderer.Render(new SignatureTemplate { CustomHtml = html }, new SignatureProfile());
+        Assert.Contains("asset:0123456789abcdef0123456789abcdef.gif", rendered.Html, System.StringComparison.Ordinal);
+        Assert.DoesNotContain("file:", rendered.Html, System.StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Image_sans_texte_alternatif_refusee()
     {

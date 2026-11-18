@@ -74,7 +74,7 @@ public static partial class ExpertHtml
         sanitizer.AllowedAttributes.Clear();
         sanitizer.AllowedAttributes.UnionWith(Attributes);
         sanitizer.AllowedSchemes.Clear();
-        sanitizer.AllowedSchemes.UnionWith(["https", "http", "mailto", "tel"]);
+        sanitizer.AllowedSchemes.UnionWith(["https", "http", "mailto", "tel", "asset"]);
         sanitizer.AllowedAtRules.Clear();
         sanitizer.AllowedClasses.Clear();
         sanitizer.AllowDataAttributes = false;

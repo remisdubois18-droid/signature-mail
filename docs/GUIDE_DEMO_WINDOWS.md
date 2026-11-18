@@ -20,7 +20,7 @@ La console n'est accessible que depuis votre PC : elle n'écoute que l'adresse l
 
 L'outil démarre avec une société fictive, « Exemple SA » : 7 personnes, 3 modèles de signature et 4 règles.
 
-## 3. Parcours de test conseillé (25 minutes)
+## 3. Parcours de test conseillé (30 minutes)
 
 Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une capture d'écran.
 
@@ -44,6 +44,8 @@ Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une
 **Étape 3 — Modifier une signature, puis retester**
 1. Menu **Modèles** → **Signature classique** : changez la couleur **Accent** (c'est la couleur du nom), puis cliquez sur **Enregistrer**.
 2. Revenez dans **Tester la passerelle**, expéditeur Alice → le nom apparaît dans la nouvelle couleur. Pas besoin de publier : cet écran utilise la configuration actuelle.
+3. **Votre logo** : dans **Signature classique**, tout en bas, « Ajouter un bloc… » → **Image / logo** → **Choisir une image sur le PC…** et prenez un logo (PNG, JPG ou GIF, 1 Mo au plus). Il apparaît dans l'aperçu, réduit à 200 pixels de large au plus (largeur et hauteur modifiables). Remontez le bloc avec la flèche **↑** pour le placer où vous voulez, puis **Enregistrer**. Dans **Tester la passerelle**, le logo est dans la signature d'Alice.
+4. **Pour les experts** : en haut du modèle, l'onglet **Expert (HTML)** montre le code de la signature, modifiable directement (aperçu immédiat). Le bouton **Insérer une image du PC…** y ajoute une image. Le code dangereux (scripts…) est retiré automatiquement et signalé dans « Vérifications », avec ce qu'Outlook ou Gmail affichent mal. Revenez à l'onglet **Éditeur simple** pour abandonner le code.
 
 **Étape 4 — Donner une signature à une seule personne**
 1. Menu **Règles** → **+ Ajouter une règle**. Sur la nouvelle ligne : colonne « Pour qui », choisissez **Une personne / adresse** puis **Emma Petit** ; colonne « Signature », choisissez **Équipe commerciale**. Cliquez sur **Enregistrer les règles**.
@@ -65,7 +67,7 @@ L'agent installe la signature dans Outlook, la choisit par défaut pour les nouv
 2. Dans le même dossier que SignatureManager.exe, double-cliquez sur **SignatureManagerAgent.exe** (même avertissement Windows : « Informations complémentaires » puis « Exécuter quand même »). Une deuxième fenêtre noire s'ouvre : laissez-la ouverte.
 3. Votre adresse personnelle n'est pas dans l'annuaire de démonstration : la fenêtre indique « inconnu de l'annuaire ». Dans la console, menu **Postes (Outlook)** : votre PC apparaît ; à côté de votre adresse, colonne « Signature à utiliser », choisissez par exemple **Alice Martin**.
 4. Dans la minute, la fenêtre de l'agent affiche « Signature « Signature Manager » installée ».
-5. **Fermez puis rouvrez Outlook**, cliquez sur **Nouveau message** → la signature d'Alice apparaît. Faites aussi **Répondre** à un message.
+5. **Fermez puis rouvrez Outlook**, cliquez sur **Nouveau message** → la signature d'Alice apparaît, avec le logo si vous l'avez ajouté à l'étape 3 (avant de publier). Faites aussi **Répondre** à un message.
 6. Essayez de la modifier : **Fichier → Options → Courrier → Signatures**, modifiez « Signature Manager », enregistrez → quelques secondes plus tard, la fenêtre de l'agent indique « remise en place ». Un nouveau message montre de nouveau la signature officielle.
 7. Pour tout remettre comme avant : fermez la fenêtre de l'agent, double-cliquez sur **Retirer la signature Outlook**, puis fermez et rouvrez Outlook.
 

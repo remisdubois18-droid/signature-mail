@@ -22,6 +22,7 @@ namespace SigMgr.Gateway.Host;
 /// SigMgr.Gateway run    --listen 127.0.0.1:8892 --store DIR --trusted-key FICHIER --installation ID
 ///                       [--secret-file FICHIER] [--submission-token-file FICHIER] [--internal-domains a.fr,b.fr]
 ///                       [--budget-ms 2000] [--dkim off] [--smtp-line-length-limit 998]
+///                       [--asset-base-url https://www.exemple.fr/signatures/]
 /// SigMgr.Gateway import --store DIR --package DIR --trusted-key FICHIER --installation ID
 /// SigMgr.Gateway token  --store DIR [--file FICHIER]                    (affiche le jeton de soumission, le crée au besoin)
 /// SigMgr.Gateway dkim-keygen   --store DIR --domain exemple.fr [--selector S] [--bits 2048] [--rotate] [--if-missing]
@@ -81,7 +82,8 @@ public static class Program
         string? tokenFile = options.GetValueOrDefault("submission-token-file");
         SubmissionToken? token = tokenFile is null ? null : SubmissionToken.LoadOrCreate(tokenFile);
 
-        using var provider = new PolicyProvider(store, packagePolicy, Log);
+        string? assetBaseUrl = options.GetValueOrDefault("asset-base-url") is { Length: > 0 } url ? url : null;
+        using var provider = new PolicyProvider(store, packagePolicy, Log, assetBaseUrl);
         provider.Reload();
         provider.StartWatching(TimeSpan.FromSeconds(10));
         if (provider.Current is null)

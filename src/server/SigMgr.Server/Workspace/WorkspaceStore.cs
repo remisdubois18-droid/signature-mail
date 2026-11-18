@@ -138,6 +138,7 @@ public sealed partial class WorkspaceStore : IDisposable
         Rules = GetRules(),
         Directory = GetDirectory().Select(r => r.ToEntry()).ToList(),
         Today = today,
+        AssetLoader = GetAsset,
     };
 
     /// <summary>Compile, signe et enregistre une nouvelle publication (version précédente + 1).</summary>

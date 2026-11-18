@@ -16,12 +16,20 @@ public sealed class PolicyProvider : IDisposable
     private readonly PackageStore store;
     private readonly PackagePolicy packagePolicy;
     private readonly Action<GatewayEvent> log;
+    private readonly string? assetBaseUrl;
     private readonly object reloadGate = new();
     private Timer? timer;
     private volatile GatewayPolicy? current;
 
-    public PolicyProvider(PackageStore store, PackagePolicy packagePolicy, Action<GatewayEvent> log)
+    /// <param name="assetBaseUrl">Adresse d'hébergement des images envoyées depuis le PC ; sans elle, ces images sont retirées.</param>
+    public PolicyProvider(PackageStore store, PackagePolicy packagePolicy, Action<GatewayEvent> log, string? assetBaseUrl = null)
     {
+        if (assetBaseUrl is not null && !GatewayPolicy.IsValidAssetBaseUrl(assetBaseUrl))
+        {
+            throw new ArgumentException("Adresse d'hébergement des images invalide (https://… attendu) : " + assetBaseUrl, nameof(assetBaseUrl));
+        }
+
+        this.assetBaseUrl = assetBaseUrl;
         this.store = store ?? throw new ArgumentNullException(nameof(store));
         this.packagePolicy = packagePolicy ?? throw new ArgumentNullException(nameof(packagePolicy));
         this.log = log ?? throw new ArgumentNullException(nameof(log));
@@ -49,7 +57,7 @@ public sealed class PolicyProvider : IDisposable
 
             try
             {
-                current = GatewayPolicy.Load(directory);
+                current = GatewayPolicy.Load(directory, assetBaseUrl);
                 log(new GatewayEvent("info", "policy", "Loaded", 0, current.Version, null, current.AddressCount + " adresses"));
                 return true;
             }

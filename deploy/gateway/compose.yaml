@@ -21,6 +21,9 @@ services:
       SIGMGR_TLS_CERT: /etc/sigmgr/tls/fullchain.pem
       SIGMGR_TLS_KEY: /etc/sigmgr/tls/privkey.pem
       SIGMGR_TLS_REQUIRED: "yes"
+      # Images (logos) choisies sur le PC dans la console : adresse https où vous copiez le dossier
+      # « paquet/assets » du kit. Laissée vide, la passerelle retire ces images des signatures.
+      # SIGMGR_ASSET_BASE_URL: "https://www.exemple.fr/signatures/"
     volumes:
       - ./publication-key.public.json:/etc/sigmgr/trusted-key.json:ro
       - ./tls:/etc/sigmgr/tls:ro

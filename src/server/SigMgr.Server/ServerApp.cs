@@ -143,6 +143,41 @@ public static class ServerApp
                 ? Results.Ok()
                 : Results.Conflict(new { Message = "Ce modèle est utilisé par une règle : modifiez d'abord les règles." }));
 
+        // Images envoyées depuis le PC (PNG, JPG, GIF ; 1 Mo au plus).
+        api.MapPost("/assets", async (HttpRequest request, WorkspaceStore store) =>
+        {
+            if (request.ContentLength > WorkspaceStore.MaxAssetBytes)
+            {
+                return Results.BadRequest(new { Message = "Image trop volumineuse (1 Mo au plus) : réduisez-la avant de l'envoyer." });
+            }
+
+            // Lecture bornée : un envoi plus gros que la limite est refusé sans être chargé en entier.
+            using var buffer = new MemoryStream();
+            byte[] chunk = new byte[81920];
+            int read;
+            while ((read = await request.Body.ReadAsync(chunk).ConfigureAwait(false)) > 0)
+            {
+                if (buffer.Length + read > WorkspaceStore.MaxAssetBytes)
+                {
+                    return Results.BadRequest(new { Message = "Image trop volumineuse (1 Mo au plus) : réduisez-la avant de l'envoyer." });
+                }
+
+                buffer.Write(chunk, 0, read);
+            }
+
+            try
+            {
+                return Results.Ok(await store.SaveAssetAsync(buffer.ToArray()).ConfigureAwait(false));
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { ex.Message });
+            }
+        });
+
+        api.MapGet("/assets/{name}", (string name, WorkspaceStore store) =>
+            store.GetAsset(name) is { } content ? Results.File(content, WorkspaceStore.AssetContentType(name)) : Results.NotFound());
+
         // Mode expert : point de départ = HTML des blocs actuels, champs laissés sous la forme {{champ}}.
         api.MapPost("/templates/expert-start", (SignatureTemplate template) =>
         {

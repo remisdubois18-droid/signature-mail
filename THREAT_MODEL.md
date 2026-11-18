@@ -96,3 +96,10 @@ Nouveaux actifs : **A8** passerelle (voit en clair tout le courrier sortant), **
 | T-37 | **T/D** Points d'entrée « agent » de la console utilisés par un autre programme du poste | Console | Écoute locale uniquement (127.0.0.1, contrôle de l'en-tête Host), en-tête anti-CSRF, identifiant et champs validés et tronqués, 5 000 postes et 50 comptes au plus | Faible (mode poste) ; authentification des agents à prévoir pour le serveur central |
 | T-38 | **T** L'agent modifie les réglages Outlook de l'utilisateur | Agent | Seuls ses propres fichiers (« Signature Manager* ») et les deux valeurs de signature par défaut sont écrits ; valeurs d'origine sauvegardées et rétablies à la désinstallation (testé) ; aucune autre signature effacée | Faible |
 
+### Révision 2026-11-18 (soir) — images choisies sur le PC
+
+| ID | Menace (STRIDE) | Composant | Mesures | Risque résiduel |
+|---|---|---|---|---|
+| T-39 | **T/E** Fichier piégé envoyé comme « image » (SVG avec script, HTML déguisé, fichier énorme) puis affiché par la console ou diffusé aux postes | Console | Seuls PNG, JPEG et GIF sont acceptés, **d'après le contenu** (l'extension et le type annoncés sont ignorés) ; 1 Mo au plus, lecture bornée ; nom = empreinte SHA-256 du contenu (aucun nom choisi par l'utilisateur, pas de traversée de répertoire) ; servies avec le bon type et `nosniff` ; envoi soumis à l'en-tête anti-CSRF (testé) | Faible |
+| T-40 | **I** Image hébergée chez un tiers pour la passerelle (`SIGMGR_ASSET_BASE_URL`) : suivi de lecture des messages par le serveur d'hébergement | Passerelle | Adresse **https** obligatoire, choisie par le client (son propre site) ; sans adresse, les images du PC sont **retirées** des signatures ajoutées par la passerelle (jamais de lien cassé) ; côté Outlook, l'image est intégrée au message (aucun chargement externe) | Faible (choix du client, documenté) |
+

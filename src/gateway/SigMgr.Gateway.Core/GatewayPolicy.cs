@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SigMgr.Signature.Core.Assets;
 using SigMgr.Signature.Core.Fingerprinting;
 
 namespace SigMgr.Gateway;
@@ -97,20 +98,51 @@ public sealed class GatewayPolicy
     public int AddressCount => assignments.Count;
 
     /// <summary>Charge la politique depuis le répertoire d'un paquet vérifié.</summary>
-    public static GatewayPolicy Load(string packageDirectory)
+    /// <param name="assetBaseUrl">Adresse où sont hébergées les images du paquet (voir <see cref="ResolveAssets"/>).</param>
+    public static GatewayPolicy Load(string packageDirectory, string? assetBaseUrl = null)
     {
         ArgumentNullException.ThrowIfNull(packageDirectory);
         return FromFiles(
             File.ReadAllBytes(Path.Combine(packageDirectory, "data", "assignments.json")),
-            File.ReadAllBytes(Path.Combine(packageDirectory, "data", "variants.json")));
+            File.ReadAllBytes(Path.Combine(packageDirectory, "data", "variants.json")),
+            assetBaseUrl);
     }
+
+    /// <summary>
+    /// Images envoyées depuis le PC (<c>asset:</c>) : avec une adresse d'hébergement (ex.
+    /// <c>https://www.exemple.fr/signatures/</c>, où l'on copie le dossier <c>assets</c> du paquet), chaque image
+    /// pointe vers cette adresse ; sans adresse, l'image est retirée (jamais de lien cassé dans les messages).
+    /// </summary>
+    public static string ResolveAssets(string html, string? assetBaseUrl)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        if (string.IsNullOrEmpty(assetBaseUrl))
+        {
+            return SignatureAssets.RemoveImages(html);
+        }
+
+        string prefix = assetBaseUrl.EndsWith('/') ? assetBaseUrl : assetBaseUrl + "/";
+        return SignatureAssets.Rewrite(html, name => prefix + name);
+    }
+
+    /// <summary>Adresse d'hébergement des images acceptée : https (ou chemin local commençant par « / » pour la console).</summary>
+    public static bool IsValidAssetBaseUrl(string? value) =>
+        value is not null
+        && ((Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment))
+            || (value.StartsWith('/') && !value.StartsWith("//", StringComparison.Ordinal)))
+        && !value.Any(c => c is '"' or '\'' or '<' or '>' or ' ' || char.IsControl(c));
 
     /// <summary>
     /// Charge la politique depuis le contenu des fichiers du paquet (<c>data/assignments.json</c>, <c>data/variants.json</c>).
     /// Sert aussi à la simulation dans la console : exactement les octets que lirait la passerelle.
     /// </summary>
-    public static GatewayPolicy FromFiles(byte[] assignmentsJson, byte[] variantsJson)
+    public static GatewayPolicy FromFiles(byte[] assignmentsJson, byte[] variantsJson, string? assetBaseUrl = null)
     {
+        if (assetBaseUrl is not null && !IsValidAssetBaseUrl(assetBaseUrl))
+        {
+            throw new ArgumentException("Adresse d'hébergement des images invalide (https://… attendu) : " + assetBaseUrl, nameof(assetBaseUrl));
+        }
+
         ArgumentNullException.ThrowIfNull(assignmentsJson);
         ArgumentNullException.ThrowIfNull(variantsJson);
         AssignmentsFile assignmentsFile = JsonSerializer.Deserialize<AssignmentsFile>(assignmentsJson, Json)
@@ -118,7 +150,10 @@ public sealed class GatewayPolicy
         VariantsFile variantsFile = JsonSerializer.Deserialize<VariantsFile>(variantsJson, Json)
             ?? throw new InvalidDataException("variants.json vide");
 
-        return Create(assignmentsFile.Version, assignmentsFile.Assignments, variantsFile.Variants);
+        return Create(
+            assignmentsFile.Version,
+            assignmentsFile.Assignments,
+            variantsFile.Variants.Select(v => v with { Html = ResolveAssets(v.Html, assetBaseUrl) }));
     }
 
     internal static GatewayPolicy Create(long version, IEnumerable<AssignmentDto> assignmentDtos, IEnumerable<VariantDto> variantDtos)

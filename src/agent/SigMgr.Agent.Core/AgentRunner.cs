@@ -197,11 +197,12 @@ public sealed class AgentRunner
         foreach (var group in wanted.GroupBy(w => SignatureInstaller.NameFor(w.Account, several)))
         {
             var (_, address, variant) = group.First();
-            InstalledSignature expected = SignatureInstaller.Expected(group.Key, variant.Html, variant.Text);
+            IReadOnlyDictionary<string, byte[]> images = published.ImagesFor(variant);
+            InstalledSignature expected = SignatureInstaller.Expected(group.Key, variant.Html, variant.Text, images);
             InstalledSignature? previous = state.Installed.FirstOrDefault(i => i.Name == group.Key);
             if (previous == expected)
             {
-                if (installer.Enforce(expected, variant.Html, variant.Text))
+                if (installer.Enforce(expected, variant.Html, variant.Text, images))
                 {
                     corrections++;
                     log("Signature « " + group.Key + " » modifiée sur le poste : remise en place.");
@@ -209,7 +210,7 @@ public sealed class AgentRunner
             }
             else
             {
-                installer.Install(group.Key, variant.Html, variant.Text);
+                installer.Install(group.Key, variant.Html, variant.Text, images);
                 log("Signature « " + group.Key + " » installée (" + address + ").");
             }
 

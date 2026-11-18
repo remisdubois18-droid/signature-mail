@@ -83,6 +83,7 @@ Logiciel de l'utilisateur ──► Plateforme (M365, Google, Exchange…) ─�
 | `SIGMGR_DKIM_SELECTOR` | non | Sélecteur DKIM (par défaut `sigmgr-AAAAMM-xxxx`, unique). **Différent pour chaque instance.** |
 | `SIGMGR_REQUIRE_TOKEN` | non (`yes`) | `no` désactive le jeton de soumission : à réserver aux émetteurs dont les adresses ne sont **pas** partagées avec d'autres clients (section 6). |
 | `SIGMGR_INTERNAL_DOMAINS` | non | Si **tous** les destinataires sont dans ces domaines, la signature n'est pas imposée. |
+| `SIGMGR_ASSET_BASE_URL` | non | Adresse **https** où sont hébergées les images (logos) choisies sur le PC dans la console, par exemple `https://www.exemple.fr/signatures/` : copiez-y le contenu du dossier `paquet/assets` du kit à chaque publication qui change une image. **Vide** : la passerelle retire ces images des signatures qu'elle ajoute (le reste de la signature est inchangé). Les images déjà en ligne (adresse https dans le modèle) ne sont pas concernées. |
 | `SIGMGR_MESSAGE_SIZE_LIMIT` | non | Taille maximale acceptée en octets (50 Mo par défaut). Au-delà de 25 Mo, les messages passent sans signature. |
 | `SIGMGR_INET_PROTOCOLS` | non (`ipv4`) | `ipv4`, `ipv6` ou `all`. |
 

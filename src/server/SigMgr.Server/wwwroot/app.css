@@ -125,6 +125,7 @@ tr.selected td { background: var(--accent-soft); }
 .chip { border: 1px solid var(--border); background: #fff; border-radius: 999px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
 .chip:hover { border-color: var(--accent); color: var(--accent); }
 .check { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+.thumb { max-width: 120px; max-height: 48px; border: 1px solid var(--border, #ddd); border-radius: 4px; background: #fff; padding: 2px; }
 
 .empty { color: var(--muted); padding: 24px; text-align: center; }
 
