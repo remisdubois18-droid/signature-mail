@@ -142,6 +142,8 @@ public static class SignatureRenderer
             LinksBlock links => RenderLinks(links, context, textLines),
             DisclaimerBlock disclaimer => RenderDisclaimer(disclaimer, context, textLines),
             ColumnsBlock columns => RenderColumns(columns, context, textLines, location),
+            BannerBlock banner => RenderBanner(banner, textLines),
+            SocialBlock social => RenderSocial(social, context, textLines),
             _ => null,
         };
     }
@@ -196,25 +198,101 @@ public static class SignatureRenderer
         return "<span style=\"" + context.BaseStyle + "\">" + labelHtml + valueHtml + "</span>";
     }
 
-    private static string RenderImage(ImageBlock block)
+    private static string RenderImage(ImageBlock block) => ImageTag(block.Source, block.AltText, block.WidthPx, block.HeightPx, block.LinkUrl);
+
+    /// <summary>Image (référence <c>asset:</c> ou https), éventuellement cliquable.</summary>
+    private static string ImageTag(string source, string altText, int widthPx, int heightPx, string? linkUrl)
     {
-        string source = AssetReference.TryParse(block.Source, out string asset) ? AssetReference.Scheme + asset : string.Empty;
-        if (source.Length == 0)
-        {
-            SafeValues.TryHttpUrl(block.Source, requireHttps: true, out source);
-        }
+        string img = "<img src=\"" + Encode(ImageSource(source)) + "\" alt=\"" + Encode(altText.Trim()) + "\" width=\"" + Int(widthPx)
+            + "\" height=\"" + Int(heightPx) + "\" border=\"0\" style=\"display:block;border:0;outline:none;text-decoration:none;width:"
+            + Px(widthPx) + ";height:" + Px(heightPx) + "\">";
 
-        string img = "<img src=\"" + Encode(source) + "\" alt=\"" + Encode(block.AltText.Trim()) + "\" width=\"" + Int(block.WidthPx)
-            + "\" height=\"" + Int(block.HeightPx) + "\" border=\"0\" style=\"display:block;border:0;outline:none;text-decoration:none;width:"
-            + Px(block.WidthPx) + ";height:" + Px(block.HeightPx) + "\">";
-
-        if (block.LinkUrl is not null && SafeValues.TryHttpUrl(block.LinkUrl, requireHttps: false, out string link))
+        if (linkUrl is not null && SafeValues.TryHttpUrl(linkUrl, requireHttps: false, out string link))
         {
             return "<a href=\"" + Encode(link) + "\" style=\"text-decoration:none\">" + img + "</a>";
         }
 
         return img;
     }
+
+    private static string ImageSource(string? source)
+    {
+        if (AssetReference.TryParse(source, out string asset))
+        {
+            return AssetReference.Scheme + asset;
+        }
+
+        SafeValues.TryHttpUrl(source, requireHttps: true, out string url);
+        return url;
+    }
+
+    private static string RenderBanner(BannerBlock block, List<string> textLines)
+    {
+        SafeValues.TryHttpUrl(block.LinkUrl, requireHttps: false, out string link);
+        textLines.Add(string.Empty);
+        textLines.Add(block.AltText.Trim() + " (" + link + ")");
+        return ImageTag(block.Source, block.AltText, block.WidthPx, block.HeightPx, block.LinkUrl);
+    }
+
+    /// <summary>
+    /// Sans icône : liens texte sur une ligne, séparés par « | » (comme le bloc Liens).
+    /// Avec au moins une icône : une ligne de tableau, une cellule par réseau (rendu stable dans Outlook).
+    /// </summary>
+    private static string RenderSocial(SocialBlock block, Context context, List<string> textLines)
+    {
+        var text = new List<string>();
+        bool anyIcon = false;
+        var items = new List<(string Url, string Label, string? Icon)>();
+        foreach (SocialLink item in block.Items)
+        {
+            SafeValues.TryHttpUrl(item.Url, requireHttps: false, out string url);
+            string label = item.Label.Trim();
+            string? icon = string.IsNullOrWhiteSpace(item.IconSource) ? null : item.IconSource.Trim();
+            anyIcon |= icon is not null;
+            items.Add((url, label, icon));
+            text.Add(label + " (" + url + ")");
+        }
+
+        textLines.Add(string.Join(" | ", text));
+        if (!anyIcon)
+        {
+            var line = new StringBuilder();
+            foreach ((string url, string label, _) in items)
+            {
+                if (line.Length > 0)
+                {
+                    line.Append(" | ");
+                }
+
+                line.Append(TextLink(url, label, context));
+            }
+
+            return "<span style=\"" + context.BaseStyle + "\">" + line + "</span>";
+        }
+
+        var cells = new StringBuilder();
+        for (int i = 0; i < items.Count; i++)
+        {
+            (string url, string label, string? icon) = items[i];
+            bool last = i == items.Count - 1;
+            cells.Append("<td valign=\"middle\" style=\"vertical-align:middle;padding-right:").Append(Px(last ? 0 : 6)).Append("\">");
+            if (icon is not null)
+            {
+                cells.Append(ImageTag(icon, label, block.IconSizePx, block.IconSizePx, url));
+            }
+            else
+            {
+                cells.Append("<span style=\"").Append(context.BaseStyle).Append("\">").Append(TextLink(url, label, context)).Append("</span>");
+            }
+
+            cells.Append("</td>");
+        }
+
+        return TableOpen + "<tr>" + cells + "</tr></table>";
+    }
+
+    private static string TextLink(string url, string label, Context context) =>
+        "<a href=\"" + Encode(url) + "\" style=\"color:" + context.Style.LinkColor + ";text-decoration:none\">" + Encode(label) + "</a>";
 
     private static string RenderSeparator(SeparatorBlock block, Context context, List<string> textLines)
     {

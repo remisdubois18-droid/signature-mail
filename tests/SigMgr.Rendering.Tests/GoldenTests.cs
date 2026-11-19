@@ -12,7 +12,7 @@ namespace SigMgr.Rendering.Tests;
 /// </summary>
 public class GoldenTests
 {
-    public static TheoryData<string> Cases() => ["classique-alice", "classique-bruno", "colonnes-alice", "colonnes-bruno"];
+    public static TheoryData<string> Cases() => ["classique-alice", "classique-bruno", "colonnes-alice", "colonnes-bruno", "campagne-alice", "campagne-bruno"];
 
     [Theory]
     [MemberData(nameof(Cases))]
@@ -33,7 +33,12 @@ public class GoldenTests
     internal static RenderedSignature RenderCase(string name)
     {
         string[] parts = name.Split('-');
-        SignatureTemplate template = parts[0] == "classique" ? Fixtures.Classic() : Fixtures.Columns();
+        SignatureTemplate template = parts[0] switch
+        {
+            "classique" => Fixtures.Classic(),
+            "campagne" => Fixtures.Campaign(),
+            _ => Fixtures.Columns(),
+        };
         SignatureProfile profile = parts[1] == "alice" ? Fixtures.Alice() : Fixtures.Bruno();
         return SignatureRenderer.Render(template, profile);
     }

@@ -51,6 +51,34 @@ public static class TemplateValidator
     public const int MaxBlocks = 60;
     public const int MaxTextLength = 2000;
     public const int MaxColumns = 3;
+    public const int MaxLinkItems = 12;
+    public const int MaxConditions = 5;
+    public const int MaxConditionValueLength = 200;
+
+    /// <summary>Nombre total de blocs, colonnes comprises (contrôle de taille avant enregistrement).</summary>
+    public static int CountBlocks(SignatureTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        return Count(template.Blocks);
+
+        static int Count(Collection<TemplateBlock>? blocks)
+        {
+            int total = 0;
+            foreach (TemplateBlock? block in blocks ?? [])
+            {
+                total++;
+                if (block is ColumnsBlock columns)
+                {
+                    foreach (TemplateColumn? column in columns.Columns ?? [])
+                    {
+                        total += Count(column?.Blocks);
+                    }
+                }
+            }
+
+            return total;
+        }
+    }
 
     public static IReadOnlyList<RenderIssue> Validate(SignatureTemplate template)
     {
@@ -118,13 +146,7 @@ public static class TemplateValidator
                 continue;
             }
 
-            foreach (BlockCondition condition in block.Conditions ?? [])
-            {
-                if (condition is null || !ProfileFields.IsKnown(condition.Field))
-                {
-                    issues.Add(Error(location, "Condition sur un champ inconnu : " + condition?.Field));
-                }
-            }
+            ValidateConditions(block.Conditions, location, issues);
 
             switch (block)
             {
@@ -138,10 +160,7 @@ public static class TemplateValidator
                     CheckText(issues, location, field.Value, required: true);
                     break;
                 case ImageBlock image:
-                    if (!AssetReference.TryParse(image.Source, out _) && !SafeValues.TryHttpUrl(image.Source, requireHttps: true, out _))
-                    {
-                        issues.Add(Error(location, "Choisissez une image sur le PC ou indiquez une adresse https valide."));
-                    }
+                    CheckImageSource(issues, location, image.Source);
 
                     if (string.IsNullOrWhiteSpace(image.AltText))
                     {
@@ -164,11 +183,67 @@ public static class TemplateValidator
                 case SpacerBlock spacer:
                     CheckRange(issues, location, "Hauteur", spacer.HeightPx, 1, 40);
                     break;
+                case BannerBlock banner:
+                    CheckImageSource(issues, location, banner.Source);
+                    if (string.IsNullOrWhiteSpace(banner.AltText))
+                    {
+                        issues.Add(Error(location, "Texte de la bannière obligatoire (affiché si l'image est bloquée et dans la version texte)."));
+                    }
+
+                    CheckText(issues, location, banner.AltText, required: false);
+                    CheckRange(issues, location, "Largeur", banner.WidthPx, 50, 600);
+                    CheckRange(issues, location, "Hauteur", banner.HeightPx, 10, 300);
+                    if (!SafeValues.TryHttpUrl(banner.LinkUrl, requireHttps: false, out _))
+                    {
+                        issues.Add(Error(location, "Indiquez l'adresse ouverte au clic sur la bannière (http ou https)."));
+                    }
+
+                    break;
+                case SocialBlock social:
+                    if (social.Items is null || social.Items.Count == 0)
+                    {
+                        issues.Add(Error(location, "Ajoutez au moins un réseau social."));
+                        break;
+                    }
+
+                    if (social.Items.Count > MaxLinkItems)
+                    {
+                        issues.Add(Error(location, $"Trop de réseaux ({social.Items.Count}, maximum {MaxLinkItems})."));
+                    }
+
+                    CheckRange(issues, location, "Taille des icônes", social.IconSizePx, 12, 48);
+                    foreach (SocialLink item in social.Items)
+                    {
+                        if (item is null || string.IsNullOrWhiteSpace(item.Label))
+                        {
+                            issues.Add(Error(location, "Chaque réseau doit avoir un libellé (ex. « LinkedIn »)."));
+                            continue;
+                        }
+
+                        CheckText(issues, location, item.Label, required: false);
+                        if (!SafeValues.TryHttpUrl(item.Url, requireHttps: false, out _))
+                        {
+                            issues.Add(Error(location, "Adresse invalide pour « " + item.Label.Trim() + " » (exemple : https://www.linkedin.com/company/…)."));
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(item.IconSource) && !AssetReference.TryParse(item.IconSource.Trim(), out _)
+                            && !SafeValues.TryHttpUrl(item.IconSource, requireHttps: true, out _))
+                        {
+                            issues.Add(Error(location, "Icône de « " + item.Label.Trim() + " » invalide : choisissez une image sur le PC ou une adresse https."));
+                        }
+                    }
+
+                    break;
                 case LinksBlock links:
                     if (links.Items is null || links.Items.Count == 0)
                     {
                         issues.Add(Error(location, "Ajoutez au moins un lien."));
                         break;
+                    }
+
+                    if (links.Items.Count > MaxLinkItems)
+                    {
+                        issues.Add(Error(location, $"Trop de liens ({links.Items.Count}, maximum {MaxLinkItems})."));
                     }
 
                     foreach (LinkItem item in links.Items)
@@ -218,6 +293,53 @@ public static class TemplateValidator
                     issues.Add(Error(location, "Type de bloc non supporté."));
                     break;
             }
+        }
+    }
+
+    private static void ValidateConditions(Collection<BlockCondition>? conditions, string location, List<RenderIssue> issues)
+    {
+        if (conditions is null)
+        {
+            return;
+        }
+
+        if (conditions.Count > MaxConditions)
+        {
+            issues.Add(Error(location, $"Trop de conditions d'affichage ({conditions.Count}, maximum {MaxConditions})."));
+        }
+
+        foreach (BlockCondition? condition in conditions)
+        {
+            if (condition is null || string.IsNullOrWhiteSpace(condition.Field) || !ProfileFields.IsKnown(condition.Field))
+            {
+                issues.Add(Error(location, "Condition d'affichage sur un champ inconnu : " + condition?.Field));
+                continue;
+            }
+
+            if (!Enum.IsDefined(condition.Operator))
+            {
+                issues.Add(Error(location, "Condition d'affichage invalide."));
+                continue;
+            }
+
+            bool needsValue = condition.Operator is ConditionOperator.EqualsValue or ConditionOperator.NotEqualsValue;
+            if (needsValue && string.IsNullOrWhiteSpace(condition.Value))
+            {
+                issues.Add(Error(location, "Condition d'affichage : indiquez la valeur à comparer (par exemple « Ventes »)."));
+            }
+
+            if (condition.Value is { Length: > MaxConditionValueLength })
+            {
+                issues.Add(Error(location, $"Condition d'affichage : valeur trop longue (maximum {MaxConditionValueLength} caractères)."));
+            }
+        }
+    }
+
+    private static void CheckImageSource(List<RenderIssue> issues, string location, string? source)
+    {
+        if (!AssetReference.TryParse(source, out _) && !SafeValues.TryHttpUrl(source, requireHttps: true, out _))
+        {
+            issues.Add(Error(location, "Choisissez une image sur le PC ou indiquez une adresse https valide."));
         }
     }
 

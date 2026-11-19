@@ -58,6 +58,32 @@ internal static class Fixtures
         },
     };
 
+    /// <summary>Campagne : réseaux sociaux (texte, puis icônes fournies par l'utilisateur), bannière, affichage conditionnel.</summary>
+    public static SignatureTemplate Campaign() => new()
+    {
+        Id = "campagne",
+        Name = "Salon 2027",
+        Blocks =
+        {
+            new TextBlock { Text = "{{displayName}}", Bold = true, UseAccentColor = true },
+            new TextBlock { Text = "{{jobTitle}}", Conditions = { new BlockCondition { Field = "jobTitle", Operator = ConditionOperator.NotEmpty } } },
+            new TextBlock { Text = "Retrouvez l'équipe commerciale au salon", Italic = true, Conditions = { new BlockCondition { Field = "department", Operator = ConditionOperator.EqualsValue, Value = "Ventes" } } },
+            new FieldBlock { Label = "Mobile :", Value = "{{mobile}}", Link = FieldLinkKind.Phone, Conditions = { new BlockCondition { Field = "department", Operator = ConditionOperator.NotEqualsValue, Value = "Ventes" } } },
+            new SocialBlock { Items = { new SocialLink { Label = "LinkedIn", Url = "https://www.linkedin.com/company/exemple" }, new SocialLink { Label = "YouTube", Url = "https://www.youtube.com/@exemple" } } },
+            new SocialBlock
+            {
+                IconSizePx = 24,
+                Items =
+                {
+                    new SocialLink { Label = "LinkedIn", Url = "https://www.linkedin.com/company/exemple", IconSource = "https://cdn.exemple.fr/icones/linkedin.png" },
+                    new SocialLink { Label = "Notre blog", Url = "https://blog.exemple.fr" },
+                },
+            },
+            new SpacerBlock { HeightPx = 6 },
+            new BannerBlock { Source = "https://cdn.exemple.fr/salon-2027.png", AltText = "Salon 2027 : stand B12", WidthPx = 480, HeightPx = 90, LinkUrl = "https://www.exemple.fr/salon" },
+        },
+    };
+
     public static SignatureProfile Alice() => new SignatureProfile()
         .Set(ProfileFields.DisplayName, "Alice Martin")
         .Set(ProfileFields.GivenName, "Alice")

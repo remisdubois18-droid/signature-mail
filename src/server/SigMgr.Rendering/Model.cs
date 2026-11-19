@@ -54,6 +54,8 @@ public sealed class TemplateStyle
 [JsonDerivedType(typeof(LinksBlock), "links")]
 [JsonDerivedType(typeof(DisclaimerBlock), "disclaimer")]
 [JsonDerivedType(typeof(ColumnsBlock), "columns")]
+[JsonDerivedType(typeof(BannerBlock), "banner")]
+[JsonDerivedType(typeof(SocialBlock), "social")]
 public abstract class TemplateBlock
 {
     public Collection<BlockCondition> Conditions { get; init; } = [];
@@ -141,6 +143,44 @@ public sealed class DisclaimerBlock : TemplateBlock
     public int FontSizePx { get; set; } = 10;
 
     public string Color { get; set; } = "#777777";
+}
+
+/// <summary>
+/// Bannière de campagne : image cliquable (lien obligatoire), plus large qu'un logo.
+/// Elle apparaît aussi dans la version texte sous la forme « texte alternatif (adresse) ».
+/// </summary>
+public sealed class BannerBlock : TemplateBlock
+{
+    /// <summary>Image envoyée depuis le PC (<c>asset:…</c>) ou adresse https.</summary>
+    public string Source { get; set; } = string.Empty;
+
+    public string AltText { get; set; } = string.Empty;
+
+    public int WidthPx { get; set; } = 500;
+
+    public int HeightPx { get; set; } = 100;
+
+    public string LinkUrl { get; set; } = string.Empty;
+}
+
+/// <summary>Lien vers un réseau social : libellé obligatoire, icône seulement si l'utilisateur en fournit une.</summary>
+public sealed class SocialLink
+{
+    public string Label { get; set; } = string.Empty;
+
+    public string Url { get; set; } = string.Empty;
+
+    /// <summary>Icône facultative (image envoyée depuis le PC ou adresse https). Aucune icône n'est fournie par le logiciel.</summary>
+    public string? IconSource { get; set; }
+}
+
+/// <summary>Réseaux sociaux : liens texte, ou icônes cliquables quand l'utilisateur en a ajouté.</summary>
+public sealed class SocialBlock : TemplateBlock
+{
+    public Collection<SocialLink> Items { get; init; } = [];
+
+    /// <summary>Taille des icônes (carrées), en pixels.</summary>
+    public int IconSizePx { get; set; } = 20;
 }
 
 public enum VerticalAlignment
