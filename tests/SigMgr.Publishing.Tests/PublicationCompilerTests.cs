@@ -237,4 +237,37 @@ public sealed class PublicationCompilerTests : IDisposable
         Assert.Null(back.Until);
         Assert.Equal(new DateTimeOffset(2027, 3, 3, 0, 0, 0, TimeSpan.Zero), back.From);
     }
+
+    [Fact]
+    public void Images_de_banniere_et_icones_de_reseaux_embarquees_dans_la_publication()
+    {
+        const string banner = "0123456789abcdef0123456789abcdef.png";
+        const string icon = "fedcba9876543210fedcba9876543210.png";
+        PublicationInput input = Input();
+        var campaign = new SignatureTemplate
+        {
+            Id = "campagne",
+            Name = "Campagne",
+            Blocks =
+            {
+                new TextBlock { Text = "{{displayName}}" },
+                new SocialBlock { Items = { new SocialLink { Label = "LinkedIn", Url = "https://www.linkedin.com/x", IconSource = "asset:" + icon } } },
+                new BannerBlock { Source = "asset:" + banner, AltText = "Salon", WidthPx = 400, HeightPx = 80, LinkUrl = "https://www.exemple.fr/salon" },
+            },
+        };
+        var loaded = new List<string>();
+        input = new PublicationInput
+        {
+            InstallationId = input.InstallationId,
+            Version = input.Version,
+            Templates = new Dictionary<string, SignatureTemplate> { ["standard"] = campaign, ["ventes"] = campaign },
+            Rules = input.Rules,
+            Directory = input.Directory,
+            AssetLoader = name => { loaded.Add(name); return [1, 2, 3]; },
+        };
+
+        PublicationResult result = PublicationCompiler.Compile(input);
+        Assert.Equal(new[] { banner, icon }.Order(StringComparer.Ordinal), result.Assets.Keys.Order(StringComparer.Ordinal));
+        Assert.Contains(result.Variants, v => v.Text.Contains("Salon (https://www.exemple.fr/salon)", StringComparison.Ordinal));
+    }
 }
