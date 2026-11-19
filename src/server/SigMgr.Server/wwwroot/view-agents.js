@@ -1,4 +1,4 @@
-import { state, h, api, toast, personName, refreshStatus, loadAll } from './core.js';
+import { state, h, api, toast, personName, refreshStatus, loadAll, groupsFromDirectory, confirmDialog, session } from './core.js';
 
 // ---------- vue : postes (agent Outlook) ----------
 
@@ -8,14 +8,6 @@ const ACCOUNT_STATES = {
   Unknown: { label: 'Inconnu de l\'annuaire', kind: 'warning' },
   Error: { label: 'Erreur', kind: 'warning' },
 };
-
-function since(iso) {
-  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (seconds < 60) return 'il y a ' + seconds + ' s';
-  if (seconds < 3600) return 'il y a ' + Math.round(seconds / 60) + ' min';
-  if (seconds < 86400) return 'il y a ' + Math.round(seconds / 3600) + ' h';
-  return new Date(iso).toLocaleString('fr-FR');
-}
 
 // « Essayer dans votre Outlook » : parcours guidé en 3 étapes (agent détecté, signature choisie, Outlook rouvert).
 const trialForm = { mode: null, name: '', title: '', company: '', phone: '', person: '', busy: false, submittedAt: 0, account: null };
@@ -164,62 +156,443 @@ function strictToggle(settings, redraw) {
       h('li', { text: 'Si quelqu\'un efface la signature dans un message (ou la remplace), elle est remise au moment de l\'envoi. Il faut que l\'agent tourne : fenêtre noire ouverte, ou agent installé (« Installer l\'agent »).' })));
 }
 
-export async function renderAgents(main) {
+// ---------- parc de postes : alertes, tableau (recherche, filtres, tri), fiche d'un poste, réglages ----------
+
+const HEALTH_RANK = { error: 2, warning: 1, ok: 0 };
+
+const ALERT_KINDS = {
+  Stale: { one: 'poste sans nouvelles depuis plus de {h} h', many: 'postes sans nouvelles depuis plus de {h} h' },
+  SendCheck: { one: 'poste où le contrôle à l\'envoi est indisponible', many: 'postes où le contrôle à l\'envoi est indisponible' },
+  Error: { one: 'poste en erreur', many: 'postes en erreur' },
+  Outdated: { one: 'poste en retard sur la dernière publication', many: 'postes en retard sur la dernière publication' },
+  UnknownAccount: { one: 'poste avec un compte absent de l\'annuaire (sans signature)', many: 'postes avec un compte absent de l\'annuaire (sans signature)' },
+  NoOutlook: { one: 'poste sans Outlook classique', many: 'postes sans Outlook classique' },
+  NoAccount: { one: 'poste sans compte de messagerie dans Outlook', many: 'postes sans compte de messagerie dans Outlook' },
+};
+
+const FILTERS = [
+  ['all', 'Tous les postes'],
+  ['alerts', 'Avec une alerte'],
+  ['ok', 'Sans alerte'],
+  ['Stale', 'Sans nouvelles'],
+  ['Outdated', 'En retard de version'],
+  ['Error', 'En erreur'],
+  ['SendCheck', 'Contrôle à l\'envoi indisponible'],
+  ['UnknownAccount', 'Compte absent de l\'annuaire'],
+  ['strict', 'Mode strict'],
+];
+
+const SEND_CHECK = {
+  Active: { label: 'Actif', kind: 'ok' },
+  Waiting: { label: 'En attente d\'Outlook', kind: 'neutral' },
+  Unavailable: { label: 'Indisponible', kind: 'error' },
+  Inactive: { label: 'Non demandé', kind: 'neutral' },
+};
+
+// Réglages d'affichage conservés pendant la session (retour depuis une fiche).
+const fleet = { query: '', filter: 'all', sort: 'health', dir: -1, showAll: false };
+const PAGE = 200;
+
+// Versions de registre d'Outlook (Office 2016, 2019, 2021, 2024 et Microsoft 365 partagent « 16.0 »).
+function officeLabel(version) {
+  if (!version) return { short: 'Introuvable', long: 'Outlook classique introuvable sur ce poste' };
+  const known = { '16.0': '2016 ou plus récent', '15.0': '2013', '14.0': '2010', '12.0': '2007' };
+  const name = known[version];
+  return name
+    ? { short: version === '16.0' ? '2016 et +' : name, long: 'Outlook ' + name + ' (registre ' + version + ')' + (version === '16.0' ? ' : 2016, 2019, 2021, 2024 ou Microsoft 365' : '') }
+    : { short: 'registre ' + version, long: 'Outlook (registre ' + version + ')' };
+}
+
+function ago(iso, skew) {
+  const seconds = Math.max(0, Math.round((Date.now() - skew - new Date(iso).getTime()) / 1000));
+  if (seconds < 60) return 'il y a ' + seconds + ' s';
+  if (seconds < 3600) return 'il y a ' + Math.round(seconds / 60) + ' min';
+  if (seconds < 172800) return 'il y a ' + Math.round(seconds / 3600) + ' h';
+  return 'il y a ' + Math.round(seconds / 86400) + ' jours';
+}
+
+function frDateTime(iso) {
+  return new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+function signatureState(agent) {
+  const statuses = agent.statuses || [];
+  if (!agent.officeVersion) return { label: 'Outlook absent', kind: 'warning', rank: 1 };
+  if (!agent.accounts.length) return { label: 'Aucun compte', kind: 'warning', rank: 1 };
+  if (!statuses.length) return { label: 'En attente', kind: 'neutral', rank: 2 };
+  const count = (s) => statuses.filter((x) => x.status === s).length;
+  if (count('Error')) return { label: 'Erreur', kind: 'error', rank: 0 };
+  if (count('Unknown')) return { label: count('Unknown') + ' sans signature', kind: 'warning', rank: 1 };
+  if (count('Installed')) return { label: 'Installée', kind: 'ok', rank: 4 };
+  return { label: 'Aucune (règle)', kind: 'neutral', rank: 3 };
+}
+
+function versionState(agent, latest) {
+  if (latest === 0) return { label: 'Rien de publié', kind: 'neutral' };
+  if (agent.appliedVersion === latest) return { label: 'À jour (' + latest + ')', kind: 'ok', title: 'Dernière version publiée (' + latest + ') appliquée' };
+  const late = (agent.alerts || []).some((a) => a.kind === 'Outdated');
+  return { label: (agent.appliedVersion || 'aucune') + ' → ' + latest, kind: late ? 'warning' : 'neutral',
+    title: (agent.appliedVersion ? 'Version ' + agent.appliedVersion + ' appliquée' : 'Aucune version appliquée') + ', version ' + latest + ' publiée' + (late ? '' : ' : en cours de récupération') };
+}
+
+function sendCheckState(agent) {
+  if (!agent.sendCheck) return { label: 'Inconnu', kind: 'neutral', detail: agent.agentVersion ? 'pas encore de compte rendu' : 'agent trop ancien pour l\'indiquer' };
+  const info = SEND_CHECK[agent.sendCheck.state] || { label: agent.sendCheck.state, kind: 'neutral' };
+  return { ...info, detail: agent.sendCheck.detail };
+}
+
+function strictText(agent) {
+  const pending = agent.strictMode !== null && agent.strictMode !== undefined && agent.strictMode !== agent.strictExpected;
+  return { label: agent.strictExpected ? 'Oui' : 'Non', detail: agent.strictReason + (pending ? ' — en cours d\'application' : '') };
+}
+
+const pill = (info, extra) => h('span', { class: 'pill ' + info.kind, text: info.label, title: extra || undefined });
+
+const COLUMNS = [
+  { key: 'health', label: 'État', value: (a) => HEALTH_RANK[a.health] || 0 },
+  { key: 'machine', label: 'Poste', value: (a) => (a.machine + ' ' + a.user).toLowerCase() },
+  { key: 'accounts', label: 'Comptes', value: (a) => (a.accounts[0] || '').toLowerCase() },
+  { key: 'outlook', label: 'Outlook', value: (a) => a.officeVersion || '' },
+  { key: 'signature', label: 'Signature', value: (a) => signatureState(a).rank },
+  { key: 'version', label: 'Version', value: (a) => a.appliedVersion },
+  { key: 'strict', label: 'Mode strict', value: (a) => (a.strictExpected ? 1 : 0) },
+  { key: 'sendcheck', label: 'Contrôle à l\'envoi', value: (a) => (a.sendCheck ? a.sendCheck.state : '') },
+  { key: 'agent', label: 'Agent', value: (a) => a.agentVersion || '' },
+  { key: 'seen', label: 'Dernier contact', value: (a) => new Date(a.lastSeenUtc).getTime() },
+];
+
+function matches(agent, query, filter) {
+  const kinds = (agent.alerts || []).map((a) => a.kind);
+  if (filter === 'alerts' && agent.health === 'ok') return false;
+  if (filter === 'ok' && agent.health !== 'ok') return false;
+  if (filter === 'strict' && !agent.strictExpected) return false;
+  if (ALERT_KINDS[filter] && !kinds.includes(filter)) return false;
+  if (!query) return true;
+  const haystack = [agent.machine, agent.user, agent.agentVersion || '', ...agent.accounts, ...(agent.persons || [])].join(' ').toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => haystack.includes(word));
+}
+
+function sortAgents(agents) {
+  const column = COLUMNS.find((c) => c.key === fleet.sort) || COLUMNS[0];
+  const byName = (a, b) => (a.machine + a.user).localeCompare(b.machine + b.user, 'fr');
+  return agents.slice().sort((a, b) => {
+    const x = column.value(a);
+    const y = column.value(b);
+    const order = typeof x === 'string' ? x.localeCompare(y, 'fr') : x - y;
+    return order !== 0 ? order * fleet.dir : byName(a, b);
+  });
+}
+
+// Alertes en tête : un bouton par type d'alerte, qui filtre le tableau.
+function alertsCard(data, apply) {
+  const byKind = data.summary.byKind || {};
+  const kinds = Object.keys(ALERT_KINDS).filter((k) => byKind[k]);
+  if (!kinds.length) {
+    return h('div', { class: 'ok-box', id: 'fleet-alerts', text: data.agents.length ? 'Aucune alerte : tous les postes vont bien.' : 'Aucun poste pour l\'instant.' });
+  }
+  return h('div', { class: 'card stack fleet-alerts', id: 'fleet-alerts', role: 'region', 'aria-label': 'Alertes' },
+    h('h2', { text: 'À traiter (' + data.summary.withAlerts + (data.summary.withAlerts > 1 ? ' postes)' : ' poste)') }),
+    h('ul', { class: 'fleet-alert-list' }, kinds.map((kind) => {
+      const n = byKind[kind];
+      const text = (n > 1 ? ALERT_KINDS[kind].many : ALERT_KINDS[kind].one).replace('{h}', String(data.settings.staleHours));
+      const severe = ['Stale', 'SendCheck', 'Error'].includes(kind);
+      return h('li', { class: severe ? 'error' : 'warning' },
+        h('button', { type: 'button', class: 'link-button', 'data-kind': kind, onclick: () => apply(kind), text: n + ' ' + text }));
+    })));
+}
+
+function tiles(data) {
+  const s = data.summary;
+  const tile = (value, label, kind) => h('div', { class: 'fleet-tile' + (kind ? ' ' + kind : '') }, h('strong', { text: String(value) }), h('span', { text: label }));
+  return h('div', { class: 'fleet-tiles' },
+    tile(s.total, s.total > 1 ? 'postes' : 'poste'),
+    tile(s.ok, 'sans alerte', s.ok === s.total ? 'ok' : ''),
+    tile(s.withAlerts, 'avec une alerte', s.errors ? 'error' : s.withAlerts ? 'warning' : ''),
+    tile(s.strict, 'en mode strict'),
+    tile(s.sendCheckActive, 'contrôle à l\'envoi actif'));
+}
+
+function fleetTable(data, skew, onSort) {
+  const latest = data.latestVersion;
+  const shown = sortAgents(data.agents.filter((a) => matches(a, fleet.query, fleet.filter)));
+  const rows = (fleet.showAll ? shown : shown.slice(0, PAGE)).map((agent) => {
+    const office = officeLabel(agent.officeVersion);
+    const strict = strictText(agent);
+    const check = sendCheckState(agent);
+    const alerts = agent.alerts || [];
+    const link = h('a', { href: '#/agents/' + agent.agentId, class: 'fleet-link', text: agent.machine + ' — ' + agent.user });
+    return h('tr', { class: 'health-' + agent.health, 'data-agent': agent.agentId },
+      h('td', {}, pill(agent.health === 'ok' ? { label: 'OK', kind: 'ok' } : { label: agent.health === 'error' ? 'Alerte' : 'Attention', kind: agent.health === 'error' ? 'error' : 'warning' }, alerts.map((a) => a.message).join('\n'))),
+      h('td', {}, link, alerts.length ? h('div', { class: 'small-text fleet-alert-text', text: alerts[0].message + (alerts.length > 1 ? ' (+' + (alerts.length - 1) + ')' : '') }) : ''),
+      h('td', {}, agent.accounts.length ? h('span', { text: agent.accounts[0] }) : h('span', { class: 'muted', text: 'aucun' }),
+        agent.accounts.length > 1 ? h('div', { class: 'muted small-text', text: '+ ' + (agent.accounts.length - 1) + ' autre(s)' }) : ''),
+      h('td', { title: office.long, text: office.short }),
+      h('td', {}, pill(signatureState(agent))),
+      h('td', {}, pill(versionState(agent, latest), versionState(agent, latest).title)),
+      h('td', { title: strict.detail }, h('span', { text: strict.label }), agent.strictReason !== 'réglage par défaut' || strict.detail !== agent.strictReason ? h('div', { class: 'muted small-text', text: strict.detail }) : ''),
+      h('td', { title: check.detail || '' }, pill(check)),
+      h('td', { text: agent.agentVersion || '—', title: agent.agentVersion ? '' : 'agent ancien : version non transmise' }),
+      h('td', { title: frDateTime(agent.lastSeenUtc), text: ago(agent.lastSeenUtc, skew) }));
+  });
+  const head = h('tr', {}, COLUMNS.map((c) => {
+    const active = fleet.sort === c.key;
+    return h('th', { 'aria-sort': active ? (fleet.dir > 0 ? 'ascending' : 'descending') : 'none' },
+      h('button', { type: 'button', class: 'sort-button', 'data-sort': c.key, onclick: () => onSort(c.key), text: c.label + (active ? (fleet.dir > 0 ? ' ▲' : ' ▼') : '') }));
+  }));
+  const parts = [
+    h('p', { class: 'muted small-text', id: 'fleet-count', 'aria-live': 'polite', text: shown.length + ' poste(s) affiché(s) sur ' + data.agents.length + '.' }),
+    h('div', { class: 'table-wrap' }, h('table', { class: 'fleet-table', 'aria-label': 'Postes équipés de l\'agent' }, h('thead', {}, head),
+      h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { colspan: COLUMNS.length, class: 'empty', text: 'Aucun poste ne correspond à la recherche.' }))))),
+  ];
+  if (!fleet.showAll && shown.length > PAGE) {
+    parts.push(h('button', { type: 'button', onclick: () => { fleet.showAll = true; onSort(null); }, text: 'Afficher les ' + shown.length + ' postes' }));
+  }
+  return parts;
+}
+
+// Export du tableau (Excel) : séparateur « ; », BOM UTF-8 ; une cellule ne commence jamais par = + - @ (formule).
+function exportCsv(data) {
+  const cell = (value) => {
+    let text = String(value === null || value === undefined ? '' : value).replace(/\r?\n/g, ' ');
+    if (/^[=+\-@\t\r]/.test(text)) text = '\'' + text;
+    return /[;"]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  };
+  const header = ['Poste', 'Utilisateur', 'Comptes Outlook', 'Outlook', 'Signature', 'Version appliquée', 'Dernière version publiée', 'Mode strict', 'Raison', 'Contrôle à l\'envoi', 'Version de l\'agent', 'Dernier contact', 'Alertes'];
+  const lines = [header.map(cell).join(';')];
+  for (const a of sortAgents(data.agents.filter((x) => matches(x, fleet.query, fleet.filter)))) {
+    lines.push([a.machine, a.user, a.accounts.join(', '), officeLabel(a.officeVersion).short, signatureState(a).label, a.appliedVersion, data.latestVersion,
+      a.strictExpected ? 'oui' : 'non', a.strictReason, sendCheckState(a).label, a.agentVersion || '', frDateTime(a.lastSeenUtc),
+      (a.alerts || []).map((x) => x.message).join(' | ')].map(cell).join(';'));
+  }
+  const blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+  const link = h('a', { href: URL.createObjectURL(blob), download: 'postes.csv' });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+// Réglages des postes : délai d'alerte, mode strict par défaut et par groupe.
+function settingsCard(settings, onSaved) {
+  const draft = { staleHours: settings.staleHours, hideOtherSignatures: settings.hideOtherSignatures, groups: (settings.groups || []).map((g) => ({ ...g })) };
+  const box = h('div', { class: 'stack' });
+  const draw = () => {
+    const hours = h('input', { type: 'number', id: 'stale-hours', min: '1', max: '720', step: '1', value: String(draft.staleHours), class: 'narrow-input' });
+    hours.addEventListener('input', () => { draft.staleHours = Number(hours.value); });
+    const def = h('input', { type: 'checkbox', id: 'strict-default', checked: draft.hideOtherSignatures });
+    def.addEventListener('change', () => { draft.hideOtherSignatures = def.checked; });
+    const modeSelect = (value, label, onChange) => {
+      const select = h('select', { 'aria-label': label }, h('option', { value: 'on', text: 'Mode strict imposé' }), h('option', { value: 'off', text: 'Mode strict non imposé' }));
+      select.value = value ? 'on' : 'off';
+      select.addEventListener('change', () => onChange(select.value === 'on'));
+      return select;
+    };
+    const rows = draft.groups.map((g, i) => h('tr', {},
+      h('td', { text: g.group }),
+      h('td', {}, modeSelect(g.strict, 'Mode strict pour le groupe ' + g.group, (v) => { g.strict = v; })),
+      h('td', {}, h('button', { type: 'button', class: 'danger', 'aria-label': 'Retirer le groupe ' + g.group, onclick: () => { draft.groups.splice(i, 1); draw(); }, text: 'Retirer' }))));
+    const available = groupsFromDirectory().filter((g) => !draft.groups.some((x) => x.group.toLowerCase() === g.toLowerCase()));
+    const groupSelect = h('select', { id: 'strict-group-add', 'aria-label': 'Groupe à ajouter' }, available.map((g) => h('option', { value: g, text: g })));
+    let newStrict = !draft.hideOtherSignatures;
+    const newMode = modeSelect(newStrict, 'Mode strict du groupe à ajouter', (v) => { newStrict = v; });
+    newMode.id = 'strict-group-mode';
+    async function save() {
+      const r = await api('PUT', '/api/agents/settings', draft);
+      if (!r.ok) { toast((r.data && r.data.message) || 'Réglages impossibles à enregistrer.', true); return; }
+      toast('Réglages enregistrés : chaque poste les reçoit à son prochain passage (moins d\'une minute).');
+      onSaved();
+    }
+    box.replaceChildren(
+      h('div', { class: 'row' }, h('label', { for: 'stale-hours', text: 'Signaler un poste sans nouvelles depuis' }), hours, h('span', { text: 'heures' })),
+      h('p', { class: 'muted small-text', text: 'Un PC éteint (week-end, congés) ne contacte plus la console : 24 h convient à un bureau ouvert tous les jours ouvrés ; 72 h évite les alertes du lundi.' }),
+      h('label', { class: 'check', for: 'strict-default' }, def, h('strong', { text: 'Mode strict pour tous les postes (réglage par défaut)' })),
+      h('p', { class: 'muted small-text', text: 'Mode strict : les autres signatures sont retirées de la liste d\'Outlook (mises de côté, jamais effacées) et la signature est contrôlée à chaque envoi.' }),
+      h('h3', { text: 'Exceptions par groupe' }),
+      h('p', { class: 'muted small-text', text: 'Un poste suit les groupes des personnes de ses comptes Outlook. Si l\'une d\'elles est dans un groupe « imposé », le mode strict s\'applique ; sinon, un groupe « non imposé » l\'emporte sur le réglage par défaut.' }),
+      rows.length
+        ? h('div', { class: 'table-wrap' }, h('table', { 'aria-label': 'Mode strict par groupe' }, h('thead', {}, h('tr', {}, ['Groupe', 'Mode strict', ''].map((t) => h('th', { text: t })))), h('tbody', {}, rows)))
+        : h('p', { class: 'muted', text: 'Aucune exception : le réglage par défaut s\'applique à tous les postes.' }),
+      available.length
+        ? h('div', { class: 'row' }, groupSelect, newMode, h('button', {
+          type: 'button', id: 'strict-group-button', text: 'Ajouter ce groupe',
+          onclick: () => { if (groupSelect.value) { draft.groups.push({ group: groupSelect.value, strict: newStrict }); draw(); } },
+        }))
+        : h('p', { class: 'muted small-text', text: 'Tous les groupes de l\'annuaire ont un réglage.' }),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'save-agent-settings', onclick: save, text: 'Enregistrer les réglages' })));
+  };
+  draw();
+  return h('details', { class: 'card stack fleet-settings', id: 'fleet-settings' }, h('summary', { text: 'Réglages des postes (alertes, mode strict par groupe)' }), box);
+}
+
+// Fiche d'un poste : état détaillé, comptes et associations, derniers comptes rendus, retrait.
+async function renderAgentDetail(main, id) {
+  const back = h('a', { href: '#/agents', class: 'back-link', text: '← Tous les postes' });
+  const body = h('div', { class: 'stack' });
+  main.replaceChildren(back, body);
+  const draw = async (force = false) => {
+    const active = document.activeElement;
+    if (!force && active && active.tagName === 'SELECT' && main.contains(active)) return;
+    const [res, list] = await Promise.all([api('GET', '/api/agents/' + encodeURIComponent(id)), api('GET', '/api/agents')]);
+    if (!res.ok) {
+      body.replaceChildren(h('div', { class: 'card stack' }, h('h1', { text: 'Poste introuvable' }),
+        h('p', { class: 'muted', text: 'Ce poste a été retiré de la liste, ou n\'a jamais contacté la console. S\'il est toujours équipé de l\'agent, il réapparaîtra à son prochain contact.' })));
+      clearInterval(state.viewTimer);
+      return;
+    }
+    const agent = res.data;
+    const latest = list.ok ? list.data.latestVersion : 0;
+    const mappings = list.ok ? list.data.mappings : {};
+    const skew = list.ok ? Date.now() - new Date(list.data.serverTimeUtc).getTime() : 0;
+    const people = state.directory.filter((p) => p.enabled !== false);
+    const office = officeLabel(agent.officeVersion);
+    const strict = strictText(agent);
+    const check = sendCheckState(agent);
+    const info = (label, ...value) => [h('dt', { text: label }), h('dd', {}, ...value)];
+    const accounts = agent.accounts.map((account) => {
+      const status = (agent.statuses || []).find((s) => s.account === account);
+      const st = status ? (ACCOUNT_STATES[status.status] || { label: status.status, kind: 'neutral' }) : { label: 'En attente du prochain passage', kind: 'neutral' };
+      const select = h('select', { 'aria-label': 'Signature à utiliser pour ' + account },
+        h('option', { value: '', text: people.some((p) => p.email.toLowerCase() === account.toLowerCase()) ? '— Selon l\'annuaire —' : '— Aucune (compte hors annuaire) —' }),
+        people.map((p) => h('option', { value: p.email, text: personName(p) + ' — ' + p.email })));
+      select.value = mappings[account] || mappings[account.toLowerCase()] || '';
+      select.addEventListener('change', async () => {
+        const r = await api('PUT', '/api/agents/mappings', { account, address: select.value || null });
+        toast(r.ok ? 'Association enregistrée : appliquée au prochain passage de l\'agent (moins d\'une minute).' : ((r.data && r.data.message) || 'Association impossible.'), !r.ok);
+      });
+      return h('tr', {},
+        h('td', {}, h('strong', { text: account }), status && status.appliedAddress && status.appliedAddress.toLowerCase() !== account.toLowerCase() ? h('div', { class: 'muted small-text', text: 'signature de ' + status.appliedAddress }) : ''),
+        h('td', {}, pill(st), status && status.detail && status.status !== 'Installed' ? h('div', { class: 'muted small-text', text: status.detail }) : '', status && status.signatureName ? h('div', { class: 'muted small-text', text: '« ' + status.signatureName + ' »' }) : ''),
+        h('td', {}, select));
+    });
+    const history = (agent.history || []).map((e) => h('tr', {},
+      h('td', { text: frDateTime(e.lastUtc) + (e.count > 1 ? ' (' + e.count + ' passages depuis ' + frDateTime(e.firstUtc) + ')' : '') }),
+      h('td', { text: e.appliedVersion ? 'Version ' + e.appliedVersion : '—' }),
+      h('td', { text: e.summary }),
+      h('td', { text: e.message + (e.sendCheck ? ' · contrôle à l\'envoi : ' + ((SEND_CHECK[e.sendCheck] || { label: e.sendCheck }).label).toLowerCase() : '') })));
+    async function remove() {
+      const shared = (await session()).mode === 'serveur';
+      const ok = await confirmDialog({
+        title: 'Retirer « ' + agent.machine + ' » ?',
+        message: shared
+          ? ['Le poste disparaît de la liste et perd son autorisation : pour qu\'il revienne, il faudra réinstaller l\'agent sur ce PC avec la commande de l\'écran « Comptes et sécurité ».', 'Rien n\'est modifié sur le PC lui-même.']
+          : ['Le poste disparaît de la liste. Rien n\'est modifié sur le PC : si l\'agent y est toujours installé, il réapparaîtra à son prochain contact.', 'Pour le retirer définitivement, désinstallez l\'agent du PC (« Retirer la signature Outlook »).'],
+        confirmLabel: 'Retirer le poste',
+        danger: true,
+      });
+      if (!ok) return;
+      const r = await api('DELETE', '/api/agents/' + encodeURIComponent(agent.agentId));
+      toast(r.ok ? 'Poste retiré de la liste.' : 'Retrait impossible.', !r.ok);
+      if (r.ok) location.hash = '#/agents';
+    }
+    body.replaceChildren(
+      h('div', { class: 'page-head detail-head' },
+        h('div', {}, h('h1', { text: agent.machine + ' — ' + agent.user }), h('p', { class: 'muted', text: 'Fiche du poste : état de l\'agent, signatures de chaque compte Outlook et derniers comptes rendus.' })),
+        pill(agent.health === 'ok' ? { label: 'Tout va bien', kind: 'ok' } : { label: agent.health === 'error' ? 'Alerte' : 'Attention', kind: agent.health === 'error' ? 'error' : 'warning' })),
+      (agent.alerts || []).length
+        ? h('ul', { class: 'issues', id: 'agent-alerts' }, agent.alerts.map((a) => h('li', { class: a.severity === 'error' ? 'error' : 'warning', text: a.message })))
+        : h('div', { class: 'ok-box', text: 'Aucune alerte sur ce poste.' }),
+      h('div', { class: 'card' }, h('dl', { class: 'agent-facts' },
+        info('Outlook', office.long),
+        info('Signature', pill(signatureState(agent))),
+        info('Version appliquée', pill(versionState(agent, latest)), ' ' + (versionState(agent, latest).title || '')),
+        info('Mode strict', strict.label + ' — ' + strict.detail),
+        info('Contrôle à l\'envoi', pill(check), check.detail ? ' ' + check.detail : ''),
+        info('Version de l\'agent', agent.agentVersion || 'non transmise (agent ancien)'),
+        info('Dernier contact', ago(agent.lastSeenUtc, skew) + ' (' + frDateTime(agent.lastSeenUtc) + ')'),
+        info('Vu pour la première fois', frDateTime(agent.firstSeenUtc)),
+        info('Signature remise en place', agent.corrections ? agent.corrections + ' fois' : 'jamais'))),
+      h('div', { class: 'card stack' }, h('h2', { text: 'Comptes Outlook' }),
+        accounts.length
+          ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Compte Outlook', 'État', 'Signature à utiliser'].map((t) => h('th', { text: t })))), h('tbody', {}, accounts)))
+          : h('p', { class: 'muted', text: 'Aucun compte de messagerie trouvé dans Outlook sur ce poste.' })),
+      h('div', { class: 'card stack' }, h('h2', { text: 'Derniers comptes rendus' }),
+        history.length
+          ? h('div', { class: 'table-wrap' }, h('table', { id: 'agent-history' }, h('thead', {}, h('tr', {}, ['Date', 'Publication', 'Comptes', 'Message'].map((t) => h('th', { text: t })))), h('tbody', {}, history)))
+          : h('p', { class: 'muted', text: 'Aucun compte rendu reçu pour l\'instant.' })),
+      h('div', { class: 'card stack' }, h('h2', { text: 'Retirer ce poste' }),
+        h('p', { class: 'muted', text: 'PC remplacé ou rendu : retirez-le de la liste. Rien n\'est modifié sur le PC lui-même.' }),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'danger', id: 'remove-agent', onclick: remove, text: 'Retirer de la liste' }))));
+  };
+  await draw(true);
+  state.viewTimer = setInterval(draw, 5000);
+}
+
+export async function renderAgents(main, arg) {
+  if (arg) {
+    await renderAgentDetail(main, arg);
+    return;
+  }
   const head = h('div', { class: 'page-head' }, h('div', {},
     h('h1', { text: 'Postes (Outlook)' }),
     h('p', { class: 'muted', text: 'L\'agent installe la signature directement dans Outlook classique pour Windows, la choisit pour les nouveaux messages et les réponses, et la remet en place si quelqu\'un la modifie.' })));
   const trial = h('div');
-  const body = h('div', { class: 'stack' });
-  main.replaceChildren(head, trial, body);
+  const alerts = h('div');
+  const summary = h('div');
+  const tableArea = h('div', { class: 'stack' });
+  const settingsArea = h('div');
+  const search = h('input', { type: 'search', id: 'fleet-search', placeholder: 'Poste, utilisateur ou adresse…', value: fleet.query, 'aria-label': 'Rechercher un poste' });
+  const filter = h('select', { id: 'fleet-filter', 'aria-label': 'Afficher' }, FILTERS.map(([value, label]) => h('option', { value, text: label })));
+  filter.value = fleet.filter;
+  const toolbar = h('div', { class: 'fleet-toolbar' },
+    h('div', { class: 'fleet-search' }, search), filter,
+    h('button', { type: 'button', id: 'fleet-export', onclick: () => data && exportCsv(data), text: 'Exporter (Excel)' }));
+  const fleetSection = h('section', { class: 'stack', id: 'fleet', 'aria-label': 'Parc de postes' }, h('h2', { text: 'Tous les postes' }), alerts, summary, toolbar, tableArea);
+  main.replaceChildren(head, trial, fleetSection, settingsArea);
 
-  const draw = async (force = false) => {
-    // Pas de rafraîchissement pendant une saisie ou un choix dans une liste.
-    const active = document.activeElement;
-    if (!force && active && ['SELECT', 'INPUT'].includes(active.tagName) && main.contains(active)) return;
-    const res = await api('GET', '/api/agents');
-    if (!res.ok) return;
-    const { latestVersion, agents, mappings } = res.data;
-    const people = state.directory.filter((p) => p.enabled !== false);
-    trial.replaceChildren(trialCard(res.data, draw));
-    if (!agents.length) {
-      body.replaceChildren();
-      return;
-    }
-    body.replaceChildren(h('h2', { text: 'Détail des postes' }), ...agents.map((agent) => {
-      const upToDate = latestVersion > 0 && agent.appliedVersion === latestVersion;
-      const versionPill = latestVersion === 0
-        ? h('span', { class: 'pill warning', text: 'Rien de publié' })
-        : h('span', { class: 'pill ' + (upToDate ? 'ok' : 'warning'), text: upToDate ? 'À jour (version ' + latestVersion + ')' : 'Version ' + agent.appliedVersion + ' → ' + latestVersion + ' en attente' });
-      const statuses = agent.statuses || [];
-      const accounts = agent.accounts.length ? agent.accounts : [];
-      const rows = accounts.map((account) => {
-        const status = statuses.find((s) => s.account === account);
-        const info = status ? (ACCOUNT_STATES[status.status] || { label: status.status, kind: 'neutral' }) : { label: 'En attente du prochain passage', kind: 'neutral' };
-        const select = h('select', { 'aria-label': 'Signature à utiliser pour ' + account },
-          h('option', { value: '', text: people.some((p) => p.email.toLowerCase() === account.toLowerCase()) ? '— Selon l\'annuaire —' : '— Aucune (compte hors annuaire) —' }),
-          people.map((p) => h('option', { value: p.email, text: personName(p) + ' — ' + p.email })));
-        select.value = mappings[account] || mappings[account.toLowerCase()] || '';
-        select.addEventListener('change', async () => {
-          const r = await api('PUT', '/api/agents/mappings', { account, address: select.value || null });
-          toast(r.ok ? 'Association enregistrée : appliquée au prochain passage de l\'agent (moins d\'une minute).' : ((r.data && r.data.message) || 'Association impossible.'), !r.ok);
-        });
-        return h('tr', {},
-          h('td', {}, h('strong', { text: account }), status && status.appliedAddress && status.appliedAddress.toLowerCase() !== account.toLowerCase() ? h('div', { class: 'muted small-text', text: 'signature de ' + status.appliedAddress }) : ''),
-          h('td', {}, h('span', { class: 'pill ' + info.kind, text: info.label }), status && status.signatureName ? h('div', { class: 'muted small-text', text: '« ' + status.signatureName + ' »' }) : ''),
-          h('td', {}, select));
-      });
-      return h('div', { class: 'card stack' },
-        h('div', { class: 'detail-head' },
-          h('div', {}, h('h2', { text: agent.machine + ' — ' + agent.user }),
-            h('p', { class: 'muted small-text', text: 'Outlook ' + (agent.officeVersion ? '(registre ' + agent.officeVersion + ')' : 'classique introuvable') + ' · dernier contact ' + since(agent.lastSeenUtc) + (agent.corrections ? ' · signature remise en place ' + agent.corrections + ' fois' : '') })),
-          versionPill),
-        rows.length
-          ? h('div', { class: 'table-wrap' }, h('table', {},
-            h('thead', {}, h('tr', {}, ['Compte Outlook', 'État', 'Signature à utiliser'].map((t) => h('th', { text: t })))),
-            h('tbody', {}, rows)))
-          : h('p', { class: 'muted', text: 'Aucun compte de messagerie trouvé dans Outlook sur ce poste.' }));
+  let data = null;
+  let skew = 0;
+  let trialOpen = false;
+  let settingsShown = '';
+  const drawTable = () => {
+    if (data) tableArea.replaceChildren(...fleetTable(data, skew, (key) => {
+      if (key) { fleet.dir = fleet.sort === key ? -fleet.dir : (key === 'seen' || key === 'health' ? -1 : 1); fleet.sort = key; }
+      drawTable();
     }));
   };
-  await draw();
-  state.viewTimer = setInterval(draw, 4000);
+  const applyFilter = (value) => { fleet.filter = value; filter.value = value; drawTable(); search.focus(); };
+  search.addEventListener('input', () => { fleet.query = search.value.trim(); drawTable(); });
+  filter.addEventListener('change', () => applyFilter(filter.value));
+
+  const draw = async (force = false) => {
+    const res = await api('GET', '/api/agents');
+    if (!res.ok) return;
+    data = res.data;
+    skew = Date.now() - new Date(data.serverTimeUtc).getTime();
+    // Pas de rafraîchissement de l'essai pendant une saisie ou un choix dans une liste.
+    const active = document.activeElement;
+    const typing = active && ['SELECT', 'INPUT'].includes(active.tagName) && trial.contains(active);
+    if (force || !typing) {
+      const card = trialCard(data, draw);
+      // Grand parc, essai terminé : l'encadré reste en haut mais replié.
+      const done = data.agents.length > 1 && data.latestVersion > 0;
+      if (done) {
+        const fold = h('details', { class: 'card trial-fold', open: trialOpen || undefined }, h('summary', { text: 'Essayer dans votre Outlook (ce PC)' }), card);
+        fold.addEventListener('toggle', () => { trialOpen = fold.open; });
+        trial.replaceChildren(fold);
+      } else {
+        trial.replaceChildren(card);
+      }
+    }
+    if (!data.agents.length) {
+      fleetSection.hidden = true;
+      settingsArea.replaceChildren();
+      return;
+    }
+    fleetSection.hidden = false;
+    alerts.replaceChildren(alertsCard(data, applyFilter));
+    summary.replaceChildren(tiles(data));
+    drawTable();
+    // Réglages : reconstruits seulement s'ils ont changé ailleurs (case « mode strict » de l'essai), jamais pendant une saisie.
+    const current = JSON.stringify(data.settings);
+    const editing = active && settingsArea.contains(active);
+    if (current !== settingsShown && !editing) {
+      const wasOpen = Boolean(settingsArea.querySelector('details[open]'));
+      settingsShown = current;
+      const card = settingsCard(data.settings, () => { settingsShown = ''; draw(true); });
+      if (wasOpen) card.open = true;
+      settingsArea.replaceChildren(card);
+    }
+  };
+  await draw(true);
+  state.viewTimer = setInterval(draw, 5000);
 }

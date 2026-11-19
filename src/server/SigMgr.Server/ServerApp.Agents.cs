@@ -51,18 +51,61 @@ public static partial class ServerApp
             await store.AgentReportAsync(report).ConfigureAwait(false) ? Results.Ok() : Results.NotFound())
             .RequireSameAgent<AgentReport>(r => r.AgentId);
 
-        api.MapGet("/agents", (WorkspaceStore store) => Results.Ok(new
+        // Écran « Postes » : liste du parc (sans historique), alertes calculées, réglages.
+        api.MapGet("/agents", (WorkspaceStore store) =>
         {
-            LatestVersion = store.Info.LastPublishedVersion,
-            Agents = store.GetAgents().OrderByDescending(a => a.LastSeenUtc),
-            Mappings = store.GetAccountMappings(),
-            Settings = store.GetAgentSettings(),
-        }));
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            List<AgentRecord> agents = store.GetAgentViews(now);
+            return Results.Ok(new
+            {
+                LatestVersion = store.Info.LastPublishedVersion,
+                LatestPublishedAtUtc = store.LatestPublicationUtc(),
+                ServerTimeUtc = now,
+                Agents = agents.OrderByDescending(a => a.LastSeenUtc),
+                Mappings = store.GetAccountMappings(),
+                Settings = store.GetAgentSettings(),
+                Summary = new
+                {
+                    Total = agents.Count,
+                    Ok = agents.Count(a => a.Health == "ok"),
+                    WithAlerts = agents.Count(a => a.Health != "ok"),
+                    Errors = agents.Count(a => a.Health == AgentAlertKind.SeverityError),
+                    Strict = agents.Count(a => a.StrictExpected == true),
+                    SendCheckActive = agents.Count(a => a.SendCheck?.State == AgentSendCheckState.Active),
+                    ByKind = agents.SelectMany(a => a.Alerts ?? []).GroupBy(a => a.Kind).ToDictionary(g => g.Key, g => g.Count()),
+                },
+            });
+        });
 
-        api.MapPut("/agents/settings", async (AgentSettings settings, WorkspaceStore store) =>
+        // Fiche d'un poste : avec ses derniers comptes rendus.
+        api.MapGet("/agents/{id}", (string id, WorkspaceStore store) =>
+            WorkspaceStore.IsAgentId(id) && store.GetAgentView(id, DateTimeOffset.UtcNow) is { } agent ? Results.Ok(agent) : Results.NotFound());
+
+        // Retirer un poste de la liste (PC remplacé, agent désinstallé). Mode poste : il revient s'il contacte de nouveau la
+        // console. Console partagée : son autorisation est aussi retirée (réinstallation avec la clé d'enrôlement).
+        api.MapDelete("/agents/{id}", async (string id, WorkspaceStore store) =>
         {
-            await store.SetAgentSettingsAsync(settings).ConfigureAwait(false);
-            return Results.Ok(settings);
+            if (!WorkspaceStore.IsAgentId(id))
+            {
+                return Results.NotFound();
+            }
+
+            bool listed = await store.RemoveAgentAsync(id).ConfigureAwait(false);
+            bool revoked = await store.RevokeAgentAsync(id).ConfigureAwait(false);
+            return listed || revoked ? Results.Ok(new { Revoked = revoked }) : Results.NotFound();
+        });
+
+        // Réglages : seuls les champs fournis changent (mode strict par défaut, par groupe, délai d'alerte).
+        api.MapPut("/agents/settings", async (AgentSettingsRequest settings, WorkspaceStore store) =>
+        {
+            try
+            {
+                return Results.Ok(await store.UpdateAgentSettingsAsync(settings).ConfigureAwait(false));
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { ex.Message });
+            }
         });
 
         api.MapPut("/agents/mappings", async (AccountMappingRequest request, WorkspaceStore store) =>

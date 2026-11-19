@@ -199,6 +199,13 @@ public static class Program
         // Contrôle à l'envoi (mode strict) : suit l'agent courant, même s'il est recréé (console trouvée ailleurs).
         AgentRunner active = runner;
         using var guard = new OutlookSendGuard(() => active, Log);
+        // L'état du contrôle à l'envoi part dans le compte rendu de chaque cycle (écran « Postes » de la console).
+        Func<bool, AgentSendCheck> probe = enabled =>
+        {
+            guard.Update(enabled);
+            return guard.Status;
+        };
+        runner.SendCheckProbe = probe;
         bool contactConsole = true;
         bool waiting = true;
         while (true)
@@ -212,7 +219,7 @@ public static class Program
                     serverUri = found;
                     server.Dispose();
                     server = Connect(serverUri, state);
-                    runner = new AgentRunner(host, server, state, Log);
+                    runner = new AgentRunner(host, server, state, Log) { SendCheckProbe = probe };
                     active = runner;
                     Log("Console trouvée à l'adresse " + serverUri + ".");
                     report = runner.RunCycle();

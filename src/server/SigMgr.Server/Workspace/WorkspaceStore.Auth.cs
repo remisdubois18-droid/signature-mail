@@ -384,8 +384,12 @@ public sealed partial class WorkspaceStore
         {
             List<AgentCredential> credentials = GetAgentCredentials();
             bool removed = credentials.RemoveAll(c => c.AgentId == agentId) > 0;
-            WriteSecure(CredentialsFile, credentials);
-            credentialCache = null;
+            if (removed)
+            {
+                WriteSecure(CredentialsFile, credentials);
+                credentialCache = null;
+            }
+
             return removed;
         }
         finally
