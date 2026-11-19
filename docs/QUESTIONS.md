@@ -4,6 +4,29 @@
 - Les identifiants sont **stables** : une question résolue garde son numéro et passe en « Résolues / closes ». Les nouvelles questions prennent les numéros suivants.
 - Sans réponse à une question IMPORTANTE ou NON BLOQUANTE, l'hypothèse indiquée s'applique (`docs/ASSUMPTIONS.md`).
 
+## Lot 1 — questions ouvertes (2026-11-19, issues des six chantiers ; choix par défaut entre parenthèses)
+
+Aucune ne bloque l'essai ; elles orientent les prochaines versions. Détails dans `docs/chantiers/*.md`.
+
+| N° | Question | Choix actuel |
+|---|---|---|
+| Q-L1-01 | Rôles distincts dans la console (ex. « Communication » qui modifie les modèles sans gérer comptes et postes) ? | un seul rôle « administrateur » |
+| Q-L1-02 | Connexion des administrateurs avec leur compte Windows (Kerberos) plutôt qu'un mot de passe propre ? | mot de passe propre à la console |
+| Q-L1-03 | Restauration de la console sur un **autre** serveur (panne matérielle) : export de la clé de publication protégé par mot de passe ? | même serveur uniquement |
+| Q-L1-04 | Port par défaut de la console partagée | 5443 |
+| Q-L1-05 | Conservation des sauvegardes et du journal de sécurité (RGPD) | 14 jours |
+| Q-L1-06 | Délai d'alerte « poste sans nouvelles » | 24 h (réglable ; 72 h évite les alertes du lundi) |
+| Q-L1-07 | Alerte par e-mail au service informatique ; retrait automatique des postes non vus depuis 90 jours ? | non (écran seulement) |
+| Q-L1-08 | Icônes de réseaux sociaux fournies par le logiciel ? | non (droits sur les logos) : l'utilisateur ajoute les siennes |
+| Q-L1-09 | Quitter l'éditeur : enregistrement automatique ou question « Enregistrer ? » | enregistrement automatique (sans publier) |
+| Q-L1-10 | Largeur maximale d'une bannière | 600 px |
+| Q-L1-11 | Lire directement les fichiers Excel `.xlsx` (nouvelle dépendance) ? | CSV (Excel « Enregistrer sous CSV ») |
+| Q-L1-12 | Active Directory multi-domaines, photos (`thumbnailPhoto`), Microsoft Entra ID / Google dès le lot 1 ? | un domaine, sans photo ; Entra ID et Google au lot 2 |
+| Q-L1-13 | Seuil de confirmation d'une synchronisation AD massive | 3 personnes ou 10 % désactivées |
+| Q-L1-14 | Retour arrière : rétablir aussi l'annuaire de l'époque ? Durée de l'historique des versions ? | non ; pas de purge automatique |
+| Q-L1-15 | Export « Qui reçoit quoi » : CSV suffisant ou vrai `.xlsx` ? | CSV |
+| Q-L1-16 | Nom de l'organisation dans les signatures ; fuseau par défaut « France métropolitaine » ; « Tester la passerelle » dans le menu pendant le lot 1 ? | champ « Société » ; fuseau de l'ordinateur ; entrée secondaire |
+
 ## Résolues le 2026-11-18
 
 | ID | Question | Réponse / décision |

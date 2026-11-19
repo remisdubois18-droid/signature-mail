@@ -4,6 +4,58 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-19) — lot 1 : offre « PC uniquement » (six chantiers menés en parallèle puis fusionnés)
+
+#### Refonte de l'administration (chantier F)
+- **Administration repensée.** La console s'ouvre sur un **tableau de bord** (état de publication, chiffres clés, alertes, signatures temporaires à venir, état des postes, actions rapides, « premiers pas »). Nouveau **menu latéral par sections**, fil d'Ariane, **indicateur « modifications non publiées »** dans l'en-tête et bandeau de rappel, **confirmation avant publication** avec le résumé des changements. Nouvel écran **Paramètres** : nom de l'organisation, **informations par défaut** des signatures (société, standard, site web, adresse…), fuseau horaire, options de publication. Système de design commun (fenêtres de confirmation, panneau latéral, notifications, tableaux triables avec recherche, états vides), accessible au clavier, contrastes AA, affichage adapté au téléphone. API : `/api/settings`, champs ajoutés à `/api/status`.
+
+#### Console partagée et sécurité (chantier A, étape L1.2)
+- **Console partagée (lot 1, étape L1.2).** La console peut désormais être installée une fois sur un serveur ou un PC Windows toujours allumé et utilisée par toute l'équipe depuis le réseau : service Windows (`SignatureManager.exe --installer-service`, ou « Installer la console (serveur).cmd »), HTTPS avec certificat créé à l'installation ou importé, comptes administrateur (premier compte protégé par un code d'installation, mots de passe PBKDF2-SHA256 600 000 itérations, blocage après 5 essais, sessions sécurisées, jeton anti-CSRF par session, journal de sécurité), écran **Administration**, enrôlement des agents par une clé avec une commande prête à copier (secret propre à chaque poste, certificat épinglé), sauvegarde quotidienne automatique avec rotation, sauvegarde à la demande et restauration en une commande. Le mode poste (double-clic, sans identifiant) est inchangé. Nouvelle dépendance : `System.ServiceProcess.ServiceController` 10.0.15 (MIT, Microsoft). 32 nouveaux tests serveur, parcours Chromium `console-partagee.cjs`, étape Windows en CI.
+
+#### Gestion des postes (chantier B, étape L1.3)
+- Console, écran **Postes (Outlook)** pour un parc : **alertes en tête** (poste sans nouvelles depuis N heures — réglable, version en retard, erreur, compte absent de l'annuaire, Outlook absent, contrôle à l'envoi indisponible), chiffres clés, **tableau de tous les PC** (utilisateur, comptes, version d'Outlook, état de la signature, version appliquée / publiée, mode strict et sa raison, contrôle à l'envoi, version de l'agent, dernier contact) avec **recherche, filtres, tri** et **export Excel** ; **fiche d'un poste** (comptes et associations, derniers comptes rendus) ; **retirer un poste** de la liste. L'encadré « Essayer dans votre Outlook » reste en haut (replié quand plusieurs postes sont connus).
+- **Mode strict par groupe** : réglage par défaut et exceptions par groupe de l'annuaire (imposé / non imposé ; « imposé » l'emporte), calculé pour chaque poste d'après les personnes de ses comptes et envoyé à l'agent.
+- Agent : compte rendu enrichi (version de l'agent, mode strict appliqué, état du contrôle à l'envoi et sa raison) — ajouts compatibles avec les anciennes versions ; une erreur d'installation est signalée à la console.
+- Console : postes gardés en mémoire, « dernier contact » écrit au plus une fois par minute (parc de 500 postes) (T-54 à T-59).
+
+#### Éditeur et modèles (chantier C, étape L1.4)
+- **Éditeur de modèles (lot 1, étape L1.4).** Liste des modèles avec miniature, nombre de règles et de personnes
+concernées, duplication, renommage et suppression contrôlée (refus expliqué si une règle utilise le modèle).
+Éditeur : blocs repliables, réordonnancement par glisser-déposer ou au clavier, duplication, suppression annulable,
+colonnes modifiables (largeur, alignement, blocs déplaçables d'une colonne à l'autre), affichage conditionnel
+(« afficher seulement si le champ … est rempli / vaut … »), nouveaux blocs **Bannière** (image cliquable de campagne)
+et **Réseaux sociaux** (liens texte, icônes seulement si ajoutées), erreurs signalées sur le bloc concerné, aperçu
+par personne en largeur ordinateur ou téléphone et en version texte, Ctrl+S et enregistrement automatique. Rendu
+inchangé pour les modèles existants (fichiers de référence identiques) ; HTML toujours en tableaux et styles en ligne
+pour Outlook.
+
+#### Annuaire et Active Directory (chantier D, étape L1.4)
+- Console, écran **Annuaire** : recherche et filtres (type, état, origine, groupe), **ajout, modification,
+  désactivation et suppression** d'une personne (tous les champs, groupes, alias, type, champs personnalisés `ext.*`) ;
+  suppression refusée si la personne est citée dans une règle.
+- **Import Excel/CSV avec aperçu** : « ajouter et mettre à jour » (seules les colonnes du fichier changent) ou
+  « remplacer » ; détail des changements par personne, validation explicite, confirmation si changement massif ;
+  **export** CSV réimportable, protégé contre les formules.
+- **Synchronisation Active Directory / LDAP** (`System.DirectoryServices.Protocols`, MIT) : LDAPS, StartTLS ou
+  Kerberos signé ; compte de lecture (mot de passe chiffré DPAPI, jamais renvoyé ni réutilisé pour un autre serveur)
+  ou compte Windows du service ; unités d'organisation, groupe requis (imbrication comprise), filtre ; correspondance
+  des attributs ; alias `proxyAddresses` ; comptes désactivés ; boîtes partagées Exchange ; bouton « Tester la
+  connexion » ; aperçu puis validation ; synchronisation automatique (1 à 24 h) avec garde-fou contre les
+  désactivations massives ; historique ; champs de l'AD en lecture seule. Personne sortie de l'AD : désactivée, jamais
+  supprimée (T-60 à T-67).
+- Tests : 52 tests (annuaire simulé, API) dont 8 contre un **OpenLDAP réel en conteneur**
+  (`tools/ldap-test-server.sh`), parcours navigateur `tests/e2e/annuaire-ad.cjs`.
+
+#### Règles et publications (chantier E, étape L1.4)
+- Règles : ordre expliqué et modifiable par glisser-déposer, boutons ↑ ↓ ou clavier ; exceptions (personnes ou groupes exclus) modifiables ; dupliquer ; « pour qui cette règle s'applique » (qui la reçoit, qui est servi par une règle placée avant, qui est exclu), calculé avant même d'enregistrer ; validation stricte des règles reçues par le serveur.
+- Qui reçoit quoi : recherche, filtres par signature et par règle, export pour Excel (protégé contre les formules), et « Pourquoi cette signature ? » qui détaille règle par règle la décision pour une personne.
+- Publications : historique détaillé (ce qui a changé depuis la version précédente : modèles, règles, personnes, adresses), modifications non publiées, postes par version, et **retour arrière** : une ancienne version est republiée comme nouvelle version (numéro supérieur), sans réécrire l'historique ; les postes l'appliquent normalement. Format des paquets signés inchangé (T-68 à T-72).
+
+#### Fusion et harmonisation
+- Console découpée en un fichier par écran (`core.js`, `view-*.js`, `view-*.css`) et API serveur par domaine (`ServerApp.<Domaine>.cs`) ; `tools/console-e2e.sh` lance chaque parcours navigateur sur une console neuve.
+- Raccordements entre chantiers : écran « Comptes et sécurité » dans le menu Administration et section Administrateurs des Paramètres (console partagée) ; retrait d'un poste = retrait de son autorisation en console partagée ; fenêtres de confirmation communes ; tableau de bord alimenté par les alertes de l'écran Postes ; publication et retour arrière appliquent les paramètres de l'organisation et mettent à jour l'indicateur « modifications non publiées » ; mot de passe AD en DPAPI portée machine en console partagée ; essai « ce PC » réservé au mode poste ; tableau de l'annuaire sans débordement.
+
+
 ### Ajouté (2026-11-19) — lot 1, étape 1 : agent installé
 - `Installer l'agent.cmd` / `SignatureManagerAgent.exe --installer [--console URL]` : installation pour l'utilisateur sans droits d'administrateur, démarrage automatique à l'ouverture de session **sans fenêtre**, relance dans les 5 minutes s'il est arrêté, une seule instance ; l'adresse de la console peut être fournie (déploiement sur plusieurs postes).
 - L'agent devient une application Windows sans fenêtre ; lancé à la main, il ouvre sa fenêtre de messages comme avant (ou écrit dans la fenêtre du fichier .cmd) ; s'il tourne déjà en arrière-plan, un double-clic montre ce qu'il a fait récemment.

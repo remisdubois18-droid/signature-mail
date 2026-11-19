@@ -245,7 +245,7 @@ export function journalCard(events) {
 export async function renderAdmins(main) {
   const s = await session();
   if (s.mode !== 'serveur') {
-    main.replaceChildren(h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Administration' }))),
+    main.replaceChildren(h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Comptes et sécurité' }))),
       h('div', { class: 'card stack' },
         h('p', { text: 'Cette console fonctionne en mode poste (démonstration sur ce PC) : pas de compte ni de mot de passe.' }),
         h('p', { class: 'muted', text: 'Pour partager la console avec toute l\'équipe et les PC du réseau, installez-la sur un serveur en mode serveur (guide d\'installation de la console).' })));
@@ -259,7 +259,7 @@ export async function renderAdmins(main) {
   }
   main.replaceChildren(
     h('div', { class: 'page-head' }, h('div', {},
-      h('h1', { text: 'Administration de la console' }),
+      h('h1', { text: 'Comptes et sécurité' }),
       h('p', { class: 'muted', text: 'Console partagée : installation de l\'agent sur les postes, administrateurs, certificat, sauvegardes.' }))),
     h('div', { class: 'stack admin-page' },
       enrollmentCard(security.data, refresh),

@@ -106,3 +106,83 @@ Nouveaux actifs : **A8** passerelle (voit en clair tout le courrier sortant), **
 | T-41 | **T** Remplacement d'une signature personnelle (tapée à la main ou choisie dans Outlook) qui retire à tort du contenu du message (ex. « Cordialement, Alice — rappelez-moi au 06… ») | Passerelle | Signature choisie dans Outlook : repère `_MailAutoSig` unique dans tout le message (pas celui d'un message cité), 25 lignes et 2 500 caractères au plus. Signature tapée : conditions cumulatives et prudentes (formule seule sur sa ligne parmi les dernières lignes avant l'historique, 1 à 8 lignes courtes, 400 caractères au plus, ni question, ni « PS », ni phrase, nom ou coordonnées) ; historique jamais touché ; formule conservée ; balises rééquilibrées ; désactivable (`SIGMGR_HANDWRITTEN=keep`) ; 18 cas testés dont 8 cas de doute où rien n'est retiré | Faible à moyen (heuristique) : à mesurer sur un corpus réel en phase pilote |
 | T-40 | **I** Image hébergée chez un tiers pour la passerelle (`SIGMGR_ASSET_BASE_URL`) : suivi de lecture des messages par le serveur d'hébergement | Passerelle | Adresse **https** obligatoire, choisie par le client (son propre site) ; sans adresse, les images du PC sont **retirées** des signatures ajoutées par la passerelle (jamais de lien cassé) ; côté Outlook, l'image est intégrée au message (aucun chargement externe) | Faible (choix du client, documenté) |
 
+### Révision 2026-11-19 — lot 1, offre « PC uniquement » (six chantiers fusionnés)
+
+Menaces apportées par les chantiers du lot 1, numérotées à la fusion (numéros d'origine des rapports `docs/chantiers/*.md` : B « T-B1…6 » → T-54…59, E « T-44…48 » → T-68…72, C « T-C1…6 » → T-73…78, F « T-F1…4 » → T-79…82 ; A et D gardent les leurs). En mode poste (démonstration sur un PC), la console n'écoute que 127.0.0.1 ; en console partagée, toute l'API exige une session administrateur (sauf connexion et points d'entrée des agents, qui exigent le secret du poste).
+
+#### Console partagée et sécurité (chantier A)
+
+| ID | Menace (STRIDE) | Mesures | Risque résiduel |
+|---|---|---|---|
+| T-44 | **Usurpation** : création du premier compte par un tiers du réseau avant l'administrateur | Code d'installation à usage unique (60 bits), visible seulement à l'installation et dans un dossier réservé aux administrateurs ; limitation des essais par IP ; 409 dès qu'un compte existe | Faible |
+| T-45 | **Usurpation** : devinette de mot de passe administrateur | PBKDF2-SHA256 600 000 itérations ; 12 caractères min. ; blocage 15 min après 5 échecs ; 20 échecs/IP/15 min ; journal | Faible ; blocage volontaire d'un compte par un tiers possible (**déni de service ciblé**, déblocage par un autre administrateur) |
+| T-46 | **Déni de service** : saturation du processeur par des essais de mot de passe | 4 calculs simultanés max., limitation par IP, réponse 503 si saturé | Moyen depuis de nombreuses IP (réseau interne) |
+| T-47 | **Vol de session / CSRF** : cookie volé ou requête forgée depuis un autre site | Cookie `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict` ; jeton anti-CSRF par session ; contrôle d'origine ; CSP stricte ; expiration 60 min / 12 h ; sessions fermées au changement de mot de passe | Faible |
+| T-48 | **Usurpation d'un poste** / enrôlement non autorisé (clé d'enrôlement divulguée, par ex. dans un script GPO lisible) | La clé ne donne que le droit d'enrôler un poste (lire les publications, rendre compte) ; clé régénérable ; secret par poste, seule son empreinte est stockée ; un poste ne peut parler au nom d'un autre ; révocation ; journal des enrôlements | Moyen : qui détient la clé peut lire les signatures publiées (données de l'annuaire déjà visibles dans les e-mails) et créer de faux postes dans la liste |
+| T-49 | **Interception** (homme du milieu) entre l'agent et la console | HTTPS ; empreinte épinglée ou certificat reconnu par Windows ; installation refusée si l'empreinte ne correspond pas ; paquets signés (clé épinglée) : un intercepteur ne peut pas injecter de signature | Faible ; avec un certificat d'entreprise, une autorité compromise permettrait de lire le trafic (pas d'injecter) |
+| T-50 | **Divulgation / falsification** : vol du certificat ou des secrets sur le serveur | DPAPI machine ; dossier restreint (Système, Administrateurs, service) ; compte virtuel sans droits | Un administrateur local du serveur peut tout lire (par nature) |
+| T-51 | **Divulgation** : vol d'une sauvegarde | Fichiers ZIP dans le dossier restreint ; mots de passe hachés, secrets des postes hachés, clés en DPAPI ; téléchargement réservé aux administrateurs et journalisé | Une sauvegarde copiée ailleurs contient l'annuaire en clair (données personnelles, RGPD) : à stocker de façon protégée (consigne dans l'écran) |
+| T-52 | **Falsification** : restauration d'une archive piégée (chemins `../`, archive géante) | Vérification de chaque chemin, taille totale ≤ 4 Go, ≤ 200 000 fichiers, extraction dans un dossier à part, anciennes données conservées ; commande réservée aux administrateurs | Faible |
+| T-53 | **DNS rebinding / hôte forgé** contre la console sur le réseau | Liste des noms et adresses acceptés (machine, déclarés, certificat) ; 400 sinon | Faible |
+
+#### Gestion des postes (chantier B)
+
+- **T-54 — Faux comptes rendus d'agent** : n'importe quel programme pouvant joindre la console peut se présenter comme un poste (ou usurper un identifiant connu) et faire croire que tout va bien (« contrôle à l'envoi actif »), masquer une alerte ou en créer. *Atténuation* : mode poste limité à 127.0.0.1 ; en mode serveur, secret propre à chaque poste exigé sur `/api/agent/*` (**chantier A**) ; l'état affiché n'est qu'indicatif, la signature elle-même reste protégée par les paquets signés. *Risque résiduel* : un poste légitime compromis peut mentir sur son propre état.
+- **T-55 — Saturation du parc** : présentations en masse avec des identifiants aléatoires jusqu'à la limite de 5 000 postes ⇒ nouveaux postes légitimes refusés ; écritures disque répétées. *Atténuation* : limite de postes, 50 comptes, champs coupés (320 / 40 caractères), historique borné (10), « dernier contact » écrit au plus une fois par minute ; secret par poste (A). *Résiduel* : à compléter par une limitation de débit en mode serveur.
+- **T-56 — Injection de formule dans l'export Excel** : un nom de poste ou d'utilisateur fourni par l'agent commençant par `=`, `+`, `-`, `@` serait exécuté par le tableur. *Atténuation* : apostrophe ajoutée devant ces cellules, guillemets échappés (testé avec un poste « =CMD-PC »).
+- **T-57 — Contenu fourni par l'agent affiché dans la console** (nom de poste, comptes, messages, raison du contrôle) : *atténuation* : affichage par `textContent` uniquement (aucun `innerHTML`), états normalisés (statut inconnu → « Erreur », état de contrôle hors liste ignoré), longueurs bornées.
+- **T-58 — Mode strict désactivé par un changement d'annuaire** : une personne déplacée dans un groupe « non imposé » (saisie ou synchronisation AD) perd le mode strict sans action visible. *Atténuation* : « imposé » l'emporte en cas de conflit ; la raison est affichée pour chaque poste (« groupe « … » ») ; *résiduel* : pas d'audit des réglages avant le chantier A.
+- **T-59 — Inventaire du parc exposé** : `/api/agents` révèle noms de PC, identifiants Windows et adresses. *Atténuation* : mode poste local ; en mode serveur, réservé aux administrateurs connectés (chantier A, protection des points d'entrée) ; retrait d'un poste protégé par l'en-tête anti-CSRF (testé).
+
+#### Éditeur et modèles (chantier C)
+
+- **T-73 — Images distantes (bannière, icônes en https)** : chaque ouverture du message par le destinataire peut
+  charger l'image depuis le serveur distant (suivi, adresse IP), et le contenu distant peut changer après publication.
+  *Mesures* : https seulement, image du PC (embarquée dans la publication) proposée en premier ; *reste* : choix de
+  l'administrateur, à expliquer dans le guide.
+- **T-74 — Lien de bannière / réseau trompeur** (administrateur malveillant ou compte administrateur volé) :
+  redirection de tous les destinataires vers un site d'hameçonnage. *Mesures* : liens http(s) seulement, adresse
+  visible dans la version texte et dans l'éditeur, modification réservée aux administrateurs (chantier A),
+  historique des publications (chantier E). *Reste* : `http://` encore accepté pour les liens (comme le bloc Liens).
+- **T-75 — Miniatures de la liste** : le HTML de chaque modèle est affiché dans des iframes `sandbox` sans
+  `allow-scripts` ; il provient du moteur (valeurs échappées) ou du mode expert (assaini par `ExpertHtml`). Aucune
+  insertion par `innerHTML` dans la console.
+- **T-76 — Données personnelles dans `/api/templates/overview`** : les miniatures contiennent les informations d'une
+  personne réelle de l'annuaire (comme l'aperçu existant). Le point d'entrée doit être protégé comme le reste de
+  `/api` en mode serveur (chantier A) ; en mode poste il n'écoute que `127.0.0.1`.
+- **T-77 — Saturation par un modèle énorme** : `PUT /api/templates/{id}` refuse désormais un modèle hors limites dures
+  (blocs, longueur du HTML expert) au lieu de l'écrire ; l'évaluation de `/overview` est linéaire (personnes ×
+  modèles, une seule miniature par modèle).
+- **T-78 — Anti-CSRF** : les nouveaux points d'entrée en écriture (`PUT …/name`) passent par le contrôle
+  d'en-tête existant (testé : refus sans en-tête).
+
+#### Annuaire et Active Directory (chantier D)
+
+| N° | Menace | Composant | Contre-mesures | Risque résiduel |
+|---|---|---|---|---|
+| T-60 | **I** Vol du mot de passe du compte de lecture AD (fichier, sauvegarde, réponse de l'API, journal) | Console | DPAPI (Windows) ou fichier 600 ; jamais dans `ad-settings.json`, jamais renvoyé (`adPasswordSet` seulement), jamais journalisé ; champ `type=password` vidé après enregistrement (testé) ; compte de lecture sans droit d'écriture recommandé | Faible ; hors Windows le fichier n'est protégé que par les droits (démonstration) |
+| T-61 | **I/S** Détournement du mot de passe vers un serveur LDAP piégé (changement de serveur dans les réglages ou dans le test de connexion) | Console | Mot de passe effacé si serveur / port / protection / compte changent sans ressaisie ; test : mot de passe enregistré envoyé seulement au même serveur et compte (testé) ; anti-CSRF | Faible |
+| T-62 | **I** Interception de l'identification LDAP sur le réseau | Console ↔ AD | LDAPS par défaut ; StartTLS avec identification anonyme d'abord hors Windows ; « sans TLS » : Negotiate signé et chiffré sous Windows, refusé ailleurs (sauf machine locale) ; validation du certificat par le système, empreinte facultative | Faible (🟡 chemins Windows non exécutés ici) |
+| T-63 | **T/D** Synchronisation qui désactive massivement les personnes (filtre erroné, AD vide, compte sans droits) ⇒ plus de signatures | Console | Aperçu avant validation ; confirmation explicite si AD vide ou > max(3, 10 %) désactivations ; la synchronisation automatique n'applique pas et l'écrit dans l'historique ; désactivation jamais suppression (testé contre OpenLDAP) | Faible |
+| T-64 | **T** Données d'annuaire hostiles (valeurs géantes, caractères de contrôle, HTML) injectées dans les signatures ou la console | Console | Valeurs nettoyées (une ligne, sans caractère de contrôle, 256 caractères au plus) ; affichage par `textContent` uniquement ; rendu des signatures déjà échappé (chantier C) ; plafonds de volume | Faible |
+| T-65 | **T** Injection de formules dans l'export CSV ouvert dans Excel | Console | Préfixe `'` pour `=`, `@`, `+`/`-` hors numéros de téléphone ; retiré à l'import (testé) | Faible |
+| T-66 | **I/D** Utilisation du bouton « Tester la connexion » pour sonder le réseau interne (serveur et port quelconques) | Console | Réservé à l'administrateur (anti-CSRF, authentification du chantier A en mode serveur) ; messages d'erreur génériques en français (aucun texte du serveur distant renvoyé) ; délai 5 à 300 s | Faible |
+| T-67 | **T** Écrasement de modifications concurrentes (aperçu validé après un changement de l'annuaire) | Console | Empreinte de l'annuaire au moment de l'aperçu vérifiée à la validation ; jeton à usage unique, 30 min (testé) | Faible |
+
+#### Règles et publications (chantier E)
+
+- **T-68 — Injection de formules dans l'export tableur** : un nom de règle, de personne ou de modèle commençant par `=`, `+`, `-`, `@` ou tabulation serait exécuté par Excel. Parade : cellule préfixée d'une apostrophe, entourée de guillemets, retours à la ligne neutralisés (test `Export_qui_recoit_quoi_pour_excel_protege_contre_les_formules`).
+- **T-69 — Retour arrière détourné** (republier volontairement ou par erreur un contenu périmé, ou des sources modifiées sur le disque) : action réservée à la console (locale ; authentifiée en mode serveur via le chantier A), en-tête anti-CSRF, confirmation explicite, nouvelle version tracée « Retour à la version X », historique conservé et retour inverse possible, brouillon remplacé sauvegardé. Les sources sur disque relèvent de la même frontière de confiance que `rules.json` / `templates.json`. L'anti-retour en arrière des postes (version strictement croissante) est préservé.
+- **T-70 — Données personnelles dupliquées** : chaque publication conserve une copie de l'annuaire (`source/directory.json`) et, en cas de retour arrière, du brouillon remplacé. Mêmes droits que l'espace de travail ; pas de purge automatique (limite §4).
+- **T-71 — Déni de service par entrées volumineuses** (`PUT /api/rules`, `POST /api/rules/coverage`) : limites strictes (500 règles, 200 exceptions, longueurs), corps limité à 5 Mo, calcul linéaire en règles × personnes ; identifiants de règle restreints à des caractères sûrs (pas d'injection dans l'interface ni dans les fichiers).
+- **T-72 — Divulgation par les explications** : « Pourquoi » et « Pour qui » révèlent les groupes des personnes ; ces informations sont déjà visibles dans l'annuaire de la console, réservée aux administrateurs.
+
+#### Refonte de l'administration (chantier F)
+
+- **T-79 — Injection par les informations par défaut** dans les signatures : valeurs passées par le même moteur de rendu (échappement) que les champs de l'annuaire ; validation serveur (longueur ≤ 200, aucun caractère de contrôle ; site web sans espace, guillemet ni chevron). Testé.
+- **T-80 — Modification des paramètres par un site tiers** (CSRF) : `PUT /api/settings` passe par la même protection (en-tête `X-SigMgr-Csrf`, origine locale) ; testé (403 sans en-tête).
+- **T-81 — Décalage volontaire du fuseau** pour avancer ou retarder une signature temporaire : réservé à l'administrateur, liste fermée de fuseaux, visible dans « Modifications non publiées ».
+- **T-82 — Stockage du navigateur** : seul un drapeau « premiers pas masqués » est conservé (`localStorage`, aucune donnée personnelle ; tout accès est protégé et facultatif).
+- Aucune nouvelle dépendance ; CSP inchangée (le test navigateur importe `core.js` dynamiquement, autorisé par `script-src 'self'`).
+
+Mesures ajoutées à la fusion : retrait d'un poste = retrait de son autorisation en console partagée (T-48, T-54) ; mot de passe du compte de lecture AD protégé par DPAPI **portée machine** en console partagée, comme les autres secrets du service (T-50, T-60).

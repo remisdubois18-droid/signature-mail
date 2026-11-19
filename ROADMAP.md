@@ -10,12 +10,12 @@ Règle : aucun développement massif (phases 2+) avant la porte **G1** (passerel
 >
 > | Étape | Contenu | Statut |
 > |---|---|---|
-> | L1.0 | Contrôle à l'envoi confirmé sur Outlook 2019 (poste du commanditaire) | IN_PROGRESS (essai en cours) |
-> | L1.1 | Agent installé : démarrage automatique sans fenêtre, relance, désinstallation complète | IN_PROGRESS |
-> | L1.2 | Console partagée : installée sur un PC/serveur Windows du client, HTTPS, comptes administrateur, enrôlement des agents, sauvegarde | TODO |
-> | L1.3 | Gestion des postes : liste, dernier contact, alertes, mode strict par groupe | TODO |
-> | L1.4 | Espace signatures finalisé (colonnes, conditions, modèles, exceptions, historique et retour arrière) + annuaire (saisie, Excel, **Active Directory**) | TODO |
-> | L1.5 | Guide d'installation client + test complet | TODO |
+> | L1.0 | Contrôle à l'envoi confirmé sur Outlook 2019 (poste du commanditaire) | IN_PROGRESS (essai du commanditaire) |
+> | L1.1 | Agent installé : démarrage automatique sans fenêtre, relance, désinstallation complète | DONE (à confirmer sur Windows) |
+> | L1.2 | Console partagée : installée sur un PC/serveur Windows du client, HTTPS, comptes administrateur, enrôlement des agents, sauvegarde | DONE (chantier A ; à confirmer sur Windows) |
+> | L1.3 | Gestion des postes : liste, dernier contact, alertes, mode strict par groupe | DONE (chantier B) |
+> | L1.4 | Espace signatures finalisé (colonnes, conditions, modèles, exceptions, historique et retour arrière) + annuaire (saisie, Excel, **Active Directory**) + refonte de l'administration | DONE (chantiers C, D, E, F ; AD à confirmer sur un vrai Active Directory) |
+> | L1.5 | Guide d'installation client + test complet | DONE (`docs/GUIDE_INSTALLATION_CLIENT.md`, 485 tests + 7 parcours) ; pilote à organiser |
 >
 > **Lot 2 — passerelle** (téléphones, webmail, garantie à l'envoi pour tous les appareils) : déjà très avancée, en attente.
 

@@ -1,6 +1,6 @@
 # Signature Manager — essayer la console sur un PC Windows
 
-Version de démonstration locale (« mode poste »). La console ne touche **ni à votre messagerie, ni à Outlook** : tout reste sur votre PC et aucun message n'est envoyé. Seule l'étape 7, facultative, installe une signature dans votre Outlook (elle se retire en un double-clic).
+Version de démonstration locale (« mode poste »). La console ne touche **ni à votre messagerie, ni à Outlook** : tout reste sur votre PC et aucun message n'est envoyé. Seule l'étape 8, facultative, installe une signature dans votre Outlook (elle se retire en un double-clic).
 
 ## En bref : deux programmes, rien à installer
 
@@ -13,14 +13,17 @@ Le fichier téléchargé contient deux programmes. On les lance d'un double-clic
 
 Vous n'avez **jamais à taper votre adresse e-mail** : l'agent la lit dans votre Outlook.
 
-> **Nouveau dans cette version** (18 novembre)
-> - **Votre logo depuis le PC** dans l'éditeur de modèles (étape 3.3), jusque dans Outlook (étape 7).
-> - **Onglet Expert (HTML)** pour modifier le code de la signature (étape 3.4).
-> - **Signature tapée à la main** remplacée par la signature officielle (étape 2.3).
-> - **Signatures temporaires** sur une période (étape 5).
-> - **Agent Outlook** : la signature directement dans votre Outlook 2019, avec votre nom, en un bouton (étape 7).
+> **Nouveau dans cette version (lot 1, 19 novembre)** — la console a été entièrement repensée :
+> - un **tableau de bord** à l'ouverture, un menu par sections, l'état « publié / modifications non publiées » toujours visible (étape 1) ;
+> - un **éditeur de signatures** plus complet : logo à gauche et texte à droite, bannière, réseaux sociaux, lignes affichées seulement pour certaines personnes, aperçu ordinateur / téléphone (étape 2) ;
+> - un **annuaire** modifiable à la main, l'import Excel avec aperçu, et la **synchronisation Active Directory** (étape 3) ;
+> - des **règles** plus claires (exceptions, « pour qui », « pourquoi cette signature ») et le **retour arrière** d'une publication (étapes 4, 5 et 7) ;
+> - un écran **Postes** pour suivre tous les PC, avec alertes et mode strict par groupe (étape 8) ;
+> - la **console partagée** pour un client (installée une fois sur un serveur, avec identifiants) : décrite dans le guide d'installation client, pas nécessaire pour cet essai.
 
 ## 1. Récupérer le fichier
+
+Le plus simple : utilisez le fichier **SignatureManager-win-x64.zip** que je vous envoie directement, puis **extrayez-le** (clic droit → « Extraire tout… »). Autre possibilité, quand les vérifications automatiques de GitHub tournent :
 
 1. Ouvrez la page **Actions** du dépôt GitHub : <https://github.com/remisdubois18-droid/signature-mail/actions>.
 2. Cliquez sur la dernière exécution **CI** marquée d'une coche verte.
@@ -38,51 +41,51 @@ La console n'est accessible que depuis votre PC : elle n'écoute que l'adresse l
 
 L'outil démarre avec une société fictive, « Exemple SA » : 7 personnes, 3 modèles de signature et 4 règles.
 
-## 3. Parcours de test conseillé (30 minutes)
+## 3. Parcours de test conseillé (45 minutes)
 
-Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une capture d'écran. Les étapes sont indépendantes : **pour voir tout de suite votre signature dans Outlook, allez directement à l'étape 7.**
+Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une capture d'écran. Les étapes sont indépendantes : **pour voir tout de suite votre signature dans Outlook, allez directement à l'étape 8.**
 
 > **Vous aviez déjà essayé une version précédente ?** Le programme reprend vos anciennes données. Pour retrouver exactement les résultats décrits ci-dessous, fermez la fenêtre noire, supprimez le dossier `%LOCALAPPDATA%\SignatureManager\poste` (collez ce chemin dans la barre d'adresse de l'Explorateur), puis relancez.
 
-**Étape 1 — Qui reçoit quoi** (menu de gauche)
-- Cliquez sur **Alice Martin** : signature bleue « classique ».
-- Cliquez sur **Bruno Leroy** : signature rouge de l'équipe commerciale (il est dans le groupe Ventes).
-- Cliquez sur **Notifications automatiques** : « Aucune signature ».
+**Étape 1 — Se repérer : le tableau de bord**
+- À l'ouverture, vous arrivez sur le **tableau de bord**. En haut, une carte orange « Rien n'est encore publié ». Dessous : le nombre de personnes, de modèles, de règles et de postes à jour, les **alertes**, les **signatures temporaires** à venir et la liste **« Premiers pas »**, qui se coche toute seule au fur et à mesure.
+- Le **menu à gauche** regroupe les écrans : *Signatures* (Modèles, Règles, Qui reçoit quoi), *Personnes* (Annuaire), *Diffusion* (Postes, Publications) et *Administration* (Paramètres, Tester la passerelle).
+- En haut à droite, la **pastille** dit si tout est publié, et le bouton **Publier** envoie les signatures aux PC.
 
-**Étape 2 — Tester la passerelle** : c'est le vrai moteur de la passerelle qui fonctionne sur votre PC. À gauche, le message tel que l'utilisateur l'écrit ; à droite, ce que reçoit le destinataire.
-1. Expéditeur **Alice Martin**, situation **Nouveau message** → bandeau vert « Signature ajoutée » ; à droite, la signature d'Alice apparaît sous le texte.
-2. Situation **Signature modifiée à la main** → à gauche, une ligne rouge « Poste : Directeur général (modifié à la main) » ; à droite, elle a disparu : « Signature rétablie ».
-3. Situation **Ancienne signature choisie dans Outlook** → à gauche, l'utilisateur a effacé la signature officielle et choisi son ancienne signature (en violet) ; à droite, la signature officielle a pris sa place : « Ancienne signature remplacée ».
-   Situation **Signature tapée à la main** → à gauche, l'utilisateur a écrit sa propre signature sous « Bien cordialement » (« Alice M. », un autre titre, un autre numéro) ; à droite, ces lignes sont remplacées par la signature officielle : « Signature tapée à la main remplacée ». La passerelle ne le fait que si c'est clairement une signature (formule de politesse, puis quelques lignes courtes avec le nom ou des coordonnées) ; au moindre doute, elle ne retire rien et ajoute la signature officielle en dessous. Essayez : ajoutez une phrase longue ou une question sous les coordonnées → plus rien n'est retiré.
-4. Situation **Réponse à un client** → la signature se place sous la réponse, **au-dessus** de l'ancien message.
-5. Situation **Message signé numériquement** → « Message protégé, non modifié ».
-6. Revenez à **Nouveau message** et choisissez l'expéditeur **Notifications automatiques** → « Transmis sans signature ».
-7. Expéditeur **Personne hors annuaire** → « Expéditeur inconnu » : le message passe sans modification.
-8. Expéditeur **Bruno Leroy**, format **Texte brut** → la version texte de sa signature est ajoutée.
-9. Modifiez le texte du message : le résultat se met à jour tout seul.
+**Étape 2 — Modifier une signature** (menu **Modèles**)
+1. Chaque carte montre à quoi ressemble la signature et **qui la reçoit**. Cliquez sur **Modifier** sous « Signature classique ».
+2. À droite, l'**aperçu** montre la signature exacte qui sera envoyée. Choisissez une personne dans « Pour : », et essayez les onglets **Ordinateur**, **Téléphone** et **Version texte**.
+3. À gauche, la signature est faite de **blocs**. Cliquez sur un bloc pour l'ouvrir. Pour changer l'ordre, faites glisser la poignée **⠿** (ou cliquez dessus puis utilisez les flèches du clavier). Les boutons à droite d'un bloc le **dupliquent** (⧉) ou le **suppriment** (✕) ; « Annuler la suppression » le remet.
+4. **Logo à gauche, texte à droite** : en bas, dans « Ajouter un bloc », cliquez sur **Colonnes**. Dans la colonne 1, ajoutez « Image / logo » et choisissez votre logo sur le PC ; donnez une largeur à la colonne 1 (par exemple 110). Vous pouvez faire glisser des blocs d'une colonne à l'autre.
+5. **Une ligne seulement pour certaines personnes** : ouvrez un bloc, dans « Affichage » choisissez **Afficher seulement si…** puis « Service » « vaut » « Ventes ». La console indique si le bloc est affiché ou masqué pour la personne de l'aperçu.
+6. **Bannière** et **Réseaux sociaux** : deux nouveaux blocs (image cliquable de campagne, liens vers vos pages).
+7. Cliquez sur **Enregistrer** (ou Ctrl+S). Les PC ne voient le changement qu'après **Publier**. Dans la liste des modèles : **Dupliquer**, **Renommer**, **Supprimer** (refusé, avec explication, si une règle utilise le modèle). L'onglet **Expert (HTML)** reste disponible pour modifier le code directement.
 
-**Étape 3 — Modifier une signature, puis retester**
-1. Menu **Modèles** → **Signature classique** : changez la couleur **Accent** (c'est la couleur du nom), puis cliquez sur **Enregistrer**.
-2. Revenez dans **Tester la passerelle**, expéditeur Alice → le nom apparaît dans la nouvelle couleur. Pas besoin de publier : cet écran utilise la configuration actuelle.
-3. **Votre logo** : dans **Signature classique**, tout en bas, « Ajouter un bloc… » → **Image / logo** → **Choisir une image sur le PC…** et prenez un logo (PNG, JPG ou GIF, 1 Mo au plus). Il apparaît dans l'aperçu, réduit à 200 pixels de large au plus (largeur et hauteur modifiables). Remontez le bloc avec la flèche **↑** pour le placer où vous voulez, puis **Enregistrer**. Dans **Tester la passerelle**, le logo est dans la signature d'Alice.
-4. **Pour les experts** : en haut du modèle, l'onglet **Expert (HTML)** montre le code de la signature, modifiable directement (aperçu immédiat). Le bouton **Insérer une image du PC…** y ajoute une image. Le code dangereux (scripts…) est retiré automatiquement et signalé dans « Vérifications », avec ce qu'Outlook ou Gmail affichent mal. Revenez à l'onglet **Éditeur simple** pour abandonner le code.
+**Étape 3 — L'annuaire** (menu **Annuaire**)
+1. **Ajouter une personne** : remplissez l'adresse et les informations, puis « Ajouter ». Cliquez sur un nom pour le corriger ; « Désactiver » retire sa signature sans effacer sa fiche ; la croix rouge la supprime (après confirmation).
+2. **Import Excel** (onglet « Importer un fichier ») : téléchargez le fichier exemple, remplissez-le dans Excel, enregistrez-le en CSV et choisissez-le. **« Voir les changements »** montre qui sera ajouté ou modifié **sans rien changer** ; « Valider ces changements » applique. « Exporter (Excel) » donne l'annuaire actuel.
+3. **Active Directory** (onglet du même nom) : chez un client, son informaticien y remplit les réglages une fois et clique sur « Tester la connexion ». *Sur votre PC, il n'y a pas d'Active Directory : le test indiquera que le serveur est injoignable, c'est normal.*
 
-**Étape 4 — Donner une signature à une seule personne**
-1. Menu **Règles** → **+ Ajouter une règle**. Sur la nouvelle ligne : colonne « Pour qui », choisissez **Une personne / adresse** puis **Emma Petit** ; colonne « Signature », choisissez **Équipe commerciale**. Cliquez sur **Enregistrer les règles**.
-2. **Tester la passerelle**, expéditeur Emma → elle reçoit la signature commerciale (« Découvrez nos offres sur exemple.fr »).
+**Étape 4 — Choisir qui reçoit quelle signature** (menu **Règles**)
+1. Les règles sont lues **de haut en bas** : la première qui concerne une personne décide ; « Tous les utilisateurs » reste en bas. Sous chaque règle, « → 2 personnes » : cliquez pour voir les noms.
+2. **Une signature pour une seule personne** : « + Ajouter une règle », « Pour qui » **Une personne** → **Emma Petit**, « Signature » **Équipe commerciale**, puis **Enregistrer les règles**.
+3. **Une exception** : sur la règle « Équipe commerciale », « Détails », choisissez « Une personne » → David Nguyen, « Ajouter l'exception » : David garde la signature normale.
+4. **Une signature temporaire** : une règle avec une **période** (date de début dans 2 jours, fin dans 4 jours). Elle s'applique et se retire toute seule aux bonnes dates, sans republier ; le tableau de bord l'affiche dans « Signatures temporaires ».
 
-**Étape 5 — Une signature temporaire (salon, congés, campagne…)**
-1. Menu **Règles** → **+ Ajouter une règle** : nom « Salon », « Pour qui » **Un groupe** → **Communication**, « Signature » **Équipe commerciale**, et dans la colonne « Période » une date de début dans 2 jours et une date de fin dans 4 jours. **Enregistrer les règles**.
-2. **Qui reçoit quoi** : sous le titre, « Signatures temporaires : changements le … ». Cliquez sur la première date → Alice reçoit la signature commerciale ce jour-là ; revenez à aujourd'hui avec « À la date du » → sa signature habituelle.
-3. **Tester la passerelle**, expéditeur Alice : changez la **Date d'envoi** → la signature change toute seule selon la date. Une fois publiée, la signature temporaire s'applique et se retire d'elle-même aux bonnes dates, sur les postes comme sur la passerelle, sans republier.
+**Étape 5 — Vérifier** (menu **Qui reçoit quoi**)
+- Tapez un nom ou choisissez une signature pour filtrer. Cliquez sur une personne : sous l'aperçu, **« Pourquoi cette signature ? »** explique quelle règle s'applique et pourquoi. « Exporter (Excel) » enregistre la liste.
 
-**Étape 6 — Publier et récupérer le kit de la passerelle**
-1. Cliquez sur **Publier** en haut à droite → message « Version 1 publiée ».
-2. Menu **Publications** → **Télécharger le kit**. Le fichier `.zip` contient la publication signée, la clé qui permet de la vérifier et un mode d'emploi (`LISEZMOI.txt`). C'est ce fichier que l'informaticien du client installera sur la passerelle.
+**Étape 6 — Vos informations** (menu **Paramètres**)
+- Indiquez le nom de votre organisation et les **informations par défaut** (société, standard, site web, adresse) : elles complètent la signature des personnes dont la fiche est incomplète. **Enregistrer**.
 
-**Étape 7 — Votre signature dans votre Outlook** (Outlook « classique » : celui qui a le menu **Fichier** en haut à gauche, comme votre Office 2019)
+**Étape 7 — Publier, et revenir en arrière** (bouton **Publier**, menu **Publications**)
+1. La pastille en haut est orange (« Modifications non publiées ») et un bandeau le rappelle. Cliquez sur **Publier** : une fenêtre résume ce qui a changé ; confirmez.
+2. Menu **Publications** : chaque version dit **ce qui a changé** depuis la précédente, et « Postes par version » combien de PC l'ont reçue. **« Revenir à cette version »** republie une version précédente sous un **nouveau numéro** : rien n'est effacé, on peut revenir encore.
+3. Chaque version garde aussi son **kit passerelle** (pour le lot 2).
 
-Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (et votre logo si vous l'avez ajouté à l'étape 3), en bas de chaque nouveau message dans Outlook. Votre signature actuelle n'est **pas effacée**.
+**Étape 8 — Votre signature dans votre Outlook** (Outlook « classique » : celui qui a le menu **Fichier** en haut à gauche, comme votre Office 2019)
+
+Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (et votre logo si vous l'avez ajouté à l'étape 2), en bas de chaque nouveau message dans Outlook. Votre signature actuelle n'est **pas effacée**.
 
 1. La console est ouverte. Cliquez sur **Postes (Outlook)** dans le menu de gauche. Un encadré **« Essayer dans votre Outlook »** affiche 3 étapes ; il se met à jour tout seul.
 2. Ouvrez le dossier où se trouve SignatureManager.exe et double-cliquez sur **SignatureManagerAgent.exe** (même avertissement Windows qu'au début : « Informations complémentaires » puis « Exécuter quand même »). Une deuxième fenêtre noire s'ouvre : **laissez-la ouverte** (vous pouvez la réduire).
@@ -112,7 +115,9 @@ Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (e
 | « Contrôle à l'envoi indisponible » dans la fenêtre de l'agent | Envoyez-moi le message affiché (avec son code) : c'est une information sur votre version d'Outlook. Le reste (signature installée, mode strict) fonctionne quand même. |
 | La signature n'apparaît pas dans Outlook | Outlook doit être **complètement** fermé puis rouvert (vérifiez qu'il n'est pas resté ouvert en bas à droite de l'écran). Sinon, double-cliquez sur **Diagnostic agent** et envoyez-moi le fichier `diagnostic-agent.txt` créé dans le dossier (il ne contient ni mot de passe ni message). |
 
-**Facultatif — Annuaire** : cliquez sur **Télécharger un fichier exemple**, ouvrez-le dans Excel, ajoutez des personnes fictives, enregistrez en CSV, puis importez-le.
+**L'écran Postes pour un parc** : chaque PC équipé de l'agent y apparaît (il donne des nouvelles environ une fois par minute). En haut, **« À traiter »** liste ce qui demande votre attention (PC sans nouvelles, version en retard, compte absent de l'annuaire…) ; cliquez sur une alerte pour filtrer. Cliquez sur le nom d'un PC pour sa fiche. En bas, **Réglages des postes** : délai d'alerte, et **mode strict par groupe** (par exemple « Direction : imposé »).
+
+**Étape 9 (facultatif) — Tester la passerelle** (menu Administration → **Tester la passerelle**, pour le lot 2) : c'est le vrai moteur de la passerelle sur votre PC. À gauche, le message tel que l'utilisateur l'écrit ; à droite, ce que reçoit le destinataire. Essayez les situations « Signature modifiée à la main » (rétablie), « Ancienne signature choisie dans Outlook » et « Signature tapée à la main » (remplacées), « Réponse à un client » (signature au-dessus de l'historique), « Message signé numériquement » (jamais modifié).
 
 ## 4. Ce qui n'est pas testable sur le PC
 

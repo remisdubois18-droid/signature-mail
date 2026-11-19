@@ -33,5 +33,7 @@ Vous n'avez jamais à taper votre adresse e-mail : elle est lue dans votre Outlo
 Un problème ? Double-cliquez sur « Diagnostic agent » et envoyez le fichier
 diagnostic-agent.txt créé dans ce dossier, avec une capture d'écran.
 
-Guide complet (tous les essais : modèles, logo, règles, passerelle…) : LISEZMOI.md
-(clic droit > Ouvrir avec > Bloc-notes).
+Guide complet (tous les essais : tableau de bord, modèles, annuaire, règles, publications,
+postes, passerelle…) : LISEZMOI.md (clic droit > Ouvrir avec > Bloc-notes).
+Installation chez un client (console partagée sur un serveur, Active Directory, déploiement
+de l'agent sur tous les PC) : INSTALLATION-CLIENT.md.
