@@ -191,7 +191,7 @@ public static partial class ServerApp
                 summary = rule.Action == RuleAction.NoSignature
                     ? name + " ne reçoit aucune signature à cause de la règle n° " + applied.Position + " « " + RuleLabel(rule) + " » : " + reason + "."
                     : name + " reçoit la signature « " + SignatureLabel(rule, templates) + " » grâce à la règle n° " + applied.Position + " « " + RuleLabel(rule) + " » : " + reason
-                        + (applied.Position > 1 ? ", et aucune règle placée avant elle ne la concerne." : ".");
+                        + (applied.Position > 1 ? ", et aucune règle placée avant ne s'applique à cette personne." : ".");
             }
 
             return Results.Ok(new

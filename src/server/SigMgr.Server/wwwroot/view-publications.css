@@ -1,1 +1,27 @@
 /* Styles propres à l'écran « publications » (view-publications.js). Le système de design commun est dans app.css. */
+.pub-overview { margin-bottom: 20px; }
+.pub-history > h2 { margin-top: 4px; }
+.pub-entry.current { border-left: 4px solid var(--success); }
+.pub-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.pub-head h2 { margin: 0; }
+.pub-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 0; }
+.pub-numbers div { background: var(--bg); border-radius: 6px; padding: 6px 10px; }
+.pub-numbers dt { font-size: 12px; color: var(--muted); }
+.pub-numbers dd { margin: 2px 0 0; font-weight: 700; }
+.change-group h4 { font-size: 13px; margin: 0 0 4px; }
+.change-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.change-added .pill { background: var(--success-soft); color: var(--success); }
+.change-removed .pill { background: var(--danger-soft); color: var(--danger); }
+.change-modified .pill { background: var(--accent-soft); color: var(--accent); }
+.address-diff summary { font-weight: 600; font-size: 13px; }
+.address-list { overflow-wrap: anywhere; margin: 2px 0 6px; }
+.confirm-box { border: 1px solid var(--warning); background: var(--warning-soft); border-radius: var(--radius); padding: 12px 14px; }
+.confirm-box ul { margin: 0 0 10px; padding-left: 18px; }
+.warning-text { color: var(--warning); font-weight: 600; }
+.error-text { color: var(--danger); font-weight: 600; }
+.fleet-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.fleet-bars li { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: center; }
+.fleet-label { font-size: 13px; font-weight: 600; }
+.fleet-bar { display: block; height: 10px; border-radius: 999px; background: var(--warning); }
+.fleet-bar.current { background: var(--success); }
+@media (max-width: 900px) { .pub-overview { grid-template-columns: minmax(0, 1fr); } }
