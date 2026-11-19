@@ -4,6 +4,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-19) — lot 1, étape 1 : agent installé
+- `Installer l'agent.cmd` / `SignatureManagerAgent.exe --installer [--console URL]` : installation pour l'utilisateur sans droits d'administrateur, démarrage automatique à l'ouverture de session **sans fenêtre**, relance dans les 5 minutes s'il est arrêté, une seule instance ; l'adresse de la console peut être fournie (déploiement sur plusieurs postes).
+- L'agent devient une application Windows sans fenêtre ; lancé à la main, il ouvre sa fenêtre de messages comme avant (ou écrit dans la fenêtre du fichier .cmd) ; s'il tourne déjà en arrière-plan, un double-clic montre ce qu'il a fait récemment.
+- `Retirer la signature Outlook` arrête l'agent et retire aussi le démarrage automatique et la copie installée.
+
 ### Ajouté (2026-11-19) — signature remise à l'envoi dans Outlook
 - Agent, mode strict : **contrôle à l'envoi** dans Outlook classique. Au clic sur « Envoyer », si la signature officielle a été effacée ou remplacée, elle est remise (logo joint au message) ; jamais de doublon (signature reconnue même remise en forme par Outlook) ; jamais de blocage (en cas d'erreur, le message part tel quel). Abonnement à l'événement d'envoi d'Outlook depuis le processus de l'agent, interface lue dans la bibliothèque de types d'Outlook (T-43).
 - Passerelle : `SignatureApplier.CheckOutgoing` (même logique, reconnaissance tolérante) partagée avec l'agent.

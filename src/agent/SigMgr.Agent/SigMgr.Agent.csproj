@@ -2,7 +2,9 @@
   <!-- Agent de poste Windows (Outlook classique) : SignatureManagerAgent.exe, autonome (tools/package-windows.sh). -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <OutputType>Exe</OutputType>
+    <!-- Application Windows sans fenêtre : démarrage automatique discret ; une fenêtre de messages est ouverte
+         seulement quand on lance l'agent à la main (ConsoleWindow). -->
+    <OutputType>WinExe</OutputType>
     <RootNamespace>SigMgr.Agent.Host</RootNamespace>
     <AssemblyName>SignatureManagerAgent</AssemblyName>
     <InvariantGlobalization>false</InvariantGlobalization>

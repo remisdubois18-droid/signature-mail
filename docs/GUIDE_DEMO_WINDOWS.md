@@ -94,12 +94,14 @@ Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (e
 6. Facultatif — changer la signature : modifiez le modèle dans **Modèles** (par exemple la couleur), revenez dans **Postes (Outlook)** et cliquez de nouveau sur **Installer dans mon Outlook**, puis rouvrez Outlook.
 7. Facultatif — **imposer la signature** : sous « Signature installée », cochez **Mode strict**, puis fermez et rouvrez Outlook.
    - Vos autres signatures disparaissent de la liste d'Outlook : on ne peut plus choisir l'ancienne. Elles ne sont **pas effacées** : elles sont mises de côté et reviennent quand vous décochez la case ou retirez l'agent.
-   - **Contrôle à l'envoi** : la fenêtre de l'agent affiche « Contrôle à l'envoi actif ». Écrivez un message, **effacez la signature**, envoyez-vous-le : le message reçu contient la signature, et la fenêtre de l'agent indique « la signature avait été effacée, elle a été remise ». La fenêtre de l'agent doit rester ouverte.
+   - **Contrôle à l'envoi** : la fenêtre de l'agent affiche « Contrôle à l'envoi actif ». Écrivez un message, **effacez la signature**, envoyez-vous-le : le message reçu contient la signature, et la fenêtre de l'agent indique « la signature avait été effacée, elle a été remise ». L'agent doit tourner : fenêtre ouverte, ou agent installé (point 8).
    - Si Outlook affiche un avertissement du type « Un programme tente d'accéder à des informations… », c'est l'agent qui lit le message au moment de l'envoi : choisissez **Autoriser**. (Cet avertissement n'apparaît normalement pas quand l'antivirus de Windows est à jour.)
 
 > **Et sur un téléphone ou sur le web ?** L'agent ne protège que l'Outlook du PC où il tourne. Pour tous les appareils, c'est la **passerelle** (sur un serveur) qui remet la signature à l'envoi, y compris l'ancienne signature choisie dans Outlook ou tapée à la main. Pour le voir : **Tester la passerelle**, situation **« Ancienne signature choisie dans Outlook »**.
 
-**Pour tout remettre comme avant** : fermez la fenêtre noire de l'agent, double-cliquez sur **Retirer la signature Outlook** (dans le même dossier), puis fermez et rouvrez Outlook. Vos réglages d'origine sont rétablis.
+8. Facultatif — **agent installé « pour de vrai »** : double-cliquez sur **Installer l'agent** (dans le même dossier). L'agent démarre alors tout seul à chaque ouverture de session Windows, **sans fenêtre**, et redémarre dans les 5 minutes s'il est arrêté. Aucun droit d'administrateur n'est demandé. Vous pouvez fermer la fenêtre noire de l'agent : il continue en arrière-plan (un double-clic sur SignatureManagerAgent.exe montre alors ce qu'il a fait récemment).
+
+**Pour tout remettre comme avant** : double-cliquez sur **Retirer la signature Outlook** (dans le même dossier). Il arrête l'agent, retire son démarrage automatique et la signature, remet vos autres signatures et vos réglages d'origine. Fermez et rouvrez Outlook.
 
 **Si ça ne marche pas** :
 

@@ -979,7 +979,8 @@ function trialCard(data, redraw) {
             h('p', { class: 'ok-box', text: 'Signature installée dans votre Outlook. Fermez complètement Outlook, rouvrez-le, puis cliquez sur « Nouveau message » : la signature est en bas. Elle est aussi utilisée pour les réponses.' }),
             h('ul', { class: 'steps muted' },
               h('li', { text: 'Essayez de la modifier (Fichier → Options → Courrier → Signatures, « Signature Manager ») : quelques secondes après, elle est remise en place.' }),
-              h('li', { text: 'Pour tout retirer : fermez la fenêtre noire de l\'agent, puis double-cliquez sur « Retirer la signature Outlook » dans le dossier, et rouvrez Outlook.' })),
+              h('li', { text: 'Pour que l\'agent démarre tout seul avec Windows, sans fenêtre noire : double-cliquez sur « Installer l\'agent » dans le dossier. Vous pourrez ensuite fermer la fenêtre noire de l\'agent.' }),
+              h('li', { text: 'Pour tout retirer : double-cliquez sur « Retirer la signature Outlook » dans le dossier (il arrête l\'agent), puis rouvrez Outlook.' })),
             strictToggle(settings, redraw))
           : pending
             ? h('p', { text: 'Installation en cours : l\'agent récupère la signature (une dizaine de secondes)…' })
@@ -1000,7 +1001,7 @@ function strictToggle(settings, redraw) {
     h('label', { class: 'check', for: 'strict-mode' }, box, h('strong', { text: 'Mode strict : signature imposée dans Outlook' })),
     h('ul', { class: 'steps muted small-text' },
       h('li', { text: 'On ne peut plus choisir une autre signature : vos autres signatures sont retirées de la liste d\'Outlook. Elles ne sont pas effacées : elles sont mises de côté et reviennent quand vous décochez cette case ou retirez l\'agent.' }),
-      h('li', { text: 'Si quelqu\'un efface la signature dans un message (ou la remplace), elle est remise au moment de l\'envoi. Il faut que la fenêtre de l\'agent soit ouverte.' })));
+      h('li', { text: 'Si quelqu\'un efface la signature dans un message (ou la remplace), elle est remise au moment de l\'envoi. Il faut que l\'agent tourne : fenêtre noire ouverte, ou agent installé (« Installer l\'agent »).' })));
 }
 
 async function renderAgents(main) {

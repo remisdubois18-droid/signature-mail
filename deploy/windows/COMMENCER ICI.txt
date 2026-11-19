@@ -22,8 +22,12 @@ Vous n'avez jamais à taper votre adresse e-mail : elle est lue dans votre Outlo
    e. Facultatif : cochez « Mode strict » pour imposer la signature (on ne peut plus en
       choisir une autre, et si on l'efface dans un message, elle est remise à l'envoi).
 
-3. TOUT REMETTRE COMME AVANT
-   Fermez la fenêtre noire de l'agent, double-cliquez sur « Retirer la signature Outlook »,
+3. AGENT INSTALLÉ « POUR DE VRAI » (facultatif)
+   Double-cliquez sur « Installer l'agent » : il démarrera tout seul à chaque ouverture
+   de session Windows, sans fenêtre noire. Aucun droit d'administrateur n'est demandé.
+
+4. TOUT REMETTRE COMME AVANT
+   Double-cliquez sur « Retirer la signature Outlook » (il arrête l'agent et retire tout),
    puis fermez et rouvrez Outlook.
 
 Un problème ? Double-cliquez sur « Diagnostic agent » et envoyez le fichier

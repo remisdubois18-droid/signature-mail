@@ -113,7 +113,7 @@ jobs:
             # Sans --serveur, comme un double-clic : l'agent retrouve la console grâce à l'adresse qu'elle a notée (port 5099 ici).
             $consoleUrl = Get-Content (Join-Path $env:LOCALAPPDATA 'SignatureManager\console.url') -Raw
             if ($consoleUrl.Trim() -ne 'http://127.0.0.1:5099') { throw "Adresse de la console non notée ($consoleUrl)." }
-            & app\SignatureManagerAgent.exe --une-fois --etat $agentState
+            & app\SignatureManagerAgent.exe --une-fois --etat $agentState | Out-Host
             if ($LASTEXITCODE -ne 0) { throw "Agent en échec ($LASTEXITCODE)." }
             $htm = Join-Path $env:APPDATA 'Microsoft\Signatures\Signature Manager.htm'
             if (-not (Test-Path $htm) -or (Get-Content $htm -Raw -Encoding utf8) -notmatch 'Alice Martin') { throw 'Signature non installée dans le dossier d''Outlook.' }
@@ -122,14 +122,28 @@ jobs:
             if ($mail.NewSignature -ne 'Signature Manager' -or $mail.ReplySignature -ne 'Signature Manager') { throw 'Signature par défaut non définie.' }
             if ((Get-Item $mailKey).GetValueKind('NewSignature').ToString() -ne 'ExpandString') { throw 'Type de valeur de registre inattendu.' }
             Set-Content -Path $htm -Value '<p>signature modifiée à la main</p>'
-            & app\SignatureManagerAgent.exe --une-fois --serveur http://127.0.0.1:5099 --etat $agentState
+            & app\SignatureManagerAgent.exe --une-fois --serveur http://127.0.0.1:5099 --etat $agentState | Out-Host
             if ((Get-Content $htm -Raw -Encoding utf8) -notmatch 'Alice Martin') { throw 'Signature non remise en place.' }
             $agents = Invoke-RestMethod 'http://127.0.0.1:5099/api/agents'
             if ($agents.agents[0].statuses[0].status -ne 'Installed' -or $agents.agents[0].appliedVersion -ne 1) { throw 'État du poste non remonté à la console.' }
-            & app\SignatureManagerAgent.exe --diagnostic --etat $agentState
-            & app\SignatureManagerAgent.exe --desinstaller --etat $agentState
+            & app\SignatureManagerAgent.exe --diagnostic --etat $agentState | Out-Host
+            & app\SignatureManagerAgent.exe --desinstaller --etat $agentState | Out-Host
             if (Test-Path $htm) { throw 'Signature non retirée à la désinstallation.' }
             if ((Get-ItemProperty $mailKey).PSObject.Properties.Name -contains 'NewSignature') { throw 'Réglage par défaut d''origine non rétabli.' }
+
+            # Installation pour l'utilisateur : démarrage automatique sans fenêtre, puis désinstallation complète.
+            & app\SignatureManagerAgent.exe --installer --console http://127.0.0.1:5099 | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Installation de l'agent en échec ($LASTEXITCODE)." }
+            $installedAgent = Join-Path $env:LOCALAPPDATA 'Programs\SignatureManager\SignatureManagerAgent.exe'
+            $runValue = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').SignatureManagerAgent
+            if ($runValue -ne "`"$installedAgent`" --arriere-plan" -or -not (Test-Path $installedAgent)) { throw "Démarrage automatique non installé ($runValue)." }
+            Start-Sleep -Seconds 5
+            if (-not (Get-Process SignatureManagerAgent -ErrorAction SilentlyContinue)) { throw 'Agent en arrière-plan non démarré.' }
+            & app\SignatureManagerAgent.exe --desinstaller | Out-Host
+            Start-Sleep -Seconds 6
+            if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').PSObject.Properties.Name -contains 'SignatureManagerAgent') { throw 'Démarrage automatique non retiré.' }
+            if (Get-Process SignatureManagerAgent -ErrorAction SilentlyContinue) { throw 'Agent toujours en marche après la désinstallation.' }
+            if (Test-Path $installedAgent) { throw 'Copie installée de l''agent non supprimée.' }
 
             # La clé privée doit être protégée par DPAPI sous Windows.
             if (-not (Test-Path (Join-Path $workspace 'keys\publication-key.dpapi'))) { throw 'Clé non protégée par DPAPI.' }

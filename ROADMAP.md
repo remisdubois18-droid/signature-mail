@@ -5,6 +5,20 @@ Dernière mise à jour : 2026-11-17 — **réorientation multi-plateforme (ADR-0
 
 Règle : aucun développement massif (phases 2+) avant la porte **G1** (passerelle sûre, cf. `docs/POC_PLAN.md`).
 
+> **Décision du commanditaire (2026-11-19) — livraison en deux lots.**
+> **Lot 1 — offre « PC uniquement »** (Outlook classique sous Windows, sans passerelle) : agent + gestion des postes + espace signatures. Annuaire : saisie dans la console / Excel **et Active Directory**.
+>
+> | Étape | Contenu | Statut |
+> |---|---|---|
+> | L1.0 | Contrôle à l'envoi confirmé sur Outlook 2019 (poste du commanditaire) | IN_PROGRESS (essai en cours) |
+> | L1.1 | Agent installé : démarrage automatique sans fenêtre, relance, désinstallation complète | IN_PROGRESS |
+> | L1.2 | Console partagée : installée sur un PC/serveur Windows du client, HTTPS, comptes administrateur, enrôlement des agents, sauvegarde | TODO |
+> | L1.3 | Gestion des postes : liste, dernier contact, alertes, mode strict par groupe | TODO |
+> | L1.4 | Espace signatures finalisé (colonnes, conditions, modèles, exceptions, historique et retour arrière) + annuaire (saisie, Excel, **Active Directory**) | TODO |
+> | L1.5 | Guide d'installation client + test complet | TODO |
+>
+> **Lot 2 — passerelle** (téléphones, webmail, garantie à l'envoi pour tous les appareils) : déjà très avancée, en attente.
+
 > **Priorisation en vigueur (ADR-015, accepté)** : pas de laboratoire chez le commanditaire. Ordre : (1) socle commun P1.1 → P1.3 puis phase 2, entièrement testé ici ; (2) passerelle en local (P1.4, P1.5) ; (3) connecteurs et compléments contre simulateurs ; (4) **phase pilote** chez un premier client ou via un testeur mandaté, qui remplace les POC sur tenants (PO.x, P1.7 → P1.13). Le tableau ci-dessous (ADR-014) est conservé pour l'historique.
 
 > ~~Priorisation proposée (ADR-014)~~ : V1 = **mode poste** (signature forcée dans Outlook, sans passerelle), testable avec un simple tenant d'essai Microsoft 365 (`lab/GUIDE_LABO_M365.md`). La passerelle (P1.4 → P1.9, phase 3) passe en V2. Ordre de travail : P1.1 → P1.3 (sans labo), puis POC O1/O2/O3 sur le tenant d'essai, puis phases 2, 4 (connecteurs Outlook) et 5.

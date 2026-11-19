@@ -13,10 +13,12 @@ namespace SigMgr.Agent.Host;
 /// <summary>
 /// Agent de poste Signature Manager pour Outlook classique (CR-001).
 /// <code>
-/// SignatureManagerAgent                     tourne en continu (vérification chaque minute, et dès qu'une signature est modifiée)
+/// SignatureManagerAgent                     tourne en continu dans une fenêtre (vérification chaque minute, et dès qu'une signature est modifiée)
+/// SignatureManagerAgent --installer [--console URL]  installe l'agent pour l'utilisateur : démarrage automatique sans fenêtre
+/// SignatureManagerAgent --arriere-plan      mode sans fenêtre (lancé par le démarrage automatique)
 /// SignatureManagerAgent --une-fois          un seul cycle, puis s'arrête
 /// SignatureManagerAgent --diagnostic        affiche ce que l'agent voit d'Outlook (à envoyer au support)
-/// SignatureManagerAgent --desinstaller      retire les signatures installées et rétablit les réglages d'origine
+/// SignatureManagerAgent --desinstaller      retire le démarrage automatique, les signatures installées, et rétablit les réglages d'origine
 /// Options : --serveur http://127.0.0.1:5080   --intervalle 60   --etat DOSSIER
 /// </code>
 /// </summary>
@@ -28,7 +30,22 @@ public static class Program
     public static int Main(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-        Console.OutputEncoding = Encoding.UTF8;
+        if (!OperatingSystem.IsWindows())
+        {
+            Console.Error.WriteLine("L'agent Signature Manager fonctionne sous Windows, avec Outlook classique.");
+            return 2;
+        }
+
+        bool background = args.Any(a => a.TrimStart('-', '/') is "arriere-plan" or "background");
+        if (background)
+        {
+            ConsoleWindow.Hide();
+        }
+        else
+        {
+            ConsoleWindow.Show();
+        }
+
         Dictionary<string, string> options;
         try
         {
@@ -37,12 +54,7 @@ public static class Program
         catch (ArgumentException ex)
         {
             Console.Error.WriteLine(ex.Message);
-            return 2;
-        }
-
-        if (!OperatingSystem.IsWindows())
-        {
-            Console.Error.WriteLine("L'agent Signature Manager fonctionne sous Windows, avec Outlook classique.");
+            ConsoleWindow.PauseIfCreated();
             return 2;
         }
 
@@ -52,53 +64,93 @@ public static class Program
     [SupportedOSPlatform("windows")]
     private static int Run(Dictionary<string, string> options)
     {
-        string state = options.GetValueOrDefault("etat")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SignatureManager", "agent");
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string state = options.GetValueOrDefault("etat") ?? AgentLayout.StateDirectory(localAppData);
         Directory.CreateDirectory(state);
         logFile = Path.Combine(state, "agent.log");
+        if (options.ContainsKey("installer"))
+        {
+            int installed = Installation.Install(options.GetValueOrDefault("console") ?? options.GetValueOrDefault("serveur"), state, Log);
+            ConsoleWindow.PauseIfCreated();
+            return installed;
+        }
+
         var host = new WindowsOutlookHost();
         bool explicitServer = options.ContainsKey("serveur");
-        Uri serverUri = explicitServer ? new Uri(options["serveur"]) : LocalConsole();
+        Uri serverUri = explicitServer ? new Uri(options["serveur"]) : AgentLayout.ResolveConsole(state, localAppData);
 
         if (options.ContainsKey("diagnostic"))
         {
             return Diagnostic(host, state, serverUri);
         }
 
+        if (options.ContainsKey("desinstaller"))
+        {
+            Installation.RemoveAutoStart(Log);
+        }
+
+        bool continuous = !options.ContainsKey("desinstaller") && !options.ContainsKey("une-fois");
+        using Mutex? instance = continuous ? Installation.AcquireInstance() : null;
+        if (continuous && instance is null)
+        {
+            // Un agent tourne déjà (installé, en arrière-plan) : on montre ce qu'il fait, sans en lancer un second.
+            if (!options.ContainsKey("arriere-plan"))
+            {
+                Console.WriteLine("L'agent Signature Manager fonctionne déjà en arrière-plan sur ce PC : il n'y a rien à faire.");
+                Console.WriteLine("Ce qu'il a fait récemment :");
+                foreach (string line in LogTail(state, 15))
+                {
+                    Console.WriteLine("  " + line);
+                }
+
+                ConsoleWindow.PauseIfCreated();
+            }
+
+            return 0;
+        }
+
         var server = new HttpAgentServer(serverUri, TimeSpan.FromSeconds(15));
         var runner = new AgentRunner(host, server, state, Log);
         try
         {
-            return Loop(options, host, state, ref server, ref runner, serverUri, explicitServer);
+            int result = Loop(options, host, state, localAppData, ref server, ref runner, serverUri, explicitServer);
+            if (!continuous)
+            {
+                ConsoleWindow.PauseIfCreated();
+            }
+
+            return result;
         }
         finally
         {
             server.Dispose();
+            instance?.ReleaseMutex();
         }
     }
 
-    /// <summary>Adresse de la console de ce PC : notée par SignatureManager.exe au démarrage, sinon l'adresse par défaut.</summary>
-    private static Uri LocalConsole()
+    /// <summary>Dernières lignes du journal de l'agent (lecture partagée : l'agent peut être en train d'écrire).</summary>
+    private static List<string> LogTail(string state, int count)
     {
-        try
+        string journal = Path.Combine(state, "agent.log");
+        if (!File.Exists(journal))
         {
-            string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SignatureManager", "console.url");
-            if (File.Exists(file) && Uri.TryCreate(File.ReadAllText(file).Trim(), UriKind.Absolute, out Uri? uri)
-                && uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)
-            {
-                return uri;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // adresse par défaut
+            return [];
         }
 
-        return new Uri("http://127.0.0.1:5080");
+        try
+        {
+            using var stream = new FileStream(journal, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return [.. reader.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).TakeLast(count)];
+        }
+        catch (IOException ex)
+        {
+            return ["(journal illisible pour l'instant : " + ex.Message + ")"];
+        }
     }
 
     [SupportedOSPlatform("windows")]
-    private static int Loop(Dictionary<string, string> options, WindowsOutlookHost host, string state, ref HttpAgentServer server, ref AgentRunner runner, Uri serverUri, bool explicitServer)
+    private static int Loop(Dictionary<string, string> options, WindowsOutlookHost host, string state, string localAppData, ref HttpAgentServer server, ref AgentRunner runner, Uri serverUri, bool explicitServer)
     {
         if (options.ContainsKey("desinstaller"))
         {
@@ -118,7 +170,14 @@ public static class Program
         int quick = Math.Min(10, interval);
         Console.WriteLine("Agent Signature Manager (console : " + serverUri + ")");
         Console.WriteLine("Laissez cette fenêtre ouverte (vous pouvez la réduire). Pour arrêter : fermez-la.");
+        if (!Installation.IsInstalled())
+        {
+            Console.WriteLine("Pour que l'agent démarre tout seul avec Windows, sans fenêtre : double-cliquez sur « Installer l'agent ».");
+        }
+
         Console.WriteLine();
+        Log(options.ContainsKey("arriere-plan") ? "Agent démarré (arrière-plan)." : "Agent démarré.");
+        using EventWaitHandle stopSignal = Installation.StopSignal();
         using var stop = new ManualResetEvent(false);
         using var changed = new AutoResetEvent(false);
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Set(); };
@@ -142,7 +201,7 @@ public static class Program
             try
             {
                 CycleReport report = runner.RunCycle(contactConsole);
-                if (!report.ConsoleReached && contactConsole && !explicitServer && LocalConsole() is var found && found != serverUri)
+                if (!report.ConsoleReached && contactConsole && !explicitServer && AgentLayout.ResolveConsole(state, localAppData) is var found && found != serverUri)
                 {
                     // Console relancée sur une autre adresse : on la rejoint aussitôt.
                     serverUri = found;
@@ -166,10 +225,10 @@ public static class Program
                 Log("Erreur pendant la vérification (" + ex.GetType().Name + ") : " + ex.Message + " — nouvel essai au prochain cycle.");
             }
 
-            int signal = WaitHandle.WaitAny([stop, changed], TimeSpan.FromSeconds(waiting ? quick : interval));
-            if (signal == 0)
+            int signal = WaitHandle.WaitAny([stop, stopSignal, changed], TimeSpan.FromSeconds(waiting ? quick : interval));
+            if (signal is 0 or 1)
             {
-                Log("Agent arrêté.");
+                Log(signal == 1 ? "Agent arrêté (mise à jour ou désinstallation)." : "Agent arrêté.");
                 return 0;
             }
 
@@ -207,6 +266,7 @@ public static class Program
             + (saved.Installed.Count == 0 ? "aucune" : string.Join(", ", saved.Installed.Select(i => i.Name))));
         Console.WriteLine("  Contrôle à l'envoi       : " + OutlookSendGuard.Probe());
         Console.WriteLine("  Agent lancé en administrateur : " + (Environment.IsPrivilegedProcess ? "oui" : "non"));
+        Console.WriteLine("  Installé (démarrage auto.) : " + (Installation.IsInstalled() ? "oui (" + Installation.InstalledExecutable + ")" : "non"));
 
         // Dernières lignes du journal de l'agent (sans contenu de message).
         string journal = Path.Combine(state, "agent.log");
@@ -318,15 +378,17 @@ public static class Program
             ["serveur"] = "serveur", ["server"] = "serveur", ["une-fois"] = "une-fois", ["once"] = "une-fois",
             ["intervalle"] = "intervalle", ["interval"] = "intervalle", ["diagnostic"] = "diagnostic",
             ["desinstaller"] = "desinstaller", ["uninstall"] = "desinstaller", ["etat"] = "etat", ["state"] = "etat",
+            ["installer"] = "installer", ["install"] = "installer", ["arriere-plan"] = "arriere-plan", ["background"] = "arriere-plan",
+            ["console"] = "console",
         };
-        string[] withValue = ["serveur", "intervalle", "etat"];
+        string[] withValue = ["serveur", "intervalle", "etat", "console"];
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
         {
             string raw = args[i].TrimStart('-', '/');
             if (!aliases.TryGetValue(raw, out string? name))
             {
-                throw new ArgumentException("Option inconnue : " + args[i] + " (options : --serveur URL, --une-fois, --intervalle N, --diagnostic, --desinstaller, --etat DOSSIER)");
+                throw new ArgumentException("Option inconnue : " + args[i] + " (options : --installer [--console URL], --une-fois, --diagnostic, --desinstaller, --serveur URL, --intervalle N, --etat DOSSIER)");
             }
 
             if (withValue.Contains(name))

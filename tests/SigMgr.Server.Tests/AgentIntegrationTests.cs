@@ -467,4 +467,30 @@ public sealed class AgentIntegrationTests
         // Compte d'envoi inconnu de l'annuaire et sans association : rien à faire.
         Assert.Null(runner.CheckOutgoing("inconnu@ailleurs.example", erased, html: true));
     }
+
+    [Fact]
+    public void Adresse_de_la_console_installee_puis_notee_puis_par_defaut()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "sigmgr-layout-" + Guid.NewGuid().ToString("N"));
+        string state = AgentLayout.StateDirectory(root);
+        Assert.Equal(new Uri(AgentLayout.DefaultConsole), AgentLayout.ResolveConsole(state, root));
+
+        // Adresse notée par la console du PC (mode poste) : seulement locale.
+        Directory.CreateDirectory(Path.Combine(root, "SignatureManager"));
+        File.WriteAllText(Path.Combine(root, "SignatureManager", "console.url"), "http://127.0.0.1:5081\r\n");
+        Assert.Equal(new Uri("http://127.0.0.1:5081"), AgentLayout.ResolveConsole(state, root));
+        File.WriteAllText(Path.Combine(root, "SignatureManager", "console.url"), "http://autre-machine:5081");
+        Assert.Equal(new Uri(AgentLayout.DefaultConsole), AgentLayout.ResolveConsole(state, root));
+
+        // Adresse donnée à l'installation : prioritaire, peut être sur le réseau.
+        new AgentConfig { Console = "https://console.exemple.local:5443" }.Save(state);
+        Assert.Equal(new Uri("https://console.exemple.local:5443"), AgentLayout.ResolveConsole(state, root));
+        Assert.Null(AgentLayout.TryConsole("ftp://x", allowRemote: true));
+        Assert.Null(AgentLayout.TryConsole("https://user:pass@x", allowRemote: true));
+        Assert.Null(AgentLayout.TryConsole("pas une adresse", allowRemote: true));
+
+        Assert.Equal(Path.Combine(root, "Programs", "SignatureManager"), AgentLayout.InstallDirectory(root));
+        Assert.Equal("\"C:\\Users\\Rémi D\\SignatureManagerAgent.exe\" --arriere-plan", AgentLayout.AutoStartCommand(@"C:\Users\Rémi D\SignatureManagerAgent.exe"));
+        Directory.Delete(root, recursive: true);
+    }
 }
