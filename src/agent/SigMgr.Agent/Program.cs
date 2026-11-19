@@ -14,7 +14,8 @@ namespace SigMgr.Agent.Host;
 /// Agent de poste Signature Manager pour Outlook classique (CR-001).
 /// <code>
 /// SignatureManagerAgent                     tourne en continu dans une fenêtre (vérification chaque minute, et dès qu'une signature est modifiée)
-/// SignatureManagerAgent --installer [--console URL]  installe l'agent pour l'utilisateur : démarrage automatique sans fenêtre
+/// SignatureManagerAgent --installer [--console URL] [--cle CLÉ --empreinte EMPREINTE]  installe l'agent pour l'utilisateur : démarrage automatique sans fenêtre
+///                                           (clé et empreinte : console partagée, commande à copier depuis la console)
 /// SignatureManagerAgent --arriere-plan      mode sans fenêtre (lancé par le démarrage automatique)
 /// SignatureManagerAgent --une-fois          un seul cycle, puis s'arrête
 /// SignatureManagerAgent --diagnostic        affiche ce que l'agent voit d'Outlook (à envoyer au support)
@@ -70,7 +71,7 @@ public static class Program
         logFile = Path.Combine(state, "agent.log");
         if (options.ContainsKey("installer"))
         {
-            int installed = Installation.Install(options.GetValueOrDefault("console") ?? options.GetValueOrDefault("serveur"), state, Log);
+            int installed = Installation.Install(options.GetValueOrDefault("console") ?? options.GetValueOrDefault("serveur"), options.GetValueOrDefault("cle"), options.GetValueOrDefault("empreinte"), state, Log);
             ConsoleWindow.PauseIfCreated();
             return installed;
         }
@@ -109,7 +110,7 @@ public static class Program
             return 0;
         }
 
-        var server = new HttpAgentServer(serverUri, TimeSpan.FromSeconds(15));
+        var server = Connect(serverUri, state);
         var runner = new AgentRunner(host, server, state, Log);
         try
         {
@@ -127,6 +128,10 @@ public static class Program
             instance?.ReleaseMutex();
         }
     }
+
+    /// <summary>Accès à la console : identifiants du poste et empreinte du certificat (console partagée), rien en mode poste.</summary>
+    private static HttpAgentServer Connect(Uri console, string state) =>
+        new(console, TimeSpan.FromSeconds(15), state, AgentConfig.Load(state).CertificatePin, Log);
 
     /// <summary>Dernières lignes du journal de l'agent (lecture partagée : l'agent peut être en train d'écrire).</summary>
     private static List<string> LogTail(string state, int count)
@@ -206,7 +211,7 @@ public static class Program
                     // Console relancée sur une autre adresse : on la rejoint aussitôt.
                     serverUri = found;
                     server.Dispose();
-                    server = new HttpAgentServer(serverUri, TimeSpan.FromSeconds(15));
+                    server = Connect(serverUri, state);
                     runner = new AgentRunner(host, server, state, Log);
                     active = runner;
                     Log("Console trouvée à l'adresse " + serverUri + ".");
@@ -379,16 +384,16 @@ public static class Program
             ["intervalle"] = "intervalle", ["interval"] = "intervalle", ["diagnostic"] = "diagnostic",
             ["desinstaller"] = "desinstaller", ["uninstall"] = "desinstaller", ["etat"] = "etat", ["state"] = "etat",
             ["installer"] = "installer", ["install"] = "installer", ["arriere-plan"] = "arriere-plan", ["background"] = "arriere-plan",
-            ["console"] = "console",
+            ["console"] = "console", ["cle"] = "cle", ["key"] = "cle", ["empreinte"] = "empreinte", ["fingerprint"] = "empreinte",
         };
-        string[] withValue = ["serveur", "intervalle", "etat", "console"];
+        string[] withValue = ["serveur", "intervalle", "etat", "console", "cle", "empreinte"];
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < args.Length; i++)
         {
             string raw = args[i].TrimStart('-', '/');
             if (!aliases.TryGetValue(raw, out string? name))
             {
-                throw new ArgumentException("Option inconnue : " + args[i] + " (options : --installer [--console URL], --une-fois, --diagnostic, --desinstaller, --serveur URL, --intervalle N, --etat DOSSIER)");
+                throw new ArgumentException("Option inconnue : " + args[i] + " (options : --installer [--console URL] [--cle CLÉ --empreinte EMPREINTE], --une-fois, --diagnostic, --desinstaller, --serveur URL, --intervalle N, --etat DOSSIER)");
             }
 
             if (withValue.Contains(name))

@@ -42,13 +42,14 @@ public static partial class ServerApp
             {
                 return Results.BadRequest(new { ex.Message });
             }
-        });
+        }).RequireSameAgent<AgentCheckIn>(c => c.AgentId);
 
         api.MapGet("/agent/packages/{version:long}", (long version, WorkspaceStore store) =>
             store.BuildPackageArchive(version) is { } archive ? Results.File(archive, "application/zip") : Results.NotFound());
 
         api.MapPost("/agent/report", async (AgentReport report, WorkspaceStore store) =>
-            await store.AgentReportAsync(report).ConfigureAwait(false) ? Results.Ok() : Results.NotFound());
+            await store.AgentReportAsync(report).ConfigureAwait(false) ? Results.Ok() : Results.NotFound())
+            .RequireSameAgent<AgentReport>(r => r.AgentId);
 
         api.MapGet("/agents", (WorkspaceStore store) => Results.Ok(new
         {

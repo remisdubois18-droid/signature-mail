@@ -11,6 +11,10 @@
     <ProjectReference Include="../../gateway/SigMgr.Gateway.Core/SigMgr.Gateway.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Secret du poste auprès d'une console partagée, chiffré par DPAPI (portée utilisateur). -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="SigMgr.Agent.Tests" />
   </ItemGroup>
 </Project>

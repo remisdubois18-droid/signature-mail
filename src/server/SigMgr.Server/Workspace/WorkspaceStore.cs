@@ -29,13 +29,14 @@ public sealed partial class WorkspaceStore : IDisposable
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly KeyStore keys;
 
-    public WorkspaceStore(string root)
+    /// <param name="machineScopeKeys">Mode serveur : clé de publication protégée par DPAPI portée machine (service Windows).</param>
+    public WorkspaceStore(string root, bool machineScopeKeys = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         Root = Path.GetFullPath(root);
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(PublicationsRoot);
-        keys = new KeyStore(Path.Combine(Root, "keys"));
+        keys = new KeyStore(Path.Combine(Root, "keys"), machineScopeKeys);
         Initialize();
     }
 

@@ -16,10 +16,13 @@ internal sealed class KeyStore
 {
     private static readonly byte[] Entropy = "SignatureManager.PublicationKey.v1"u8.ToArray();
     private readonly string directory;
+    private readonly bool machineScope;
 
-    public KeyStore(string directory)
+    /// <param name="machineScope">Mode serveur : portée machine (le service n'a pas de session utilisateur stable).</param>
+    public KeyStore(string directory, bool machineScope = false)
     {
         this.directory = directory;
+        this.machineScope = machineScope;
         Directory.CreateDirectory(directory);
     }
 
@@ -78,15 +81,18 @@ internal sealed class KeyStore
             + "\",\n  \"y\": \"" + Convert.ToBase64String(p.Q.Y!) + "\"\n}\n";
     }
 
-    private static byte[] Protect(byte[] data) => OperatingSystem.IsWindows() ? ProtectWindows(data) : data;
+    private byte[] Protect(byte[] data) => OperatingSystem.IsWindows() ? ProtectWindows(data, Scope) : data;
 
-    private static byte[] Unprotect(byte[] data) => OperatingSystem.IsWindows() ? UnprotectWindows(data) : data;
-
-    [SupportedOSPlatform("windows")]
-    private static byte[] ProtectWindows(byte[] data) => ProtectedData.Protect(data, Entropy, DataProtectionScope.CurrentUser);
+    private byte[] Unprotect(byte[] data) => OperatingSystem.IsWindows() ? UnprotectWindows(data, Scope) : data;
 
     [SupportedOSPlatform("windows")]
-    private static byte[] UnprotectWindows(byte[] data) => ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser);
+    private DataProtectionScope Scope => machineScope ? DataProtectionScope.LocalMachine : DataProtectionScope.CurrentUser;
+
+    [SupportedOSPlatform("windows")]
+    private static byte[] ProtectWindows(byte[] data, DataProtectionScope scope) => ProtectedData.Protect(data, Entropy, scope);
+
+    [SupportedOSPlatform("windows")]
+    private static byte[] UnprotectWindows(byte[] data, DataProtectionScope scope) => ProtectedData.Unprotect(data, Entropy, scope);
 
     private void WriteProtected(byte[] content)
     {

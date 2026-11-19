@@ -9,8 +9,10 @@ import { renderRules } from './view-rules.js';
 import { renderDirectory } from './view-directory.js';
 import { renderAgents } from './view-agents.js';
 import { renderPublications } from './view-publications.js';
+import { renderAdmins } from './view-admins.js';
+import { initSession } from './view-login.js';
 
-registerViews({ home: renderHome, settings: renderSettings, result: renderResult, simulator: renderSimulator, templates: renderTemplates, rules: renderRules, directory: renderDirectory, publications: renderPublications, agents: renderAgents });
+registerViews({ home: renderHome, settings: renderSettings, result: renderResult, simulator: renderSimulator, templates: renderTemplates, rules: renderRules, directory: renderDirectory, publications: renderPublications, agents: renderAgents, admins: renderAdmins });
 
 // ---------- démarrage ----------
 
@@ -30,5 +32,8 @@ initShell();
 document.getElementById('publish-button').addEventListener('click', () => publishNow());
 window.addEventListener('hashchange', onHashChange);
 window.addEventListener('beforeunload', (e) => { if (document.body.dataset.unsaved === '1') { e.preventDefault(); e.returnValue = ''; } });
-refreshStatus();
-navigate();
+// Console partagée : connexion d'abord (en mode poste, initSession renvoie vrai tout de suite).
+if (await initSession()) {
+  refreshStatus();
+  navigate();
+}

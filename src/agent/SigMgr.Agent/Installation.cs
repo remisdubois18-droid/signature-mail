@@ -58,21 +58,61 @@ internal static class Installation
         return handle;
     }
 
-    public static int Install(string? console, string state, Action<string> log)
+    /// <param name="console">Adresse de la console (<c>--console</c>).</param>
+    /// <param name="enrollmentKey">Clé d'enrôlement d'une console partagée (<c>--cle</c>) ; <c>null</c> en mode poste.</param>
+    /// <param name="pin">Empreinte SHA-256 du certificat de la console partagée (<c>--empreinte</c>).</param>
+    public static int Install(string? console, string? enrollmentKey, string? pin, string state, Action<string> log)
     {
         string source = Environment.ProcessPath ?? throw new InvalidOperationException("Chemin de l'agent introuvable.");
         string target = InstalledExecutable;
         if (console is not null)
         {
-            if (AgentLayout.TryConsole(console, allowRemote: true) is null)
+            Uri? uri = AgentLayout.TryConsole(console, allowRemote: true);
+            if (uri is null)
             {
                 log("Adresse de console invalide : " + console + " (exemple : https://console.exemple.local:5443).");
                 return 2;
             }
 
+            string? normalizedPin = AgentCredentials.NormalizePin(pin);
+            if (pin is not null && normalizedPin is null)
+            {
+                log("Empreinte invalide : copiez-la telle qu'affichée dans la console (64 caractères, par exemple AB:CD:…).");
+                return 2;
+            }
+
+            if ((enrollmentKey is not null || normalizedPin is not null) && uri.Scheme != Uri.UriSchemeHttps)
+            {
+                log("Avec une clé d'enrôlement, l'adresse de la console doit commencer par https:// (copiez la commande affichée dans la console).");
+                return 2;
+            }
+
             var config = AgentConfig.Load(state);
             config.Console = console;
+            config.CertificatePin = normalizedPin;
             config.Save(state);
+            if (enrollmentKey is not null)
+            {
+                // Nouvelle installation auprès d'une console partagée : nouvel enrôlement avec la clé donnée.
+                new AgentCredentials { EnrollmentKey = enrollmentKey.Trim() }.Save(state);
+                using var server = new HttpAgentServer(uri, TimeSpan.FromSeconds(20), state, normalizedPin, log);
+                switch (server.Enroll())
+                {
+                    case EnrollmentOutcome.KeyRefused:
+                        log("La console refuse cette clé d'enrôlement : copiez à nouveau la commande affichée dans la console (la clé a peut-être été changée).");
+                        return 3;
+                    case EnrollmentOutcome.CertificateMismatch:
+                        log("Le certificat de la console ne correspond pas à l'empreinte donnée : vérifiez la commande copiée depuis la console. Installation annulée.");
+                        return 3;
+                    case EnrollmentOutcome.Unreachable:
+                        log("Console injoignable pour l'instant : le poste sera enregistré automatiquement dès qu'elle répondra.");
+                        break;
+                }
+            }
+            else if (normalizedPin is null)
+            {
+                new AgentCredentials().Save(state);
+            }
         }
 
         StopRunningAgent(log);
