@@ -123,6 +123,11 @@ public static partial class ServerApp
                 return Results.BadRequest(new { message = problems[0], problems });
             }
 
+            if (request.Password is { Length: > 256 })
+            {
+                return Results.BadRequest(new { message = "Mot de passe trop long." });
+            }
+
             // Mot de passe enregistré réutilisé seulement pour le même serveur et le même compte.
             string? password = request.Password;
             if (string.IsNullOrEmpty(password) && settings.Auth == LdapAuth.Account && store.GetAdSettings().SameEndpoint(settings))

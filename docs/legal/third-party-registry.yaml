@@ -353,6 +353,20 @@ components:
     obligations: [notice]
     usage: DPAPI protection of the publication key on Windows (mode poste)
     status: integrated
+  - name: System.DirectoryServices.Protocols
+    url: https://github.com/dotnet/dotnet
+    publisher: Microsoft / .NET Foundation
+    version: 10.0.15
+    license_spdx: MIT
+    license_file: "nuspec license expression MIT (api.nuget.org, 2026-11-19) ; LICENSE.TXT read at dotnet/dotnet commit 8e0f8ed2312954727f8919d7d1c2f78b483b4ee7 (commit named in the nuspec), 2026-11-19"
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: read-only LDAP / Active Directory directory synchronisation in the console (SignatureManager.exe, chantier annuaire-ad, 2026-11-19). Native LDAP library of the OS (wldap32.dll on Windows, libldap on Linux) is not shipped.
+    status: integrated
   - name: MimeKit.Cryptography
     url: https://github.com/jstedfast/MimeKit
     version: 5.0.0

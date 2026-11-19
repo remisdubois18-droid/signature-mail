@@ -255,6 +255,22 @@ public sealed class DirectoryTests
     }
 
     [Fact]
+    public async Task Boite_partagee_Exchange_reprise_meme_si_le_compte_est_desactive()
+    {
+        using FakeLdapDirectory ad = new FakeLdapDirectory()
+            .User("contact", "Exemple SA", "Contact", userAccountControl: 514, recipientType: "4", guid: "77777777-7777-7777-7777-777777777777")
+            .User("salle", "Salle", "Réunion", userAccountControl: 514, recipientType: "16");
+        AdReadResult read = await AdDirectoryReader.ReadAsync(ad, Settings(), CancellationToken.None);
+        DirectoryRecord contact = Assert.Single(read.People);
+        Assert.Equal(PersonKind.SharedMailbox, contact.Kind);
+        Assert.True(contact.Enabled);
+
+        DirectoryRecord existing = Person("contact@exemple.fr", "Contact");
+        DirectoryChangeSet set = DirectoryMerge.FromActiveDirectory([existing], read.People, Now);
+        Assert.Equal(PersonKind.SharedMailbox, set.Result.Single().Kind);
+    }
+
+    [Fact]
     public async Task Comptes_desactives_repris_comme_inactifs_si_demande()
     {
         using FakeLdapDirectory ad = SampleAd();

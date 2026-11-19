@@ -55,6 +55,12 @@ public static class AdDirectoryReader
     public const int MaxGroups = 20_000;
     public const int MaxNesting = 32;
 
+    /// <summary>Type de destinataire Exchange (attribut du schéma Exchange, absent sans Exchange).</summary>
+    public const string RecipientTypeAttribute = "msExchRecipientTypeDetails";
+
+    /// <summary>Valeur « boîte aux lettres partagée » de msExchRecipientTypeDetails.</summary>
+    public const long SharedMailboxRecipientType = 4;
+
     /// <summary>Bit « compte désactivé » de userAccountControl (ACCOUNTDISABLE, 0x2).</summary>
     public const int AccountDisable = 0x2;
 
@@ -75,6 +81,7 @@ public static class AdDirectoryReader
         if (settings.Flavor == LdapFlavor.ActiveDirectory)
         {
             userAttributes.Add("userAccountControl");
+            userAttributes.Add(RecipientTypeAttribute);
         }
 
         string[] attributes = [.. userAttributes.Distinct(StringComparer.OrdinalIgnoreCase)];
@@ -146,6 +153,15 @@ public static class AdDirectoryReader
                 enabled = (uac & AccountDisable) == 0;
             }
 
+            // Exchange sur site : une boîte partagée est un compte utilisateur désactivé ; elle reçoit sa signature.
+            bool shared = settings.Flavor == LdapFlavor.ActiveDirectory
+                && long.TryParse(entry.First(RecipientTypeAttribute), NumberStyles.Integer, CultureInfo.InvariantCulture, out long recipient)
+                && recipient == SharedMailboxRecipientType;
+            if (shared)
+            {
+                enabled = true;
+            }
+
             if (!enabled && settings.IgnoreDisabledAccounts)
             {
                 result.SkippedDisabled++;
@@ -168,7 +184,7 @@ public static class AdDirectoryReader
                 ExternalId = entry.First(settings.IdAttribute) is { Length: > 0 } id ? id : NormalizeDn(entry.Dn),
                 Source = DirectorySource.ActiveDirectory,
                 ManagedFields = [.. managed],
-                Kind = PersonKind.User,
+                Kind = shared ? PersonKind.SharedMailbox : PersonKind.User,
             };
 
             foreach ((string field, string attribute) in settings.Mapping)

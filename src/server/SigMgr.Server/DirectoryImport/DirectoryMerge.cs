@@ -250,6 +250,11 @@ public static class DirectoryMerge
             record.Aliases = [.. person.Aliases];
             record.Groups = [.. person.Groups];
             record.Enabled = person.Enabled;
+            if (person.Kind == PersonKind.SharedMailbox)
+            {
+                record.Kind = PersonKind.SharedMailbox; // reconnue par Exchange ; sinon le type choisi dans la console est conservé
+            }
+
             foreach (string field in person.ManagedFields.Where(DirectoryValidation.IsAllowedField))
             {
                 SetField(record, field, person.Fields.TryGetValue(field, out string? value) ? value : null);
