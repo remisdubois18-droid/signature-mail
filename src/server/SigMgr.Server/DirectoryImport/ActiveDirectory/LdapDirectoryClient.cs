@@ -75,10 +75,12 @@ public sealed class LdapDirectoryClient : ILdapDirectory
             credential = new NetworkCredential(settings.BindUser, password);
         }
 
-        connection = credential is null ? new LdapConnection(identifier) : new LdapConnection(identifier, credential, authType);
+        // Identifiants transmis seulement à l'identification finale (après TLS), jamais à la construction.
+        connection = new LdapConnection(identifier);
         try
         {
             connection.AuthType = authType;
+            connection.AutoBind = false;
             connection.Timeout = timeout;
             LdapSessionOptions options = connection.SessionOptions;
             options.ProtocolVersion = 3;
@@ -101,10 +103,27 @@ public sealed class LdapDirectoryClient : ILdapDirectory
             }
             else if (settings.Security == LdapSecurity.StartTls)
             {
+                if (!OperatingSystem.IsWindows())
+                {
+                    // Hors Windows, la connexion n'est ouverte qu'à la première identification : identification anonyme
+                    // d'abord (aucun secret), puis StartTLS, puis identification réelle sous TLS.
+                    connection.AuthType = AuthType.Anonymous;
+                    connection.Bind();
+                    connection.AuthType = authType;
+                }
+
                 options.StartTransportLayerSecurity(null);
             }
 
-            connection.Bind();
+            if (credential is null)
+            {
+                connection.Bind();
+            }
+            else
+            {
+                connection.Bind(credential);
+            }
+
             return new LdapDirectoryClient(connection, timeout);
         }
         catch (Exception ex) when (ex is LdapException or DirectoryOperationException or DirectoryException or PlatformNotSupportedException)

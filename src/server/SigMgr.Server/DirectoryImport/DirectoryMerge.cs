@@ -69,7 +69,7 @@ public sealed class DirectoryChangeSet
 public static class DirectoryMerge
 {
     /// <summary>Au-delà, une désactivation ou un retrait est jugé massif et doit être confirmé.</summary>
-    public static int MassChangeThreshold(int population) => Math.Max(5, population / 10);
+    public static int MassChangeThreshold(int population) => Math.Max(3, population / 10);
 
     /// <summary>
     /// Import d'un fichier. Fusion : ajoute et met à jour (seules les colonnes présentes dans le fichier sont modifiées).
