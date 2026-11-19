@@ -160,6 +160,64 @@ jobs:
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
           }
 
+      - name: Console partagée — service Windows en HTTPS, premier compte, agent enrôlé, sauvegarde et restauration
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:ProgramData 'SignatureManager'
+          $console = 'https://localhost:5443'
+          & app\SignatureManager.exe --installer-service --port 5443 | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "Installation du service en échec ($LASTEXITCODE)." }
+          try {
+            if ((Get-Service SignatureManager).Status -ne 'Running') { throw 'Service non démarré.' }
+            $account = (Get-CimInstance Win32_Service -Filter "Name='SignatureManager'").StartName
+            if ($account -ne 'NT SERVICE\SignatureManager') { throw "Compte du service inattendu ($account)." }
+            if (-not (Test-Path (Join-Path $root 'certificat\console.pfx.protege'))) { throw 'Certificat absent.' }
+            if (-not (Get-NetFirewallRule -DisplayName 'Signature Manager (console)' -ErrorAction SilentlyContinue)) { throw 'Règle de pare-feu absente.' }
+
+            $ready = $false
+            for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
+              try { $session = Invoke-RestMethod -SkipCertificateCheck "$console/api/session"; $ready = $true } catch { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $ready) { Get-Content (Join-Path $root 'service.log') -ErrorAction SilentlyContinue | Out-Host; throw 'Console HTTPS injoignable.' }
+            if ($session.mode -ne 'serveur' -or -not $session.setupRequired) { throw 'Mode serveur (premier compte) attendu.' }
+            try { Invoke-RestMethod -SkipCertificateCheck "$console/api/status" | Out-Null; throw 'API ouverte sans connexion.' }
+            catch [Microsoft.PowerShell.Commands.HttpResponseException] { if ($_.Exception.Response.StatusCode.value__ -ne 401) { throw } }
+
+            $code = (Get-Content (Join-Path $root 'code-premier-compte.txt') | Where-Object { $_.Trim() } | Select-Object -Last 1).Trim()
+            $web = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+            $setup = @{ code = $code; login = 'admin'; displayName = 'Admin CI'; password = 'une phrase de passe solide' } | ConvertTo-Json
+            Invoke-RestMethod -SkipCertificateCheck -WebSession $web -Method Post -Headers @{ 'X-SigMgr-Csrf' = '1' } -ContentType 'application/json' -Body $setup "$console/api/session/setup" | Out-Null
+            $session = Invoke-RestMethod -SkipCertificateCheck -WebSession $web "$console/api/session"
+            $csrf = @{ 'X-SigMgr-Csrf' = $session.csrf }
+            $published = Invoke-RestMethod -SkipCertificateCheck -WebSession $web -Method Post -Headers $csrf "$console/api/publish"
+            if ($published.version -ne 1) { throw 'Publication en échec.' }
+            if (-not (Test-Path (Join-Path $root 'donnees\keys\publication-key.dpapi'))) { throw 'Clé de publication non protégée par DPAPI.' }
+            $security = Invoke-RestMethod -SkipCertificateCheck -WebSession $web "$console/api/security"
+
+            # Agent installé pour l'utilisateur avec la commande affichée dans la console (compte Outlook simulé à l'étape précédente).
+            & app\SignatureManagerAgent.exe --installer --console $console --cle $security.enrollmentKey --empreinte $security.thumbprint | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Installation de l'agent (console partagée) en échec ($LASTEXITCODE)." }
+            $seen = $false
+            for ($i = 0; $i -lt 45 -and -not $seen; $i++) {
+              Start-Sleep -Seconds 2
+              $agents = Invoke-RestMethod -SkipCertificateCheck -WebSession $web "$console/api/agents"
+              $seen = @($agents.agents | Where-Object { $_.appliedVersion -eq 1 }).Count -gt 0
+            }
+            if (-not $seen) { Get-Content (Join-Path $env:LOCALAPPDATA 'SignatureManager\agent\agent.log') -ErrorAction SilentlyContinue | Out-Host; throw 'Agent enrôlé non vu par la console.' }
+            & app\SignatureManagerAgent.exe --desinstaller | Out-Host
+
+            # Sauvegarde puis restauration (le service est arrêté puis relancé).
+            $backup = Invoke-RestMethod -SkipCertificateCheck -WebSession $web -Method Post -Headers $csrf "$console/api/backups"
+            & app\SignatureManager.exe --restaurer (Join-Path $root "sauvegardes\$($backup.name)") | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Restauration en échec ($LASTEXITCODE)." }
+            if ((Get-Service SignatureManager).Status -ne 'Running') { throw 'Service non relancé après la restauration.' }
+            Write-Host 'Console partagée (service Windows) : OK'
+          } finally {
+            & app\SignatureManager.exe --desinstaller-service --supprimer-donnees | Out-Host
+          }
+          if (Get-Service SignatureManager -ErrorAction SilentlyContinue) { throw 'Service non retiré.' }
+          if (Test-Path $root) { throw 'Données non supprimées.' }
+
   console-chromium:
     name: Console — parcours dans Chromium
     needs: build-test
