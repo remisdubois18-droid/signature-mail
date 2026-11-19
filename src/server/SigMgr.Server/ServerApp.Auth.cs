@@ -36,6 +36,12 @@ public static partial class ServerApp
         ArgumentNullException.ThrowIfNull(log);
         var layout = new ServerLayout(options.ServerRoot ?? ServerLayout.DefaultRoot());
         Directory.CreateDirectory(layout.Root);
+        if (!OperatingSystem.IsWindows())
+        {
+            // Hors Windows (essais) : dossier réservé au compte qui fait tourner la console. Sous Windows : droits posés à l'installation du service.
+            File.SetUnixFileMode(layout.Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
         ServerSettings settings = layout.LoadSettings();
         if (options.PortGiven)
         {
