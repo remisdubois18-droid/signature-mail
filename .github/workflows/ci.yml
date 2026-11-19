@@ -177,12 +177,6 @@ jobs:
       - name: Restauration verrouillée
         run: dotnet restore SignatureManager.slnx --locked-mode
 
-      - name: Démarrer la console (données de démonstration)
-        run: |
-          dotnet build src/server/SigMgr.Server -c Release -nologo -v q -o "$RUNNER_TEMP/server"
-          nohup dotnet "$RUNNER_TEMP/server/SignatureManager.dll" --port 5092 --workspace "$RUNNER_TEMP/ws" --no-browser > "$RUNNER_TEMP/server.log" 2>&1 &
-          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:5092/api/status > /dev/null && break; sleep 0.5; done
-
       - name: Installer Playwright (version épinglée) et Chromium
         run: |
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
@@ -190,10 +184,8 @@ jobs:
           npm install --no-audit --no-fund playwright@1.63.0
           npx playwright install --with-deps chromium
 
-      - name: Parcours (qui reçoit quoi, éditeur, tester la passerelle, publication)
-        run: |
-          mkdir -p "$RUNNER_TEMP/captures"
-          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node tests/e2e/console-smoke.cjs http://127.0.0.1:5092/ "$RUNNER_TEMP/captures"
+      - name: Parcours (un fichier tests/e2e/*.cjs = une console neuve)
+        run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" tools/console-e2e.sh "$RUNNER_TEMP/captures"
 
       - name: Captures d'écran
         if: always()
