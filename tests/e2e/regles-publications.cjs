@@ -1,0 +1,172 @@
+// Parcours « Règles et publications » dans Chromium (Playwright requis).
+// Usage : node tests/e2e/regles-publications.cjs http://127.0.0.1:5092/ <dossier captures>
+// Console neuve (données de démonstration) : règles (ordre, exceptions, dupliquer, pour qui), qui reçoit quoi
+// (recherche, filtres, export, pourquoi), publications (historique, changements, postes, retour arrière).
+const { chromium } = require('playwright');
+
+const fail = (message) => { throw new Error(message); };
+
+(async () => {
+  const [base, shots = '.'] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(e.message));
+  const call = async (method, path, body) => {
+    const r = await fetch(new URL(path, base), { method, headers: { 'Content-Type': 'application/json', 'X-SigMgr-Csrf': '1' }, body: body ? JSON.stringify(body) : undefined });
+    const text = await r.text();
+    return { status: r.status, text, json: () => JSON.parse(text) };
+  };
+  const names = () => page.$$eval('.rules-table tbody tr', (rows) => rows.map((r) => r.querySelector('input[type="text"]').value));
+  const row = async (name) => {
+    const index = (await names()).indexOf(name);
+    if (index < 0) fail('Règle introuvable : ' + name);
+    return page.locator('.rules-table tbody tr').nth(index);
+  };
+
+  // ---------- Règles ----------
+  await page.goto(base + '#/rules');
+  await page.waitForSelector('text=Comment l\'ordre des règles fonctionne');
+  const initial = await names();
+  if (initial.join('|') !== 'Comptes techniques : aucune signature|Boîtes partagées|Équipe commerciale|Tous les utilisateurs') fail('Ordre initial inattendu : ' + initial);
+  // « Pour qui » : nombre de personnes calculé pour chaque règle.
+  await page.waitForFunction(() => {
+    const r = [...document.querySelectorAll('.rules-table tbody tr')].find((tr) => tr.querySelector('input[type="text"]').value === 'Équipe commerciale');
+    return r && r.querySelector('.rule-who') && r.querySelector('.rule-who').textContent === '→ 2 personnes';
+  }, null, { timeout: 8000 });
+
+  // Détails : exception (David exclu de l'équipe commerciale), « pour qui » mis à jour avant même d'enregistrer.
+  await (await row('Équipe commerciale')).locator('button:has-text("Détails")').click();
+  await page.waitForSelector('#rule-detail:not([hidden]) >> text=Reçoivent cette signature : 2');
+  await page.selectOption('#exclusion-kind', 'User');
+  await page.selectOption('#exclusion-value', 'david.nguyen@exemple.fr');
+  await page.click('#exclusion-add');
+  await page.waitForSelector('#rule-detail >> text=Exclues par une exception : 1', { timeout: 8000 });
+  await page.waitForSelector('#rule-detail >> text=Reçoivent cette signature : 1');
+  if (!(await page.isVisible('#rule-detail li:has-text("David Nguyen")'))) fail('David devrait figurer parmi les exclus');
+  await page.screenshot({ path: shots + '/regles-details-exceptions.png', fullPage: true });
+
+  // Ordre au clavier : « Équipe commerciale » remonte d'un cran (poignée + flèche haut).
+  await (await row('Équipe commerciale')).locator('.drag-handle').focus();
+  await page.keyboard.press('ArrowUp');
+  await page.waitForSelector('#rules-live:has-text("déplacée en position 2")');
+  if ((await names())[1] !== 'Équipe commerciale') fail('Déplacement clavier non appliqué : ' + (await names()));
+  const focused = await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('drag-handle') && document.activeElement.closest('tr').querySelector('input[type="text"]').value);
+  if (focused !== 'Équipe commerciale') fail('Le focus doit suivre la règle déplacée');
+
+  // Ordre à la souris : glisser « Boîtes partagées » tout en haut.
+  await (await row('Boîtes partagées')).locator('.drag-handle').dragTo(page.locator('.rules-table tbody tr').first());
+  await page.waitForFunction(() => document.querySelector('.rules-table tbody tr input[type="text"]').value === 'Boîtes partagées', null, { timeout: 5000 });
+
+  // Dupliquer, désactiver la copie.
+  await (await row('Équipe commerciale')).locator('button:has-text("Dupliquer")').click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.rules-table tbody tr input[type="text"]')].some((i) => i.value === 'Équipe commerciale (copie)'));
+  await (await row('Équipe commerciale (copie)')).locator('input[aria-label="Règle active"]').uncheck();
+  await page.waitForFunction(() => [...document.querySelectorAll('.rules-table tbody tr')].some((tr) => tr.querySelector('input[type="text"]').value === 'Équipe commerciale (copie)' && tr.innerText.includes('Désactivée')));
+
+  await page.click('button:has-text("Enregistrer les règles")');
+  await page.waitForSelector('text=Règles enregistrées.');
+  const saved = (await call('GET', '/api/rules')).json().rules;
+  const order = saved.sort((a, b) => a.priority - b.priority).map((r) => r.name);
+  if (order.join('|') !== 'Boîtes partagées|Comptes techniques : aucune signature|Équipe commerciale|Équipe commerciale (copie)|Tous les utilisateurs') fail('Ordre enregistré inattendu : ' + order);
+  const ventes = saved.find((r) => r.id === 'ventes');
+  if (!ventes || ventes.exclusions.length !== 1 || ventes.exclusions[0].value !== 'david.nguyen@exemple.fr') fail('Exception non enregistrée');
+  const copy = saved.find((r) => r.name === 'Équipe commerciale (copie)');
+  if (!copy || copy.enabled !== false || copy.id === 'ventes' || !copy.id) fail('Copie mal enregistrée');
+  await page.reload();
+  await page.waitForSelector('.rules-table tbody tr');
+  if ((await names())[0] !== 'Boîtes partagées') fail('Ordre perdu après rechargement');
+  await page.screenshot({ path: shots + '/regles.png', fullPage: true });
+
+  // ---------- Qui reçoit quoi ----------
+  await page.goto(base + '#/result');
+  await page.waitForSelector('#result-search');
+  await page.fill('#result-search', 'bruno');
+  await page.waitForSelector('#result-count:has-text("1 adresse(s) sur")');
+  // Pourquoi : David passe à la règle par défaut à cause de l'exception.
+  await page.fill('#result-search', 'david');
+  await page.locator('tbody tr:not([hidden])').first().click();
+  await page.waitForSelector('#result-why >> text=David Nguyen reçoit la signature « Signature classique »');
+  await page.waitForSelector('#result-why .why-step.excluded:has-text("une exception l\'exclut")');
+  await page.screenshot({ path: shots + '/qui-recoit-quoi-pourquoi.png', fullPage: true });
+  // Filtre « Aucune signature » et export correspondant.
+  await page.fill('#result-search', '');
+  await page.selectOption('#result-template', 'none');
+  const visible = await page.$$eval('tbody tr:not([hidden])', (rows) => rows.map((r) => r.innerText));
+  if (visible.length !== 1 || !visible[0].includes('noreply@exemple.fr')) fail('Filtre « Aucune signature » : ' + visible);
+  const href = await page.getAttribute('#result-export', 'href');
+  if (!href.includes('template=none')) fail('Export sans le filtre : ' + href);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#result-export')]);
+  if (!/^qui-recoit-quoi-\d{4}-\d{2}-\d{2}\.csv$/.test(download.suggestedFilename())) fail('Nom d\'export inattendu : ' + download.suggestedFilename());
+  const csv = await (await call('GET', href)).text;
+  if (!csv.includes('noreply@exemple.fr') || csv.includes('alice.martin@exemple.fr')) fail('Export filtré incorrect');
+  // Lien « voir dans qui reçoit quoi » depuis une règle : filtre par règle.
+  await page.goto(base + '#/result/rule:ventes');
+  await page.waitForSelector('#result-rule');
+  if ((await page.inputValue('#result-rule')) !== 'ventes') fail('Filtre par règle non prérempli');
+  const ruleRows = await page.$$eval('tbody tr:not([hidden])', (rows) => rows.map((r) => r.innerText));
+  if (ruleRows.length !== 1 || !ruleRows[0].includes('Bruno Leroy')) fail('Filtre par règle : ' + ruleRows);
+
+  // ---------- Publications ----------
+  await page.goto(base + '#/publications');
+  await page.waitForSelector('text=Rien n\'a encore été publié');
+  await page.click('#publish-button');
+  await page.click('dialog[open] button:has-text("Publier")'); // confirmation avant publication (coque commune)
+  await page.waitForSelector('text=Version 1 publiée', { timeout: 8000 });
+  await page.waitForSelector('#publication-1 >> text=Première publication.');
+  await page.waitForSelector('#pending-changes >> text=Tout est publié');
+
+  // Changement de règle (Ventes → signature classique) puis version 2 : l'historique dit ce qui a changé.
+  const rules = (await call('GET', '/api/rules')).json().rules;
+  rules.find((r) => r.id === 'ventes').templateId = 'classique';
+  if ((await call('PUT', '/api/rules', rules)).status !== 200) fail('Règles non enregistrées');
+  await page.reload();
+  await page.waitForSelector('#pending-changes >> text=Règles : 1 modifié(s)');
+  await page.waitForSelector('#pending-changes >> text=Équipe commerciale');
+  await page.click('#publish-button');
+  await page.click('dialog[open] button:has-text("Publier")'); // confirmation avant publication (coque commune)
+  await page.waitForSelector('text=Version 2 publiée', { timeout: 8000 });
+  await page.waitForSelector('#publication-2 >> text=Ce qui a changé depuis la version 1');
+  await page.waitForSelector('#publication-2 >> text=Règles : 1 modifié(s)');
+  await page.waitForSelector('#publication-2 .address-diff >> text=1 adresse change de signature');
+
+  // Un poste encore en version 1 : visible dans la répartition.
+  const agentId = 'b'.repeat(32);
+  if ((await call('POST', '/api/agent/checkin', { agentId, machine: 'PC-COMPTA', user: 'zoe', officeVersion: '16.0', accounts: ['bruno.leroy@exemple.fr'], activeVersion: 0 })).status !== 200) fail('Présentation de l\'agent refusée');
+  await call('POST', '/api/agent/report', { agentId, appliedVersion: 1, accounts: [], corrections: 0, message: '' });
+  await page.reload();
+  await page.waitForSelector('#fleet >> text=1 poste : 0 à jour (version 2)');
+  await page.waitForSelector('#publication-1 .pub-head >> text=1 poste');
+  await page.screenshot({ path: shots + '/publications-historique.png', fullPage: true });
+
+  // Retour arrière : la version 1 est republiée comme version 3.
+  await page.click('#publication-1 button:has-text("Revenir à cette version")');
+  await page.waitForSelector('#publication-1 .confirm-box >> text=publiés comme une nouvelle version (n° 3)');
+  await page.screenshot({ path: shots + '/publications-retour-confirmation.png', fullPage: true });
+  await page.click('#publication-1 .confirm-box button:has-text("Annuler")');
+  if (await page.isVisible('#publication-1 .confirm-box')) fail('Annuler doit fermer la confirmation');
+  await page.click('#publication-1 button:has-text("Revenir à cette version")');
+  await page.click('button:has-text("Oui, republier la version 1")');
+  await page.waitForSelector('text=Version 3 publiée : retour au contenu de la version 1', { timeout: 8000 });
+  await page.waitForSelector('#publication-3 >> text=Retour à la version 1');
+  await page.waitForSelector('#publication-3 >> text=En place');
+  const status = (await call('GET', '/api/status')).json();
+  if (status.lastPublishedVersion !== 3) fail('Version publiée attendue : 3, obtenue : ' + status.lastPublishedVersion);
+  if ((await call('GET', '/api/rules')).json().rules.find((r) => r.id === 'ventes').templateId !== 'commercial') fail('Règles de la version 1 non rétablies');
+  if (/\b(null|undefined)\b/.test(await page.innerText('#view'))) fail('Texte « null » ou « undefined » affiché dans Publications');
+  await page.screenshot({ path: shots + '/publications-retour-arriere.png', fullPage: true });
+
+  // Petit écran : rien ne déborde horizontalement sur la page.
+  await page.setViewportSize({ width: 420, height: 800 });
+  for (const view of ['#/rules', '#/result', '#/publications']) {
+    await page.goto(base + view);
+    await page.waitForSelector('h1');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (overflow > 2) fail('Débordement horizontal sur ' + view + ' : ' + overflow + ' px');
+  }
+
+  if (errors.length) fail('Erreurs dans la console du navigateur : ' + errors.join(' | '));
+  await browser.close();
+  console.log('Parcours règles et publications : OK');
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -216,7 +216,7 @@ public static class RulesEngine
         return null;
     }
 
-    private static bool Matches(RuleTarget target, DirectoryPerson person)
+    internal static bool Matches(RuleTarget target, DirectoryPerson person)
     {
         string value = (target.Value ?? string.Empty).Trim();
         return target.Kind switch

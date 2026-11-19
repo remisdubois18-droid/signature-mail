@@ -153,41 +153,16 @@ public sealed partial class WorkspaceStore : IDisposable
         };
     }
 
-    /// <summary>Compile, signe et enregistre une nouvelle publication (version précédente + 1).</summary>
+    /// <summary>
+    /// Compile, signe et enregistre une nouvelle publication (numéro supérieur à toute version existante), avec ses
+    /// sources et ce qui a changé (WorkspaceStore.Publications.cs).
+    /// </summary>
     public async Task<PublicationSummary> PublishAsync()
     {
         await gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            WorkspaceInfo info = Info;
-            long version = info.LastPublishedVersion + 1;
-            PublicationResult result = PublicationCompiler.Compile(BuildInput(version));
-
-            string versionDir = Path.Combine(PublicationsRoot, version.ToString(CultureInfo.InvariantCulture));
-            string staging = versionDir + ".tmp-" + Guid.NewGuid().ToString("N");
-            DateTimeOffset now = DateTimeOffset.UtcNow;
-            using (ECDsa key = keys.LoadOrCreate(out string keyId))
-            {
-                PublicationCompiler.WritePackage(result, Path.Combine(staging, "package"), info.InstallationId, key, keyId, now);
-            }
-
-            var summary = new PublicationSummary
-            {
-                Version = version,
-                PublishedAtUtc = now,
-                Addresses = result.Assignments.Count,
-                Variants = result.Variants.Count,
-                WithoutSignature = result.Assignments.Count(a => a.VariantId is null),
-                Warnings = [.. result.Warnings],
-                ScheduledChanges = [.. result.ScheduledChanges],
-            };
-            File.WriteAllText(Path.Combine(staging, "summary.json"), JsonSerializer.Serialize(summary, Json));
-            Directory.Move(staging, versionDir);
-
-            info.LastPublishedVersion = version;
-            Write("workspace.json", info);
-            RecordPublishedFingerprint(version);
-            return summary;
+            return PublishLocked(null, null, null);
         }
         finally
         {
