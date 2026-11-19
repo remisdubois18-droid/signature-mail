@@ -1,0 +1,84 @@
+/* Styles propres à l'écran « Tableau de bord » (view-home.js). Le système de design commun est dans app.css. */
+
+.publish-card { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; border-left: 4px solid var(--success); }
+.publish-card.warning { border-left-color: #d18a00; }
+.publish-card-icon { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--success-soft); color: var(--success); }
+.publish-card.warning .publish-card-icon { background: var(--warning-soft); color: var(--warning); }
+.publish-card-icon .icon { width: 24px; height: 24px; }
+.publish-card-text { flex: 1; min-width: 0; }
+.publish-card-text h2 { margin: 0 0 4px; font-size: 17px; }
+.publish-card-text p { margin: 0; color: var(--muted); }
+.publish-card-actions { flex: none; }
+
+.home-stats { margin-bottom: 16px; }
+
+.home-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+.home-grid > .stack > * + * { margin-top: 16px; }
+
+/* Alertes */
+.alert-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.alert-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); }
+.alert-item p { margin: 0; flex: 1; min-width: 0; }
+.alert-item > .icon { margin-top: 1px; }
+.alert-item.danger { background: var(--danger-soft); border-color: #f5c7c2; }
+.alert-item.danger > .icon { color: var(--danger); }
+.alert-item.warning { background: var(--warning-soft); border-color: var(--warning-border); }
+.alert-item.warning > .icon { color: var(--warning); }
+.alert-item.info > .icon { color: var(--accent); }
+.alert-link { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; font-weight: 600; text-decoration: none; font-size: 13px; }
+.alert-link .icon { width: 14px; height: 14px; }
+.all-good { display: flex; align-items: center; gap: 12px; padding: 6px 2px; }
+.all-good > .icon { width: 32px; height: 32px; color: var(--success); }
+.all-good p { margin: 0; }
+
+/* Signatures temporaires */
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.timeline-item { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; }
+.timeline-item + .timeline-item { border-top: 1px solid var(--border); }
+.timeline-icon { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+.timeline-icon .icon { width: 16px; height: 16px; }
+.timeline-text { min-width: 0; }
+.timeline-text p { margin: 2px 0 0; }
+
+/* Barre de progression */
+.meter { height: 8px; border-radius: 999px; background: #e7eaef; overflow: hidden; }
+.meter-bar { height: 100%; border-radius: 999px; background: var(--success); min-width: 0; }
+
+/* Postes */
+.agent-list { list-style: none; margin: 0; padding: 0; }
+.agent-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; }
+.agent-list li + li { border-top: 1px solid var(--border); }
+.agent-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.agent-name > .icon { color: var(--muted); }
+.agent-name strong { overflow-wrap: anywhere; }
+
+/* Premiers pas */
+.checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.checklist li { display: flex; align-items: flex-start; gap: 10px; }
+.checklist a { display: grid; gap: 1px; padding: 7px 8px; border-radius: var(--radius-sm); color: var(--text); text-decoration: none; flex: 1; min-width: 0; }
+.checklist a:hover { background: var(--surface-hover); }
+.checklist-title { font-weight: 600; }
+.checklist li.done .checklist-title { color: var(--muted); text-decoration: line-through; text-decoration-color: #a5aebb; }
+.check-mark { width: 24px; height: 24px; margin-top: 7px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 12px; font-weight: 700; border: 2px solid var(--border-strong); color: var(--muted); }
+.checklist li.done .check-mark { background: var(--success); border-color: var(--success); color: #fff; }
+.check-mark .icon { width: 14px; height: 14px; stroke-width: 3; }
+
+/* Actions rapides */
+.quick-actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.quick-action { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text); text-decoration: none; font-weight: 600; background: var(--surface); }
+.quick-action:hover { border-color: var(--accent); background: var(--surface-hover); color: var(--text); }
+.quick-icon { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+.quick-icon .icon { width: 17px; height: 17px; }
+
+@media (max-width: 1100px) {
+  .home-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 640px) {
+  .publish-card { flex-wrap: wrap; align-items: flex-start; }
+  .publish-card-icon { width: 36px; height: 36px; }
+  .publish-card-text { flex-basis: calc(100% - 52px); }
+  .publish-card-actions { width: 100%; }
+  .publish-card-actions > * { flex: 1; justify-content: center; }
+  .quick-actions { grid-template-columns: 1fr; }
+}

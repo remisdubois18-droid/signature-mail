@@ -77,6 +77,8 @@ public static partial class ServerApp
         api.MapGet("/status", (WorkspaceStore store) =>
         {
             WorkspaceInfo info = store.Info;
+            OrganizationSettings settings = store.GetSettings();
+            IReadOnlyList<string>? unpublished = store.UnpublishedParts();
             return Results.Ok(new
             {
                 info.InstallationId,
@@ -86,6 +88,16 @@ public static partial class ServerApp
                 Templates = store.GetTemplates().Count,
                 Rules = store.GetRules().Count,
                 Workspace = store.Root,
+
+                // Chantier F : état de publication et paramètres utiles à la coque de la console.
+                // HasUnpublishedChanges : null si inconnu (publication antérieure à cette fonction).
+                LastPublishedAtUtc = store.LastPublishedAtUtc(),
+                HasUnpublishedChanges = unpublished is null ? (bool?)null : unpublished.Count > 0,
+                UnpublishedParts = unpublished,
+                StillDemo = store.PartsStillDemo(),
+                settings.OrganizationName,
+                settings.ConfirmBeforePublish,
+                settings.RemindUnpublished,
             });
         });
 
@@ -98,6 +110,7 @@ public static partial class ServerApp
         MapPublicationsApi(api);
         MapAgentsApi(api);
         MapGatewayApi(api);
+        MapSettingsApi(api);
     }
 
     /// <summary>Date « aaaa-mm-jj » facultative (aperçu à une date) ; invalide ou absente : aujourd'hui.</summary>

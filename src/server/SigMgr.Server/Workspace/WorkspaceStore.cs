@@ -130,16 +130,23 @@ public sealed partial class WorkspaceStore : IDisposable
     }
 
     /// <param name="today">Jour de référence (aperçu « à la date du ») ; aujourd'hui par défaut.</param>
-    public PublicationInput BuildInput(long version, DateOnly? today = null) => new()
+    public PublicationInput BuildInput(long version, DateOnly? today = null)
     {
-        InstallationId = Info.InstallationId,
-        Version = version,
-        Templates = GetTemplates(),
-        Rules = GetRules(),
-        Directory = GetDirectory().Select(r => r.ToEntry()).ToList(),
-        Today = today,
-        AssetLoader = GetAsset,
-    };
+        // Paramètres de l'organisation (WorkspaceStore.Settings.cs) : informations par défaut et fuseau horaire.
+        OrganizationSettings settings = GetSettings();
+        TimeZoneInfo zone = ResolveTimeZone(settings.TimeZone);
+        return new()
+        {
+            InstallationId = Info.InstallationId,
+            Version = version,
+            Templates = GetTemplates(),
+            Rules = GetRules(),
+            Directory = GetDirectory().Select(r => WithDefaults(r, settings).ToEntry()).ToList(),
+            Today = today ?? TodayIn(zone),
+            TimeZone = zone,
+            AssetLoader = GetAsset,
+        };
+    }
 
     /// <summary>Compile, signe et enregistre une nouvelle publication (version précédente + 1).</summary>
     public async Task<PublicationSummary> PublishAsync()
@@ -174,6 +181,7 @@ public sealed partial class WorkspaceStore : IDisposable
 
             info.LastPublishedVersion = version;
             Write("workspace.json", info);
+            RecordPublishedFingerprint(version);
             return summary;
         }
         finally

@@ -29,7 +29,7 @@ function png(width, height) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
 
-  await page.goto(base);
+  await page.goto(base + '#/result'); // l'accueil est le tableau de bord (chantier admin-ux)
   await page.waitForSelector('tbody tr');
   await page.screenshot({ path: shots + '/console-resultat.png', fullPage: true });
 
@@ -41,7 +41,7 @@ function png(width, height) {
   if (!preview.includes('Votre texte')) throw new Error('Aperçu non mis à jour');
 
   // Raccourci « Tester avec cette personne » depuis Qui reçoit quoi.
-  await page.goto(base);
+  await page.goto(base + '#/result'); // l'accueil est le tableau de bord (chantier admin-ux)
   await page.waitForSelector('tbody tr');
   await page.locator('tbody tr', { hasText: 'Bruno Leroy' }).click();
   await page.click('a:has-text("Tester avec cette personne")');
@@ -163,6 +163,7 @@ function png(width, height) {
   await page.goto(base + '#/rules');
   await page.waitForSelector('tbody tr');
   await page.click('#publish-button');
+  await page.click('dialog[open] button:has-text("Publier")'); // confirmation avant publication (chantier admin-ux)
   await page.waitForSelector('text=Version 1 publiée', { timeout: 5000 });
   await page.waitForSelector('a.button-link');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('a.button-link')]);
