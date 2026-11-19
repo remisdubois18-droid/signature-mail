@@ -35,7 +35,7 @@ function png(width, height) {
 
   await page.goto(base + '#/templates/classique');
   await page.waitForSelector('.block-card');
-  await page.selectOption('select:has(option[value="text"])', 'text');
+  await page.click('button[data-add="text"]');
   await page.waitForTimeout(900);
   const preview = await page.frameLocator('iframe.preview-frame').locator('body').innerText();
   if (!preview.includes('Votre texte')) throw new Error('Aperçu non mis à jour');
@@ -87,7 +87,7 @@ function png(width, height) {
   // Logo choisi sur le PC : envoyé à la console, taille ajustée (400×100 → 200×50), visible dans l'aperçu et la simulation.
   await page.goto(base + '#/templates/classique');
   await page.waitForSelector('.block-card');
-  await page.selectOption('select:has(option[value="image"])', 'image');
+  await page.click('button[data-add="image"]');
   const imageCard = page.locator('.block-card').last();
   await imageCard.locator('input[type="file"]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png(400, 100) });
   await page.waitForSelector('.block-card img.thumb');
