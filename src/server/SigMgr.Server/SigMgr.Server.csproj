@@ -26,6 +26,7 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <!-- Console partagée installée comme service Windows (mode serveur). -->
     <PackageReference Include="System.ServiceProcess.ServiceController" />
+    <PackageReference Include="System.DirectoryServices.Protocols" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../SigMgr.Publishing/SigMgr.Publishing.csproj" />

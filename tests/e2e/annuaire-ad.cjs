@@ -1,0 +1,156 @@
+// Parcours de l'écran Annuaire dans Chromium (chantier annuaire-ad) : recherche, ajout, modification, désactivation,
+// suppression, import avec aperçu, réglages Active Directory.
+// Usage : node tests/e2e/annuaire-ad.cjs <url-console> <dossier-captures>
+// Si SIGMGR_LDAP_TEST=hôte:port désigne l'OpenLDAP de test (tools/ldap-test-server.sh start), synchronisation réelle en plus.
+const { chromium } = require('playwright');
+
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+(async () => {
+  const [base, shots = '.'] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+  const errors = [];
+  // Les refus de validation (400 / 409) sont attendus dans ce parcours : le navigateur les signale, ce ne sont pas des erreurs.
+  page.on('console', (m) => { if (m.type() === 'error' && !/status of (400|409)/.test(m.text())) errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(e.message));
+  const rows = () => page.locator('.dir-panel tbody tr');
+  const dialog = page.locator('dialog.dir-dialog');
+
+  // 1. Liste et recherche.
+  await page.goto(base + '#/directory');
+  await page.waitForSelector('.dir-panel tbody tr');
+  check(await rows().count() === 7, 'Annuaire de démonstration : 7 personnes attendues');
+  await page.fill('.dir-search', 'ventes');
+  await page.waitForFunction(() => document.querySelectorAll('.dir-panel tbody tr').length === 2);
+  await page.fill('.dir-search', '');
+  await page.selectOption('select[aria-label="Tous les types"]', 'SharedMailbox');
+  await page.waitForFunction(() => document.querySelectorAll('.dir-panel tbody tr').length === 1);
+  await page.selectOption('select[aria-label="Tous les types"]', '');
+  await page.screenshot({ path: shots + '/annuaire-liste.png', fullPage: true });
+
+  // 2. Ajout d'une personne (adresse invalide d'abord : message clair dans la fenêtre).
+  await page.click('button:has-text("Ajouter une personne")');
+  await dialog.waitFor();
+  await page.fill('#dir-email', 'pas-une-adresse');
+  await page.click('dialog button.primary');
+  await page.waitForSelector('dialog .issues li.error');
+  await page.fill('#dir-email', 'marie.durand@exemple.fr');
+  await page.fill('#dir-f-givenName', 'Marie');
+  await page.fill('#dir-f-surname', 'Durand');
+  await page.fill('#dir-f-jobTitle', 'Comptable');
+  await page.fill('#dir-f-telephone', '+33 1 00 00 00 01');
+  await page.fill('#dir-groups', 'Finance\nSiège');
+  await page.click('dialog summary');
+  await page.click('dialog button:has-text("Ajouter un champ")');
+  await page.locator('.dir-custom input').nth(0).fill('matricule');
+  await page.locator('.dir-custom input').nth(1).fill('A-0042');
+  await page.screenshot({ path: shots + '/annuaire-fiche.png' });
+  await page.click('dialog button.primary');
+  await page.waitForSelector('.dir-panel tbody tr:has-text("Marie Durand")');
+  check(await dialog.count() === 0, 'La fenêtre devrait être fermée');
+
+  // 3. Modification.
+  await page.click('.dir-panel tbody tr:has-text("Marie Durand") button:has-text("Modifier")');
+  await dialog.waitFor();
+  check(await page.inputValue('#dir-f-jobTitle') === 'Comptable', 'Fonction non chargée');
+  await page.fill('#dir-f-jobTitle', 'Cheffe comptable');
+  await page.click('dialog button.primary');
+  await page.waitForSelector('.dir-panel tbody tr:has-text("Cheffe comptable")');
+
+  // 4. Désactivation puis suppression (fenêtre de confirmation).
+  await page.click('.dir-panel tbody tr:has-text("Marie Durand") button:has-text("Désactiver")');
+  await page.waitForSelector('.dir-panel tbody tr:has-text("Marie Durand") .pill:has-text("Désactivée")');
+  await page.click('.dir-panel tbody tr:has-text("Marie Durand") button:has-text("Supprimer")');
+  await dialog.waitFor();
+  await page.click('dialog button:has-text("Annuler")');
+  check(await rows().filter({ hasText: 'Marie Durand' }).count() === 1, 'Annuler ne doit rien supprimer');
+  await page.click('.dir-panel tbody tr:has-text("Marie Durand") button:has-text("Supprimer")');
+  await page.click('dialog button.danger:has-text("Supprimer")');
+  await page.waitForFunction(() => ![...document.querySelectorAll('.dir-panel tbody tr')].some((r) => r.textContent.includes('Marie Durand')));
+
+  // 5. Import avec aperçu : rien ne change avant validation.
+  await page.click('#dir-tab-import');
+  await page.waitForSelector('#dir-file');
+  const csv = '﻿Adresse e-mail;Prénom;Nom;Fonction;Groupes\r\nalice.martin@exemple.fr;Alice;Martin;Directrice de la communication;Communication|Siège\r\nhugo.lambert@exemple.fr;Hugo;Lambert;Comptable;Finance\r\nligne-invalide;;;;\r\n';
+  await page.setInputFiles('#dir-file', { name: 'annuaire.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await page.click('button:has-text("Voir les changements")');
+  await page.waitForSelector('.dir-counter.added');
+  check(await page.textContent('.dir-counter.added strong') === '1', 'Un ajout attendu');
+  check(await page.textContent('.dir-counter.updated strong') === '1', 'Une modification attendue');
+  check((await page.textContent('.dir-changes')).includes('Chargée de communication → Directrice de la communication'), 'Détail du changement absent');
+  await page.screenshot({ path: shots + '/annuaire-apercu-import.png', fullPage: true });
+  let status = await (await page.request.get(base + 'api/status')).json();
+  check(status.persons === 7, 'Aucune modification avant validation');
+  await page.click('button:has-text("Valider ces changements")');
+  await page.waitForSelector('.dir-panel tbody tr:has-text("Hugo Lambert")');
+  status = await (await page.request.get(base + 'api/status')).json();
+  check(status.persons === 8, '8 personnes après validation');
+
+  // 6. Active Directory : réglage invalide refusé, serveur injoignable expliqué, mot de passe jamais renvoyé.
+  await page.click('#dir-tab-ad');
+  await page.waitForSelector('#ad-server');
+  await page.check('#ad-enabled');
+  await page.fill('#ad-server', 'ldap://dc1.exemple.fr');
+  await page.fill('#ad-base', 'DC=exemple,DC=fr');
+  await page.fill('#ad-user', 'lecture-signatures@exemple.fr');
+  await page.fill('#ad-password', 'Secret-Fictif-123');
+  await page.click('button:has-text("Enregistrer les réglages")');
+  await page.waitForSelector('.dir-panel .issues li.error:has-text("Nom de serveur invalide")');
+  await page.fill('#ad-server', '127.0.0.1');
+  await page.selectOption('#ad-security', 'Ldaps');
+  await page.fill('#ad-port', '1');
+  await page.click('button:has-text("Tester la connexion")');
+  await page.waitForSelector('.dir-panel .issues li.error', { timeout: 60000 });
+  await page.click('button:has-text("Enregistrer les réglages")');
+  await page.waitForSelector('.dir-ad-status:has-text("Mot de passe enregistré")');
+  const adState = await (await page.request.get(base + 'api/directory/ad')).text();
+  check(!adState.includes('Secret-Fictif-123'), 'Le mot de passe ne doit jamais être renvoyé');
+  check(await page.inputValue('#ad-password') === '', 'Le champ mot de passe doit rester vide');
+  await page.click('summary:has-text("Réglages avancés")');
+  await page.screenshot({ path: shots + '/annuaire-active-directory.png', fullPage: true });
+
+  // 7. Synchronisation réelle avec l'OpenLDAP de test, si disponible.
+  const target = process.env.SIGMGR_LDAP_TEST;
+  if (target) {
+    const [host, port] = target.split(':');
+    await page.selectOption('#ad-flavor', 'OpenLdap');
+    await page.fill('#ad-server', host);
+    await page.selectOption('#ad-security', 'None');
+    await page.fill('#ad-port', port);
+    await page.fill('#ad-user', 'cn=lecture-signatures,ou=Comptes,dc=exemple,dc=fr');
+    await page.fill('#ad-password', 'Lecture-Test-2026!');
+    await page.fill('#ad-base', 'dc=exemple,dc=fr');
+    await page.fill('#ad-ous', 'ou=Personnel,dc=exemple,dc=fr\nou=Prestataires,dc=exemple,dc=fr');
+    await page.click('button:has-text("Tester la connexion")');
+    await page.waitForSelector('.dir-panel .ok-box:has-text("Connexion réussie : 7 personne(s)")', { timeout: 30000 });
+    await page.click('button:has-text("Enregistrer les réglages")');
+    await page.waitForSelector('.dir-ad-status:has-text("Synchronisation activée")');
+    await page.click('button:has-text("Synchroniser maintenant")');
+    await page.waitForSelector('.dir-counter.added', { timeout: 30000 });
+    await page.screenshot({ path: shots + '/annuaire-apercu-ad.png', fullPage: true });
+    await page.click('button:has-text("Valider ces changements")');
+    await page.waitForSelector('.dir-panel tbody tr .pill:has-text("appliquée")');
+    await page.click('#dir-tab-people');
+    await page.waitForSelector('.dir-panel tbody tr:has-text("Gaëlle Roux") .pill.dir-ad');
+    await page.click('.dir-panel tbody tr:has-text("Chloé Dubois") button:has-text("Modifier")');
+    await dialog.waitFor();
+    check(await page.isDisabled('#dir-f-jobTitle'), 'Fonction gérée par l\'AD : lecture seule');
+    check(await page.inputValue('#dir-f-jobTitle') === 'Directrice générale', 'Fonction reprise de l\'annuaire');
+    check(!(await page.isDisabled('#dir-kind')), 'Le type reste modifiable');
+    await page.screenshot({ path: shots + '/annuaire-fiche-ad.png' });
+    await page.click('dialog button:has-text("Annuler")');
+    console.log('   (synchronisation OpenLDAP réelle vérifiée)');
+  }
+
+  // 8. Petit écran : pas de débordement horizontal de la page.
+  await page.setViewportSize({ width: 420, height: 900 });
+  await page.goto(base + '#/directory');
+  await page.waitForSelector('.dir-panel tbody tr');
+  await page.screenshot({ path: shots + '/annuaire-mobile.png', fullPage: true });
+
+  if (errors.length) throw new Error('Erreurs dans la console du navigateur : ' + errors.join(' | '));
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -1,1 +1,43 @@
 /* Styles propres à l'écran « directory » (view-directory.js). Le système de design commun est dans app.css. */
+.dir-panel { padding-top: 16px; }
+.dir-panel > * + * { margin-top: 12px; }
+.dir-toolbar { display: grid; grid-template-columns: minmax(220px, 2fr) repeat(4, minmax(130px, 1fr)); gap: 8px; }
+.dir-search, .dir-panel input[type="search"], .dir-panel input[type="password"], .dir-dialog input[type="text"] {
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; background: #fff; width: 100%;
+}
+.dir-panel input[type="password"]:disabled, .dir-dialog input:disabled, .dir-dialog textarea:disabled, .dir-panel input:disabled { background: var(--bg); color: var(--muted); }
+.dir-name { border: none; background: none; padding: 0; font-weight: 700; color: var(--accent); text-align: left; }
+.dir-name:hover { text-decoration: underline; }
+.dir-actions { white-space: nowrap; }
+.dir-actions button + button { margin-left: 4px; }
+tr.dir-disabled td { color: var(--muted); }
+.pill.dir-ad { margin-left: 4px; background: var(--accent-soft); color: var(--accent); }
+.dir-lock { display: inline-block; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+
+.dir-dialog { border: 1px solid var(--border); border-radius: var(--radius); padding: 0; width: min(860px, calc(100vw - 32px)); max-height: calc(100vh - 32px); box-shadow: 0 12px 40px rgba(16, 24, 40, 0.25); }
+.dir-dialog::backdrop { background: rgba(16, 24, 40, 0.45); }
+.dir-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface); }
+.dir-dialog-head h2 { margin: 0; }
+.dir-dialog-body { padding: 16px 18px; }
+.dir-dialog-actions { justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--border); position: sticky; bottom: 0; background: var(--surface); }
+.dir-custom { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(160px, 2fr) auto; gap: 8px; align-items: center; }
+
+.dir-counters { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.dir-counter { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; background: #fff; display: grid; }
+.dir-counter strong { font-size: 20px; }
+.dir-counter span { color: var(--muted); font-size: 12px; }
+.dir-counter.added strong { color: var(--success); }
+.dir-counter.updated strong { color: var(--accent); }
+.dir-counter.disabled strong, .dir-counter.removed strong { color: var(--danger); }
+.pill.dir-change-added { background: var(--success-soft); color: var(--success); }
+.pill.dir-change-updated { background: var(--accent-soft); color: var(--accent); }
+.pill.dir-change-disabled, .pill.dir-change-removed { background: var(--danger-soft); color: var(--danger); }
+.dir-changes { max-height: 480px; overflow: auto; }
+.dir-ad-status p { margin: 8px 0 0; }
+.dir-advanced { margin-top: 10px; }
+
+@media (max-width: 900px) {
+  .dir-toolbar { grid-template-columns: 1fr 1fr; }
+  .dir-search { grid-column: 1 / -1; }
+  .dir-custom { grid-template-columns: 1fr; }
+}

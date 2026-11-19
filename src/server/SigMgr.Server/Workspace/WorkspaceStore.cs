@@ -37,10 +37,14 @@ public sealed partial class WorkspaceStore : IDisposable
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(PublicationsRoot);
         keys = new KeyStore(Path.Combine(Root, "keys"), machineScopeKeys);
+        MachineScopeSecrets = machineScopeKeys;
         Initialize();
     }
 
     public string Root { get; }
+
+    /// <summary>Mode serveur (service Windows) : secrets protégés par DPAPI portée machine, pas utilisateur.</summary>
+    public bool MachineScopeSecrets { get; }
 
     private string PublicationsRoot => Path.Combine(Root, "publications");
 

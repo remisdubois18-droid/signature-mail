@@ -140,7 +140,7 @@ public sealed partial class WorkspaceStore
 {
     private const int MaxAgents = 5000;
     private const int MaxAccounts = 50;
-    private const int MaxHistory = 10;
+    private const int MaxAgentHistory = 10;
     private const int MaxGroupSettings = 200;
     private const int MaxStaleHours = 720;
 
@@ -375,9 +375,9 @@ public sealed partial class WorkspaceStore
             else
             {
                 record.History.Insert(0, new AgentHistoryEntry(now, now, 1, record.AppliedVersion, summary, record.Message, record.SendCheck?.State));
-                if (record.History.Count > MaxHistory)
+                if (record.History.Count > MaxAgentHistory)
                 {
-                    record.History.RemoveRange(MaxHistory, record.History.Count - MaxHistory);
+                    record.History.RemoveRange(MaxAgentHistory, record.History.Count - MaxAgentHistory);
                 }
             }
 

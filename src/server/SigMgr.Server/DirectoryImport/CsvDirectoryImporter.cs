@@ -15,7 +15,12 @@ namespace SigMgr.Server.DirectoryImport;
 /// <param name="Message">Explication.</param>
 public sealed record ImportError(int Line, string Message);
 
-public sealed record ImportResult(IReadOnlyList<DirectoryRecord> Records, IReadOnlyList<ImportError> Errors, IReadOnlyList<string> IgnoredColumns);
+public sealed record ImportResult(IReadOnlyList<DirectoryRecord> Records, IReadOnlyList<ImportError> Errors, IReadOnlyList<string> IgnoredColumns)
+{
+    /// <summary>Données présentes dans le fichier (champs de signature et <c>groups</c>, <c>aliases</c>, <c>kind</c>, <c>enabled</c>) :
+    /// une fusion ne modifie que celles-ci.</summary>
+    public IReadOnlyList<string> Columns { get; init; } = [];
+}
 
 /// <summary>
 /// Import d'annuaire depuis un fichier CSV tel que l'exporte Excel : séparateur « ; » ou « , » détecté,
@@ -75,6 +80,7 @@ public static class CsvDirectoryImporter
             return new ImportResult([], [new ImportError(1, "Colonne « email » introuvable. Colonnes lues : " + string.Join(", ", header))], ignored);
         }
 
+        string[] columns = [.. mapping.Where(m => m is not null && m != "email").Select(m => m!).Distinct(StringComparer.OrdinalIgnoreCase)];
         var records = new List<DirectoryRecord>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int r = 1; r < rows.Count; r++)
@@ -92,10 +98,10 @@ public static class CsvDirectoryImporter
                 continue;
             }
 
-            var record = new DirectoryRecord();
+            var record = new DirectoryRecord { Source = DirectorySource.File };
             for (int c = 0; c < Math.Min(row.Count, mapping.Length); c++)
             {
-                string value = row[c].Trim();
+                string value = DirectoryCsv.UnescapeCell(row[c].Trim());
                 string? field = mapping[c];
                 if (field is null || value.Length == 0)
                 {
@@ -150,7 +156,7 @@ public static class CsvDirectoryImporter
             records.Add(record);
         }
 
-        return new ImportResult(records, errors, ignored);
+        return new ImportResult(records, errors, ignored) { Columns = columns };
     }
 
     internal static string Decode(byte[] content)
