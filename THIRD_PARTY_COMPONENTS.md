@@ -22,7 +22,7 @@ Règle complémentaire : le module de signature de la passerelle n'embarque que 
 |---|---|---|---|---|---|---|
 | HtmlSanitizer (mganss) | Assainissement du HTML « expert » des modèles (console) | 10.0.1120 | MIT | A | Notice | **Intégré** (18/11, dans `SignatureManager.exe`) |
 | AngleSharp + AngleSharp.Css | Dépendances d'HtmlSanitizer (analyse HTML et CSS) | 1.9.0 / 1.3.1 | MIT | A | Notice | **Intégrés** (18/11) |
-| MimeKit.Core | **Passerelle** : analyse et réécriture MIME, analyse d'adresses | 5.0.0 (2026-11-10) | MIT | A | Notice ; aller-retour octet pour octet **non garanti** : tests + repli sur l'original (ADR-011) | **Intégré** (dans `sigmgr-gateway` et, pour « Tester la passerelle », dans `SignatureManager.exe`) |
+| MimeKit.Core | **Passerelle** : analyse et réécriture MIME, analyse d'adresses | 5.0.0 (2026-11-10) | MIT | A | Notice ; aller-retour octet pour octet **non garanti** : tests + repli sur l'original (ADR-011) | **Intégré** (dans `sigmgr-gateway`, dans `SignatureManager.exe` pour « Tester la passerelle » et dans `SignatureManagerAgent.exe` pour le contrôle à l'envoi) |
 | MimeKit.Cryptography (+ BouncyCastle.Cryptography 2.7.0, System.Security.Cryptography.Pkcs 10.0.13) | Vérificateur DKIM indépendant des **tests** ; la signature DKIM du produit est implémentée d'après la RFC 6376 sur le RSA natif de .NET (15× plus rapide) | 5.0.0 | MIT | A | Notice | Intégré — **tests uniquement, jamais livré** |
 | dkimpy (paquet Ubuntu `python3-dkim`) | Second vérificateur DKIM indépendant (tests de bout en bout, CI) | 1.1.6 | Zlib | A | Conserver la notice en cas de redistribution des sources | Intégré — **CI uniquement** |
 | EF Core | Accès base | 10.0.14 | MIT | A | Notice | Candidat retenu |

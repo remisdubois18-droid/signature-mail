@@ -132,6 +132,9 @@ public static class Program
         watcher.Deleted += (_, _) => changed.Set();
         watcher.Renamed += (_, _) => changed.Set();
 
+        // Contrôle à l'envoi (mode strict) : suit l'agent courant, même s'il est recréé (console trouvée ailleurs).
+        AgentRunner active = runner;
+        using var guard = new OutlookSendGuard(() => active, Log);
         bool contactConsole = true;
         bool waiting = true;
         while (true)
@@ -146,11 +149,13 @@ public static class Program
                     server.Dispose();
                     server = new HttpAgentServer(serverUri, TimeSpan.FromSeconds(15));
                     runner = new AgentRunner(host, server, state, Log);
+                    active = runner;
                     Log("Console trouvée à l'adresse " + serverUri + ".");
                     report = runner.RunCycle();
                 }
 
                 Guide(report);
+                guard.Update(runner.SendCheckEnabled);
                 waiting = !report.ConsoleReached || report.AppliedVersion == 0 || report.Accounts.Count == 0
                     || report.Accounts.Any(a => a.Status == AgentAccountState.Unknown);
             }

@@ -12,6 +12,9 @@ namespace SigMgr.Agent;
 /// <summary>Résultat d'un cycle, pour l'affichage et les tests.</summary>
 public sealed record CycleReport(bool ConsoleReached, long AppliedVersion, IReadOnlyList<AgentAccountStatus> Accounts, int Corrections);
 
+/// <summary>Résultat du contrôle d'un message au moment de l'envoi : nouveau corps et images à joindre (nom → fichier).</summary>
+public sealed record OutgoingCheck(SigMgr.Gateway.ApplyOutcome Outcome, string? NewBody, IReadOnlyDictionary<string, string> Images);
+
 /// <summary>
 /// Un cycle de l'agent (CR-001) : se présenter à la console, récupérer et vérifier la dernière publication signée,
 /// installer la signature de chaque compte Outlook, remettre en place ce qui a été modifié, rendre compte.
@@ -68,7 +71,9 @@ public sealed class AgentRunner
             corrections = Apply(state, accounts, published, statuses);
         }
 
-        ApplyStrictMode(state, installedAny: statuses.Any(s => s.Status == AgentAccountState.Installed));
+        bool installedAny = statuses.Any(s => s.Status == AgentAccountState.Installed);
+        ApplyStrictMode(state, installedAny);
+        SendCheckEnabled = state.HideOtherSignatures && installedAny;
         long applied = published?.Version ?? 0;
         state.CorrectionsTotal += corrections;
         state.Save(stateDirectory);
@@ -99,6 +104,57 @@ public sealed class AgentRunner
         }
 
         log("Agent désinstallé : les réglages d'Outlook d'origine sont rétablis.");
+    }
+
+    /// <summary>Vrai quand le contrôle à l'envoi doit être actif (mode strict et signature officielle en place).</summary>
+    public bool SendCheckEnabled { get; private set; }
+
+    /// <summary>
+    /// Contrôle d'un message au moment où l'utilisateur clique sur « Envoyer » (mode strict) : la signature officielle de
+    /// l'expéditeur est remise si elle a été effacée ou remplacée par une autre. Lecture seule de l'état ; ne contacte pas
+    /// la console ; rapide (Outlook attend la réponse). <c>null</c> : rien à faire (mode strict inactif, règle « aucune
+    /// signature », expéditeur inconnu, publication indisponible).
+    /// </summary>
+    /// <param name="sender">Adresse du compte d'envoi (null : premier compte d'Outlook).</param>
+    public OutgoingCheck? CheckOutgoing(string? sender, string body, bool html)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        AgentState state = AgentState.Load(stateDirectory);
+        if (!state.HideOtherSignatures || state.PublicKey is null || store.ReadActiveVersion() is null)
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> accounts = host.AccountAddresses();
+        string? account = !string.IsNullOrWhiteSpace(sender) ? sender.Trim() : accounts.Count > 0 ? accounts[0] : null;
+        if (account is null || !store.LoadActive(Policy(state), out string? directory).IsValid || directory is null)
+        {
+            return null;
+        }
+
+        string address = state.Mappings.GetValueOrDefault(account) ?? account;
+        SigMgr.Gateway.GatewayPolicy policy = SigMgr.Gateway.GatewayPolicy.Load(directory, SigMgr.Gateway.GatewayPolicy.KeepAssetReferences);
+        SigMgr.Gateway.GatewayAssignment? assignment = policy.Find(address, clock.GetUtcNow());
+        if (assignment is null || assignment.Action != SigMgr.Gateway.GatewayAction.ApplyTemplate || assignment.VariantId is null)
+        {
+            return null;
+        }
+
+        (SigMgr.Gateway.ApplyOutcome outcome, string? newBody) = SigMgr.Gateway.SignatureApplier.CheckOutgoing(body, html, policy.Variant(assignment.VariantId), replacePersonal: true);
+        var images = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (newBody is not null && html)
+        {
+            foreach (string name in SigMgr.Signature.Core.Assets.SignatureAssets.Find(newBody))
+            {
+                string path = Path.Combine(directory, SigMgr.Signature.Core.Assets.SignatureAssets.PackageDirectory, name);
+                if (File.Exists(path))
+                {
+                    images[name] = path;
+                }
+            }
+        }
+
+        return new OutgoingCheck(outcome, newBody, images);
     }
 
     /// <summary>Message d'état affiché une seule fois tant que la situation ne change pas.</summary>

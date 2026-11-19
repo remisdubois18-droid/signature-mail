@@ -116,6 +116,11 @@ public sealed class GatewayPolicy
     public static string ResolveAssets(string html, string? assetBaseUrl)
     {
         ArgumentNullException.ThrowIfNull(html);
+        if (assetBaseUrl == KeepAssetReferences)
+        {
+            return html;
+        }
+
         if (string.IsNullOrEmpty(assetBaseUrl))
         {
             return SignatureAssets.RemoveImages(html);
@@ -124,6 +129,12 @@ public sealed class GatewayPolicy
         string prefix = assetBaseUrl.EndsWith('/') ? assetBaseUrl : assetBaseUrl + "/";
         return SignatureAssets.Rewrite(html, name => prefix + name);
     }
+
+    /// <summary>
+    /// Valeur spéciale pour <c>assetBaseUrl</c> : les références <c>asset:</c> sont gardées telles quelles (agent Outlook, qui
+    /// joint lui-même les images au message).
+    /// </summary>
+    public const string KeepAssetReferences = "asset:";
 
     /// <summary>Adresse d'hébergement des images acceptée : https (ou chemin local commençant par « / » pour la console).</summary>
     public static bool IsValidAssetBaseUrl(string? value) =>
@@ -138,7 +149,7 @@ public sealed class GatewayPolicy
     /// </summary>
     public static GatewayPolicy FromFiles(byte[] assignmentsJson, byte[] variantsJson, string? assetBaseUrl = null)
     {
-        if (assetBaseUrl is not null && !IsValidAssetBaseUrl(assetBaseUrl))
+        if (assetBaseUrl is not null && assetBaseUrl != KeepAssetReferences && !IsValidAssetBaseUrl(assetBaseUrl))
         {
             throw new ArgumentException("Adresse d'hébergement des images invalide (https://… attendu) : " + assetBaseUrl, nameof(assetBaseUrl));
         }

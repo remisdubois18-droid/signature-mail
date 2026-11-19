@@ -19,6 +19,8 @@ Vous n'avez jamais à taper votre adresse e-mail : elle est lue dans votre Outlo
    d. Quand la console affiche « Signature installée dans votre Outlook » :
       fermez complètement Outlook, rouvrez-le, cliquez sur « Nouveau message ».
    Votre signature actuelle n'est pas effacée.
+   e. Facultatif : cochez « Mode strict » pour imposer la signature (on ne peut plus en
+      choisir une autre, et si on l'efface dans un message, elle est remise à l'envoi).
 
 3. TOUT REMETTRE COMME AVANT
    Fermez la fenêtre noire de l'agent, double-cliquez sur « Retirer la signature Outlook »,

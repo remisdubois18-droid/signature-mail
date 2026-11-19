@@ -1,12 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Cœur de l'agent de poste (Outlook classique, CR-001) : logique testable hors Windows ; l'accès au registre
-       est isolé derrière IOutlookHost. Aucune dépendance tierce. -->
+       est isolé derrière IOutlookHost. Contrôle à l'envoi : même moteur que la passerelle (SigMgr.Gateway.Core,
+       donc MimeKit.Core, licence MIT). -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>SigMgr.Agent</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../shared/SigMgr.Signature.Core/SigMgr.Signature.Core.csproj" />
+    <ProjectReference Include="../../gateway/SigMgr.Gateway.Core/SigMgr.Gateway.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SigMgr.Agent.Tests" />

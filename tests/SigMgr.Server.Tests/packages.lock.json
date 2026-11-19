@@ -145,6 +145,7 @@
       "sigmgr.agent.core": {
         "type": "Project",
         "dependencies": {
+          "SigMgr.Gateway.Core": "[0.1.0, )",
           "SigMgr.Signature.Core": "[0.1.0, )"
         }
       },

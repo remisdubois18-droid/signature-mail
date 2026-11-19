@@ -992,13 +992,15 @@ function strictToggle(settings, redraw) {
   box.addEventListener('change', async () => {
     const r = await api('PUT', '/api/agents/settings', { hideOtherSignatures: box.checked });
     toast(!r.ok ? 'Réglage impossible.' : box.checked
-      ? 'Mode strict activé : vos autres signatures disparaissent de la liste d\'Outlook dans quelques secondes (rouvrez Outlook).'
+      ? 'Mode strict activé : dans quelques secondes, vos autres signatures disparaissent de la liste d\'Outlook et la signature est contrôlée à chaque envoi (rouvrez Outlook).'
       : 'Mode strict désactivé : vos autres signatures reviennent dans Outlook dans quelques secondes (rouvrez Outlook).', !r.ok);
     redraw(true);
   });
   return h('div', { class: 'strict-box stack' },
-    h('label', { class: 'check', for: 'strict-mode' }, box, h('strong', { text: 'Mode strict : empêcher de choisir une autre signature dans Outlook' })),
-    h('p', { class: 'muted small-text', text: 'Vos autres signatures sont retirées de la liste d\'Outlook : on ne peut plus les choisir. Elles ne sont pas effacées : elles sont mises de côté et reviennent quand vous décochez cette case ou retirez l\'agent. Effacer la signature à la main dans un message reste possible : c\'est la passerelle, à l\'envoi, qui la remet.' }));
+    h('label', { class: 'check', for: 'strict-mode' }, box, h('strong', { text: 'Mode strict : signature imposée dans Outlook' })),
+    h('ul', { class: 'steps muted small-text' },
+      h('li', { text: 'On ne peut plus choisir une autre signature : vos autres signatures sont retirées de la liste d\'Outlook. Elles ne sont pas effacées : elles sont mises de côté et reviennent quand vous décochez cette case ou retirez l\'agent.' }),
+      h('li', { text: 'Si quelqu\'un efface la signature dans un message (ou la remplace), elle est remise au moment de l\'envoi. Il faut que la fenêtre de l\'agent soit ouverte.' })));
 }
 
 async function renderAgents(main) {

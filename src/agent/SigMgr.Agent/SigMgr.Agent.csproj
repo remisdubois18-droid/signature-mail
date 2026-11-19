@@ -6,6 +6,8 @@
     <RootNamespace>SigMgr.Agent.Host</RootNamespace>
     <AssemblyName>SignatureManagerAgent</AssemblyName>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- Appels Windows (ole32/oleaut32) générés par LibraryImport : contrôle à l'envoi dans Outlook. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <RuntimeIdentifier Condition="'$(SigMgrRuntime)' != ''">$(SigMgrRuntime)</RuntimeIdentifier>
     <SelfContained Condition="'$(SigMgrRuntime)' != ''">true</SelfContained>

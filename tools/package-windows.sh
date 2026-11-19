@@ -34,12 +34,12 @@ cp "$OUT/publish-agent-win-x64/SignatureManagerAgent.exe" "$STAGE/"
 cp "$ROOT/deploy/windows/"*.cmd "$ROOT/deploy/windows/"*.txt "$STAGE/"
 cp "$ROOT/docs/GUIDE_DEMO_WINDOWS.md" "$STAGE/LISEZMOI.md"
 {
-  echo "Composants tiers inclus dans SignatureManager.exe"
+  echo "Composants tiers inclus dans SignatureManager.exe et SignatureManagerAgent.exe"
   echo "================================================="
   echo
   echo "- Runtime .NET 10 et ASP.NET Core (Microsoft, licence MIT) : https://github.com/dotnet/runtime, https://github.com/dotnet/aspnetcore"
   echo "- System.Security.Cryptography.ProtectedData 10.0.15 (Microsoft, licence MIT)"
-  echo "- MimeKit.Core 5.0.0 (.NET Foundation et contributeurs, licence MIT) : moteur de la passerelle pour « Tester la passerelle »"
+  echo "- MimeKit.Core 5.0.0 (.NET Foundation et contributeurs, licence MIT) : moteur de la passerelle (« Tester la passerelle » ; contrôle à l'envoi de l'agent)"
   echo "- HtmlSanitizer 10.0.1120 (Michael Ganss, licence MIT), AngleSharp 1.9.0 et AngleSharp.Css 1.3.1 (AngleSharp, licence MIT) : mode expert (HTML)"
   echo
   echo "Registre complet : docs/legal/third-party-registry.yaml dans le dépôt source."

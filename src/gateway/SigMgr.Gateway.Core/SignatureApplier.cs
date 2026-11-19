@@ -341,6 +341,50 @@ public sealed class SignatureApplier
         return new ApplyResult(outcome, detail, newBody, changes, variant.Id);
     }
 
+    /// <summary>
+    /// Contrôle d'un message au moment où l'utilisateur clique sur « Envoyer » dans Outlook (agent, mode strict) : même
+    /// logique que la passerelle, mais la signature déjà présente est reconnue avec tolérance — l'éditeur d'Outlook la
+    /// remet en forme et perd ses marqueurs : il suffit d'y retrouver 70 % des lignes de la signature officielle. Ainsi la
+    /// signature n'est jamais ajoutée deux fois ; elle est remise si elle a été effacée ou remplacée par une autre.
+    /// </summary>
+    /// <returns>Le résultat et le nouveau corps (<c>null</c> si rien ne change).</returns>
+    public static (ApplyOutcome Outcome, string? Body) CheckOutgoing(string body, bool html, GatewayVariant variant, bool replacePersonal)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(variant);
+        string zone;
+        if (html)
+        {
+            int boundary = QuoteBoundary.FindInHtml(body);
+            zone = SignatureFingerprint.CanonicalizeHtml(body[..(boundary >= 0 ? boundary : QuoteBoundary.EndOfHtmlContent(body))]).Text;
+        }
+        else
+        {
+            string normalized = body.Replace("\r\n", "\n", StringComparison.Ordinal);
+            int boundary = QuoteBoundary.FindInText(normalized);
+            zone = SignatureFingerprint.CanonicalizeText(boundary >= 0 ? normalized[..boundary] : normalized);
+        }
+
+        List<string> lines = [.. variant.PlainSignature.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')
+            .Select(SignatureFingerprint.CanonicalizeText).Where(l => l.Length >= 3)];
+        int found = lines.Count(l => zone.Contains(l, StringComparison.Ordinal));
+        if (lines.Count > 0 && found * 10 >= lines.Count * 7)
+        {
+            return (ApplyOutcome.AlreadyValid, null);
+        }
+
+        (Decision decision, string? newBody) = html ? DecideHtml(body, variant, replacePersonal) : DecideText(body, variant, replacePersonal);
+        ApplyOutcome outcome = decision switch
+        {
+            Decision.Valid => ApplyOutcome.AlreadyValid,
+            Decision.Replace => ApplyOutcome.Replaced,
+            Decision.ReplaceHandwritten => ApplyOutcome.ReplacedHandwritten,
+            Decision.ReplaceOutlookSignature => ApplyOutcome.ReplacedOutlookSignature,
+            _ => ApplyOutcome.Inserted,
+        };
+        return (outcome, newBody is null ? null : html ? newBody : newBody.Replace("\n", "\r\n", StringComparison.Ordinal));
+    }
+
     private enum Decision
     {
         Valid,

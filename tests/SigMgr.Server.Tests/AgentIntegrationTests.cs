@@ -411,4 +411,60 @@ public sealed class AgentIntegrationTests
         Assert.Equal("<p>Ancienne</p>", File.ReadAllText(Path.Combine(outlook.SignaturesDirectory, "Perso.htm")));
         Assert.False(Directory.Exists(runner.HiddenSignaturesRoot));
     }
+
+    [Fact]
+    public async Task Controle_a_l_envoi_remet_la_signature_effacee_sans_jamais_la_doubler()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        using HttpClient client = server.Client();
+        byte[] png = AssetTests.Png(150, 50);
+        string logo = (await AssetTests.Upload(client, png))["name"]!.GetValue<string>();
+        await AssetTests.AddImageToDefaultTemplate(client, "asset:" + logo);
+        await Publish(server);
+        var outlook = new FakeOutlook { Accounts = { "alice.martin@exemple.fr" } };
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+        var runner = new AgentRunner(outlook, http, StateDirectory(), _ => { });
+        runner.RunCycle();
+        const string erased = "<html><body><div class=WordSection1><p class=MsoNormal>Bonjour,<o:p></o:p></p><p class=MsoNormal>Voici le devis.<o:p></o:p></p></div></body></html>";
+
+        // Sans mode strict : aucun contrôle.
+        Assert.False(runner.SendCheckEnabled);
+        Assert.Null(runner.CheckOutgoing(null, erased, html: true));
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/agents/settings", new { hideOtherSignatures = true })).StatusCode);
+        runner.RunCycle();
+        Assert.True(runner.SendCheckEnabled);
+
+        // Signature effacée : remise, avec le logo à joindre au message.
+        OutgoingCheck check = runner.CheckOutgoing(null, erased, html: true)!;
+        Assert.Equal(SigMgr.Gateway.ApplyOutcome.Inserted, check.Outcome);
+        Assert.Contains("Voici le devis.", check.NewBody, StringComparison.Ordinal);
+        Assert.Contains("Alice Martin", check.NewBody, StringComparison.Ordinal);
+        Assert.Contains("asset:" + logo, check.NewBody, StringComparison.Ordinal);
+        Assert.Equal(png, File.ReadAllBytes(check.Images[logo]));
+
+        // Signature présente, remise en forme par Outlook (marqueurs perdus, autre mise en page) : rien n'est ajouté.
+        string installed = outlook.Html();
+        string reformatted = "<html><body><p class=MsoNormal>Bonjour,</p>" + System.Text.RegularExpressions.Regex.Replace(
+            installed[(installed.IndexOf("<body>", StringComparison.Ordinal) + 6)..installed.IndexOf("</body>", StringComparison.Ordinal)],
+            "<a name=\"sm1-[^\"]*\"></a>", string.Empty).Replace("<td", "<td class=MsoNormal", StringComparison.Ordinal) + "</body></html>";
+        Assert.DoesNotContain("sm1-b", reformatted, StringComparison.Ordinal);
+        Assert.Equal(SigMgr.Gateway.ApplyOutcome.AlreadyValid, runner.CheckOutgoing(null, reformatted, html: true)!.Outcome);
+        Assert.Null(runner.CheckOutgoing("alice.martin@exemple.fr", reformatted, html: true)!.NewBody);
+
+        // Une ligne retouchée ne déclenche pas d'ajout (tolérance) : c'est la passerelle qui rétablira, sans doublon.
+        string retouched = reformatted.Replace("Chargée de communication", "Directrice", StringComparison.Ordinal)
+            .Replace("Charg&#233;e de communication", "Directrice", StringComparison.Ordinal);
+        Assert.Equal(SigMgr.Gateway.ApplyOutcome.AlreadyValid, runner.CheckOutgoing(null, retouched, html: true)!.Outcome);
+
+        // Texte brut : signature ajoutée sous le texte, avec le séparateur « -- ».
+        OutgoingCheck text = runner.CheckOutgoing(null, "Bonjour,\r\n\r\nVoici le devis.\r\n\r\nCordialement,", html: false)!;
+        Assert.Equal(SigMgr.Gateway.ApplyOutcome.Inserted, text.Outcome);
+        Assert.Contains("Cordialement,\r\n\r\n-- \r\nAlice Martin", text.NewBody, StringComparison.Ordinal);
+        Assert.Empty(text.Images);
+
+        // Compte d'envoi inconnu de l'annuaire et sans association : rien à faire.
+        Assert.Null(runner.CheckOutgoing("inconnu@ailleurs.example", erased, html: true));
+    }
 }

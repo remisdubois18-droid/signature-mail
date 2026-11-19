@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-19) — signature remise à l'envoi dans Outlook
+- Agent, mode strict : **contrôle à l'envoi** dans Outlook classique. Au clic sur « Envoyer », si la signature officielle a été effacée ou remplacée, elle est remise (logo joint au message) ; jamais de doublon (signature reconnue même remise en forme par Outlook) ; jamais de blocage (en cas d'erreur, le message part tel quel). Abonnement à l'événement d'envoi d'Outlook depuis le processus de l'agent, interface lue dans la bibliothèque de types d'Outlook (T-43).
+- Passerelle : `SignatureApplier.CheckOutgoing` (même logique, reconnaissance tolérante) partagée avec l'agent.
+
 ### Ajouté (2026-11-18) — empêcher le changement de signature
 - Passerelle : une **ancienne signature choisie dans le menu « Signature » d'Outlook classique** (repère `_MailAutoSig` de son éditeur) est remplacée par la signature officielle, logo compris, à sa place ; prudence : repère unique dans le message, 25 lignes au plus ; désactivable avec `SIGMGR_HANDWRITTEN=keep`. Situation **« Ancienne signature choisie dans Outlook »** dans Tester la passerelle.
 - Agent : **mode strict** (case à cocher dans Postes (Outlook)) — les autres signatures sont retirées de la liste d'Outlook pour qu'on ne puisse plus les choisir ; mises de côté dans « Signatures masquées (Signature Manager) », jamais effacées, restaurées en décochant ou à la désinstallation (T-42).

@@ -92,9 +92,12 @@ Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (e
 4. **Fermez complètement Outlook, puis rouvrez-le.** Cliquez sur **Nouveau message** : votre signature est en bas. Elle est aussi utilisée quand vous répondez à un message.
 5. Facultatif — vérifier qu'elle est protégée : dans Outlook, **Fichier → Options → Courrier → Signatures**, modifiez « Signature Manager » et enregistrez. Quelques secondes plus tard, la fenêtre de l'agent indique « remise en place » : un nouveau message montre de nouveau la bonne signature.
 6. Facultatif — changer la signature : modifiez le modèle dans **Modèles** (par exemple la couleur), revenez dans **Postes (Outlook)** et cliquez de nouveau sur **Installer dans mon Outlook**, puis rouvrez Outlook.
-7. Facultatif — **empêcher de choisir une autre signature** : sous « Signature installée », cochez **Mode strict**. Quelques secondes plus tard, vos autres signatures disparaissent de la liste d'Outlook (rouvrez Outlook) : on ne peut plus choisir l'ancienne. Elles ne sont **pas effacées** : elles sont mises de côté et reviennent quand vous décochez la case ou retirez l'agent.
+7. Facultatif — **imposer la signature** : sous « Signature installée », cochez **Mode strict**, puis fermez et rouvrez Outlook.
+   - Vos autres signatures disparaissent de la liste d'Outlook : on ne peut plus choisir l'ancienne. Elles ne sont **pas effacées** : elles sont mises de côté et reviennent quand vous décochez la case ou retirez l'agent.
+   - **Contrôle à l'envoi** : la fenêtre de l'agent affiche « Contrôle à l'envoi actif ». Écrivez un message, **effacez la signature**, envoyez-vous-le : le message reçu contient la signature, et la fenêtre de l'agent indique « la signature avait été effacée, elle a été remise ». La fenêtre de l'agent doit rester ouverte.
+   - Si Outlook affiche un avertissement du type « Un programme tente d'accéder à des informations… », c'est l'agent qui lit le message au moment de l'envoi : choisissez **Autoriser**. (Cet avertissement n'apparaît normalement pas quand l'antivirus de Windows est à jour.)
 
-> **Et si quelqu'un efface la signature dans un message, ou remet son ancienne signature ?** Sur le PC, personne ne peut empêcher de modifier le texte d'un message en cours d'écriture : c'est le rôle de la **passerelle**, au moment de l'envoi. Elle remet la signature effacée, rétablit une signature modifiée et **remplace l'ancienne signature choisie dans Outlook** ou tapée à la main. Pour le voir : **Tester la passerelle**, situation **« Ancienne signature choisie dans Outlook »**.
+> **Et sur un téléphone ou sur le web ?** L'agent ne protège que l'Outlook du PC où il tourne. Pour tous les appareils, c'est la **passerelle** (sur un serveur) qui remet la signature à l'envoi, y compris l'ancienne signature choisie dans Outlook ou tapée à la main. Pour le voir : **Tester la passerelle**, situation **« Ancienne signature choisie dans Outlook »**.
 
 **Pour tout remettre comme avant** : fermez la fenêtre noire de l'agent, double-cliquez sur **Retirer la signature Outlook** (dans le même dossier), puis fermez et rouvrez Outlook. Vos réglages d'origine sont rétablis.
 
@@ -104,6 +107,7 @@ Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (e
 |---|---|
 | L'étape 1 reste « En attente de l'agent » | Vérifiez que la fenêtre noire de l'agent est ouverte et lisez son dernier message : il dit quoi faire. |
 | « Outlook classique est introuvable » | Vous utilisez peut-être le **nouvel Outlook** (interrupteur « Nouvel Outlook » en haut à droite) : il n'est pas encore pris en charge. Désactivez l'interrupteur pour revenir à Outlook classique. |
+| « Contrôle à l'envoi indisponible » dans la fenêtre de l'agent | Envoyez-moi le message affiché (avec son code) : c'est une information sur votre version d'Outlook. Le reste (signature installée, mode strict) fonctionne quand même. |
 | La signature n'apparaît pas dans Outlook | Outlook doit être **complètement** fermé puis rouvert (vérifiez qu'il n'est pas resté ouvert en bas à droite de l'écran). Sinon, double-cliquez sur **Diagnostic agent** et envoyez-moi le fichier `diagnostic-agent.txt` créé dans le dossier (il ne contient ni mot de passe ni message). |
 
 **Facultatif — Annuaire** : cliquez sur **Télécharger un fichier exemple**, ouvrez-le dans Excel, ajoutez des personnes fictives, enregistrez en CSV, puis importez-le.
