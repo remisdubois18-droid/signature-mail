@@ -33,6 +33,59 @@ public static partial class ServerApp
             .OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
             .Select(t => new { t.Id, t.Name, Blocks = t.Blocks.Count, Errors = TemplateValidator.Validate(t).Count(i => i.Severity == IssueSeverity.Error) })));
 
+        // Liste détaillée de l'écran « Modèles » : usage (règles, personnes concernées aujourd'hui) et miniature.
+        api.MapGet("/templates/overview", (WorkspaceStore store) =>
+        {
+            Dictionary<string, SignatureTemplate> templates = store.GetTemplates();
+            List<SignatureRule> rules = store.GetRules();
+            List<DirectoryRecord> directory = store.GetDirectory();
+            var people = directory.Where(p => p.Enabled && !string.IsNullOrWhiteSpace(p.Email)).Select(p => (Record: p, Entry: p.ToEntry())).ToList();
+            var decisions = people.Select(p => (p.Record, p.Entry, Decision: RulesEngine.Evaluate(rules, p.Entry.Person))).ToList();
+
+            return Results.Ok(templates.Values
+                .OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(t =>
+                {
+                    var users = decisions
+                        .Where(d => d.Decision is { Action: RuleAction.ApplyTemplate } decision && string.Equals(decision.TemplateId, t.Id, StringComparison.Ordinal))
+                        .ToList();
+                    IReadOnlyList<RenderIssue> issues = TemplateValidator.Validate(t);
+                    int errors = issues.Count(i => i.Severity == IssueSeverity.Error);
+                    string? thumbnail = null;
+                    if (errors == 0)
+                    {
+                        // Personne d'exemple : une personne qui reçoit ce modèle, sinon la première de l'annuaire.
+                        SignatureProfile sample = users.Count > 0 ? users[0].Entry.Profile
+                            : people.FirstOrDefault(p => p.Record.Kind == PersonKind.User).Entry?.Profile ?? new SignatureProfile();
+                        thumbnail = SignatureRenderer.Render(t, sample, new RenderOptions { IncludeTextSeparator = false }).Html;
+                    }
+
+                    return new
+                    {
+                        t.Id,
+                        t.Name,
+                        Blocks = TemplateValidator.CountBlocks(t),
+                        t.IsExpert,
+                        Errors = errors,
+                        Rules = rules.Where(r => string.Equals(r.TemplateId, t.Id, StringComparison.Ordinal))
+                            .OrderBy(r => r.Priority)
+                            .Select(r => new { r.Id, Name = r.Name.Length > 0 ? r.Name : r.Id, r.Enabled, r.IsTemporary }),
+                        Persons = users.Count,
+                        Thumbnail = thumbnail,
+                    };
+                }));
+        });
+
+        api.MapPut("/templates/{id}/name", async (string id, RenameTemplateRequest request, WorkspaceStore store) =>
+        {
+            if (!TryTemplateName(request.Name, out string name, out string error))
+            {
+                return Results.BadRequest(new { Message = error });
+            }
+
+            return await store.RenameTemplateAsync(id, name).ConfigureAwait(false) ? Results.Ok(new { Name = name }) : Results.NotFound();
+        });
+
         api.MapGet("/templates/{id}", (string id, WorkspaceStore store) =>
             store.GetTemplates().TryGetValue(id, out SignatureTemplate? template) ? Results.Ok(template) : Results.NotFound());
 
@@ -42,8 +95,18 @@ public static partial class ServerApp
             SignatureTemplate template = request.CopyFrom is not null && templates.TryGetValue(request.CopyFrom, out SignatureTemplate? source)
                 ? Clone(source)
                 : new SignatureTemplate { Blocks = { new TextBlock { Text = "{{displayName}}", Bold = true } } };
+            if (request.CopyFrom is not null && !templates.ContainsKey(request.CopyFrom))
+            {
+                return Results.NotFound(new { Message = "Modèle à dupliquer introuvable." });
+            }
+
+            if (!TryTemplateName(string.IsNullOrWhiteSpace(request.Name) ? "Nouveau modèle" : request.Name, out string name, out string error))
+            {
+                return Results.BadRequest(new { Message = error });
+            }
+
             template.Id = "t-" + Guid.NewGuid().ToString("N")[..8];
-            template.Name = string.IsNullOrWhiteSpace(request.Name) ? "Nouveau modèle" : request.Name.Trim();
+            template.Name = UniqueTemplateName(name, templates.Values);
             await store.SaveTemplateAsync(template).ConfigureAwait(false);
             return Results.Ok(template);
         });
@@ -55,15 +118,46 @@ public static partial class ServerApp
                 return Results.NotFound();
             }
 
+            if (!TryTemplateName(template.Name, out string name, out string error))
+            {
+                return Results.BadRequest(new { Message = error });
+            }
+
+            // Limites dures (taille) : un modèle hors limites n'est pas enregistré du tout ;
+            // les autres erreurs sont enregistrées (brouillon) et bloquent seulement la publication.
+            if (TemplateValidator.CountBlocks(template) > TemplateValidator.MaxBlocks * 2 || (template.CustomHtml?.Length ?? 0) > ExpertHtml.MaxLength * 2
+                || (template.CustomText?.Length ?? 0) > ExpertHtml.MaxLength)
+            {
+                return Results.BadRequest(new { Message = "Modèle trop volumineux : retirez des blocs ou raccourcissez le HTML." });
+            }
+
             template.Id = id;
+            template.Name = name;
             await store.SaveTemplateAsync(template).ConfigureAwait(false);
             return Results.Ok(new { Issues = TemplateValidator.Validate(template) });
         });
 
         api.MapDelete("/templates/{id}", async (string id, WorkspaceStore store) =>
-            await store.DeleteTemplateAsync(id).ConfigureAwait(false)
-                ? Results.Ok()
-                : Results.Conflict(new { Message = "Ce modèle est utilisé par une règle : modifiez d'abord les règles." }));
+        {
+            if (!store.GetTemplates().ContainsKey(id))
+            {
+                return Results.NotFound();
+            }
+
+            if (await store.DeleteTemplateAsync(id).ConfigureAwait(false))
+            {
+                return Results.Ok();
+            }
+
+            string[] users = store.GetRules().Where(r => string.Equals(r.TemplateId, id, StringComparison.Ordinal))
+                .Select(r => "« " + (r.Name.Length > 0 ? r.Name : r.Id) + " »").ToArray();
+            return Results.Conflict(new
+            {
+                Message = (users.Length == 1 ? "Ce modèle est utilisé par la règle " : "Ce modèle est utilisé par les règles ")
+                    + string.Join(", ", users) + " : choisissez un autre modèle dans ces règles avant de le supprimer.",
+                Rules = users,
+            });
+        });
 
         // Images envoyées depuis le PC (PNG, JPG, GIF ; 1 Mo au plus).
         api.MapPost("/assets", async (HttpRequest request, WorkspaceStore store) =>
@@ -142,4 +236,49 @@ public static partial class ServerApp
             return Results.Ok(new { Ok = true, rendered.Html, rendered.Text, Issues = issues, rendered.Warnings, PersonId = person?.Id });
         });
     }
+
+    public const int MaxTemplateNameLength = 80;
+
+    /// <summary>Nom de modèle : obligatoire, 80 caractères au plus, sans caractère de contrôle.</summary>
+    private static bool TryTemplateName(string? raw, out string name, out string error)
+    {
+        name = (raw ?? string.Empty).Trim();
+        error = string.Empty;
+        if (name.Length == 0)
+        {
+            error = "Donnez un nom au modèle.";
+        }
+        else if (name.Length > MaxTemplateNameLength)
+        {
+            error = $"Nom trop long ({MaxTemplateNameLength} caractères au plus).";
+        }
+        else if (name.Any(char.IsControl))
+        {
+            error = "Le nom contient des caractères non autorisés.";
+        }
+
+        return error.Length == 0;
+    }
+
+    /// <summary>« Copie de X », puis « Copie de X (2) »… si le nom est déjà pris.</summary>
+    private static string UniqueTemplateName(string name, IEnumerable<SignatureTemplate> existing)
+    {
+        var taken = existing.Select(t => t.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        if (!taken.Contains(name))
+        {
+            return name;
+        }
+
+        for (int i = 2; ; i++)
+        {
+            string suffix = " (" + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+            string candidate = (name.Length + suffix.Length > MaxTemplateNameLength ? name[..(MaxTemplateNameLength - suffix.Length)] : name) + suffix;
+            if (!taken.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
+    }
+
+    public sealed record RenameTemplateRequest(string? Name);
 }
