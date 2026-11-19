@@ -1,1 +1,55 @@
-/* Styles propres à l'écran « agents » (view-agents.js). Le système de design commun est dans app.css. */
+/* Styles propres à l'écran « Postes » (view-agents.js). Le système de design commun est dans app.css. */
+
+.pill.error { background: var(--danger-soft); color: var(--danger); }
+
+/* Alertes en tête : un bouton par type d'alerte (filtre le tableau). */
+.fleet-alerts h2 { margin: 0; }
+.fleet-alert-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.fleet-alert-list li { border-radius: 6px; padding: 6px 10px; }
+.fleet-alert-list li.error { background: var(--danger-soft); }
+.fleet-alert-list li.warning { background: var(--warning-soft); }
+.link-button { border: none; background: none; padding: 0; font-weight: 600; text-align: left; text-decoration: underline; cursor: pointer; }
+.fleet-alert-list li.error .link-button { color: var(--danger); }
+.fleet-alert-list li.warning .link-button { color: var(--warning); }
+
+/* Chiffres clés du parc. */
+.fleet-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.fleet-tile { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 2px; }
+.fleet-tile strong { font-size: 22px; }
+.fleet-tile span { color: var(--muted); font-size: 13px; }
+.fleet-tile.ok strong { color: var(--success); }
+.fleet-tile.warning strong { color: var(--warning); }
+.fleet-tile.error strong { color: var(--danger); }
+
+/* Recherche, filtre, export. */
+.fleet-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fleet-toolbar select { width: auto; }
+.fleet-search { flex: 1 1 260px; min-width: 0; }
+.fleet-search input { width: 100%; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; background: #fff; font: inherit; }
+
+/* Tableau du parc : tri par en-tête, ligne marquée selon l'état. */
+.fleet-table th { padding: 0; white-space: nowrap; }
+.sort-button { border: none; background: none; width: 100%; text-align: left; padding: 8px 10px; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+.sort-button:hover { color: var(--accent); }
+.fleet-table td { font-size: 13px; }
+.fleet-table tr.health-error td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
+.fleet-table tr.health-warning td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
+.fleet-link { font-weight: 600; color: var(--accent); white-space: nowrap; }
+.fleet-alert-text { color: var(--muted); max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fleet-table .pill { white-space: nowrap; }
+.fleet-settings input.narrow-input { width: 90px; }
+.fleet-settings .row select { width: auto; max-width: 100%; }
+.fleet-settings .row label { margin: 0; }
+
+/* Fiche d'un poste. */
+.back-link { display: inline-block; margin-bottom: 8px; color: var(--accent); }
+.agent-facts { display: grid; grid-template-columns: minmax(160px, max-content) 1fr; gap: 6px 16px; margin: 0; }
+.agent-facts dt { color: var(--muted); font-weight: 600; }
+.agent-facts dd { margin: 0; }
+.fleet-settings > summary, .trial-fold > summary { font-size: 15px; }
+.fleet-settings h3 { margin: 8px 0 0; font-size: 15px; }
+
+@media (max-width: 700px) {
+  .agent-facts { grid-template-columns: 1fr; }
+  .agent-facts dd { margin-bottom: 6px; }
+}

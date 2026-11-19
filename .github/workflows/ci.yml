@@ -126,6 +126,10 @@ jobs:
             if ((Get-Content $htm -Raw -Encoding utf8) -notmatch 'Alice Martin') { throw 'Signature non remise en place.' }
             $agents = Invoke-RestMethod 'http://127.0.0.1:5099/api/agents'
             if ($agents.agents[0].statuses[0].status -ne 'Installed' -or $agents.agents[0].appliedVersion -ne 1) { throw 'État du poste non remonté à la console.' }
+            # Compte rendu enrichi (gestion des postes) : version de l'agent, contrôle à l'envoi, fiche avec historique, aucune alerte.
+            if (-not $agents.agents[0].agentVersion -or $agents.agents[0].sendCheck.state -ne 'Inactive' -or $agents.agents[0].health -ne 'ok') { throw 'Compte rendu enrichi du poste absent.' }
+            $fiche = Invoke-RestMethod ('http://127.0.0.1:5099/api/agents/' + $agents.agents[0].agentId)
+            if ($fiche.history.Count -lt 1) { throw 'Historique du poste absent.' }
             & app\SignatureManagerAgent.exe --diagnostic --etat $agentState | Out-Host
             & app\SignatureManagerAgent.exe --desinstaller --etat $agentState | Out-Host
             if (Test-Path $htm) { throw 'Signature non retirée à la désinstallation.' }
