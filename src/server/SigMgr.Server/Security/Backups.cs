@@ -196,25 +196,40 @@ public sealed class DailyBackupService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromHours(1));
-        do
+        try
+        {
+            do
+            {
+                await RunOnceAsync().ConfigureAwait(false);
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException)
+        {
+            // arrêt de la console
+        }
+    }
+
+    private async Task RunOnceAsync()
+    {
+        try
+        {
+            if (backups.LastAutomatic() is not { } last || DateTimeOffset.UtcNow - last > TimeSpan.FromHours(24))
+            {
+                BackupInfo created = await backups.CreateAsync(automatic: true).ConfigureAwait(false);
+                store.Audit("sauvegarde", "automatique", created.Name);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
         {
             try
             {
-                if (backups.LastAutomatic() is not { } last || DateTimeOffset.UtcNow - last > TimeSpan.FromHours(24))
-                {
-                    BackupInfo created = await backups.CreateAsync(automatic: true).ConfigureAwait(false);
-                    store.Audit("sauvegarde", "automatique", created.Name);
-                }
-            }
-            catch (IOException ex)
-            {
                 store.Audit("sauvegarde-erreur", "automatique", ex.Message);
             }
-            catch (UnauthorizedAccessException ex)
+            catch (Exception audit) when (audit is IOException or UnauthorizedAccessException)
             {
-                store.Audit("sauvegarde-erreur", "automatique", ex.Message);
+                // journal indisponible (console en cours d'arrêt)
             }
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
     }
 }
