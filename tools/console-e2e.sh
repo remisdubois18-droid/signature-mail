@@ -10,6 +10,8 @@ mkdir -p "$SHOTS"
 WORK="$(mktemp -d)"
 trap 'pkill -f "$WORK/server/SignatureManager.dll" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
 dotnet build "$ROOT/src/server/SigMgr.Server" -c Release -nologo -v q -o "$WORK/server" > "$WORK/build.log" || { cat "$WORK/build.log"; exit 1; }
+# Parcours qui lancent leur propre console (mode serveur) : chemin de la console construite.
+export SIGMGR_SERVER_DLL="$WORK/server/SignatureManager.dll"
 
 FILES=("$@")
 if [ ${#FILES[@]} -eq 0 ]; then FILES=("$ROOT"/tests/e2e/*.cjs); fi

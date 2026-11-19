@@ -1,0 +1,17 @@
+/* Styles de l'écran « Administration » (view-admins.js), mode serveur uniquement. */
+.admin-page { max-width: 980px; }
+.admin-field { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.admin-field input { font-weight: 400; width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.command-box { margin: 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; word-break: break-all; }
+.command-text { font-family: Consolas, "Courier New", monospace; font-size: 12px; word-break: break-all; }
+.admin-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+.admin-facts dt { color: var(--muted); font-weight: 600; }
+.admin-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.reset-form { flex-basis: 100%; }
+.reset-form input { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; }
+@media (max-width: 700px) {
+  .admin-facts { grid-template-columns: 1fr; }
+}
+.admin-page, .admin-page > .card { min-width: 0; }
+.admin-page .table-wrap { overflow-x: auto; max-width: 100%; }
+.admin-page .table-wrap table { min-width: 520px; }

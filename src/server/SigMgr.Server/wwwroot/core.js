@@ -50,7 +50,8 @@ export function h(tag, props = {}, ...children) {
 
 export async function api(method, path, body, raw = false) {
   const options = { method, headers: {} };
-  if (method !== 'GET') options.headers[CSRF_HEADER] = '1';
+  // Jeton anti-CSRF : « 1 » en mode poste, jeton de la session en console partagée (chantier console-partagee).
+  if (method !== 'GET') options.headers[CSRF_HEADER] = (await session()).csrf || '1';
   if (body !== undefined) {
     if (raw) {
       options.body = body;
@@ -63,6 +64,7 @@ export async function api(method, path, body, raw = false) {
   const text = await response.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { message: text }; }
+  if (response.status === 401 && data && data.login === true) sessionExpired();
   return { ok: response.ok, status: response.status, data };
 }
 
@@ -156,9 +158,10 @@ export async function refreshStatus() {
 
 export async function loadAll() {
   const [directory, templates, rules] = await Promise.all([api('GET', '/api/directory'), api('GET', '/api/templates'), api('GET', '/api/rules')]);
-  state.directory = directory.data || [];
-  state.templates = templates.data || [];
-  state.rules = (rules.data && rules.data.rules) || [];
+  // Réponses refusées (session expirée en console partagée) : listes vides, l'écran de connexion s'affiche.
+  state.directory = Array.isArray(directory.data) ? directory.data : [];
+  state.templates = Array.isArray(templates.data) ? templates.data : [];
+  state.rules = (rules.data && Array.isArray(rules.data.rules)) ? rules.data.rules : [];
 }
 
 export function isoToday() {
@@ -192,4 +195,21 @@ export async function navigate() {
   await loadAll();
   await registry[view](main, arg ? decodeURIComponent(arg) : undefined);
   main.focus();
+}
+
+// --- chantier console-partagee ---
+// Session de la console : mode poste (sans identifiant) ou console partagée (administrateur connecté, jeton anti-CSRF).
+let sessionPromise = null;
+export function session() {
+  if (!sessionPromise) {
+    sessionPromise = fetch('/api/session', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : { mode: 'poste' }))
+      .catch(() => ({ mode: 'poste' }));
+  }
+  return sessionPromise;
+}
+
+// Session expirée (console partagée) : écran de connexion par-dessus la page.
+function sessionExpired() {
+  import('./view-login.js').then((m) => m.showLogin({ expired: true, setupRequired: false })).catch(() => {});
 }
