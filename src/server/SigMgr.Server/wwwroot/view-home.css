@@ -1,5 +1,8 @@
 /* Styles propres à l'écran « Tableau de bord » (view-home.js). Le système de design commun est dans app.css. */
 
+/* La carte « publication » du tableau de bord remplace le bandeau « modifications non publiées ». */
+body[data-view="home"] .unpublished-banner { display: none !important; }
+
 .publish-card { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; border-left: 4px solid var(--success); }
 .publish-card.warning { border-left-color: #d18a00; }
 .publish-card-icon { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--success-soft); color: var(--success); }

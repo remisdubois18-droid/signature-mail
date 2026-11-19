@@ -184,6 +184,7 @@ export async function navigate() {
   const view = registry[name] ? name : fallback;
   const detail = arg ? decodeURIComponent(arg) : undefined;
   state.currentView = view;
+  document.body.dataset.view = view;
   document.querySelectorAll('.nav-item').forEach((b) => {
     if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
