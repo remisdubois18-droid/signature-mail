@@ -78,12 +78,15 @@ internal sealed partial class OutlookSendGuard : IDisposable
 
     public void Dispose() => Detach();
 
+    /// <summary>Vrai quand l'agent est abonné à l'envoi dans Outlook.</summary>
+    public bool Attached => application is not null;
+
     private void Attach()
     {
-        object? app = ActiveOutlook();
+        object? app = ActiveOutlook(out string detail);
         if (app is null)
         {
-            Notice("Contrôle à l'envoi en attente : il démarrera dès qu'Outlook sera ouvert.");
+            Notice("Contrôle à l'envoi en attente : " + detail);
             return;
         }
 
@@ -237,22 +240,96 @@ internal sealed partial class OutlookSendGuard : IDisposable
         }
     }
 
-    /// <summary>Outlook en cours d'exécution (jamais démarré par l'agent), ou <c>null</c>.</summary>
-    private static object? ActiveOutlook()
+    /// <summary>
+    /// Outlook en cours d'exécution, ou <c>null</c> (avec la raison). Jamais démarré par l'agent. Les applications Office
+    /// ne s'inscrivent pas toujours tout de suite dans la table des objets actifs de Windows : si Outlook tourne dans la
+    /// session sans y être inscrit, on le rejoint par création COM (Outlook n'a qu'une instance : c'est celle qui est ouverte).
+    /// </summary>
+    private static object? ActiveOutlook(out string detail)
     {
-        if (CLSIDFromProgID("Outlook.Application", out Guid clsid) != 0
-            || GetActiveObject(in clsid, IntPtr.Zero, out IntPtr unknown) != 0 || unknown == IntPtr.Zero)
+        int hr = CLSIDFromProgID("Outlook.Application", out Guid clsid);
+        if (hr != 0)
         {
+            detail = "Outlook n'est pas enregistré sur ce PC (code " + Code(hr) + ").";
+            return null;
+        }
+
+        hr = GetActiveObject(in clsid, IntPtr.Zero, out IntPtr unknown);
+        if (hr == 0 && unknown != IntPtr.Zero)
+        {
+            try
+            {
+                detail = "Outlook rejoint.";
+                return Marshal.GetObjectForIUnknown(unknown);
+            }
+            finally
+            {
+                Marshal.Release(unknown);
+            }
+        }
+
+        if (!OutlookRunning())
+        {
+            detail = "il démarrera dès qu'Outlook sera ouvert.";
             return null;
         }
 
         try
         {
-            return Marshal.GetObjectForIUnknown(unknown);
+            Type type = Type.GetTypeFromProgID("Outlook.Application", throwOnError: true)!;
+            detail = "Outlook rejoint (création COM).";
+            return Activator.CreateInstance(type);
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or TypeLoadException or InvalidOperationException)
+        {
+            detail = "Outlook est ouvert mais refuse la connexion de l'agent (codes " + Code(hr) + " / " + Code(ex.HResult)
+                + ") — Outlook ou l'agent est-il lancé « en tant qu'administrateur » ?";
+            return null;
+        }
+    }
+
+    /// <summary>Outlook ouvert dans la session de l'utilisateur (même session que l'agent).</summary>
+    private static bool OutlookRunning()
+    {
+        int session = System.Diagnostics.Process.GetCurrentProcess().SessionId;
+        foreach (System.Diagnostics.Process process in System.Diagnostics.Process.GetProcessesByName("OUTLOOK"))
+        {
+            using (process)
+            {
+                if (process.SessionId == session)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string Code(int hr) => "0x" + hr.ToString("X8", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Diagnostic : Outlook joignable et événement d'envoi trouvé ? (sans s'abonner).</summary>
+    public static string Probe()
+    {
+        object? app = ActiveOutlook(out string detail);
+        if (app is null)
+        {
+            return "non connecté — " + detail;
+        }
+
+        try
+        {
+            return FindItemSend(app) is (Guid iid, int dispid)
+                ? "prêt — " + detail + " Événement d'envoi trouvé (interface " + iid.ToString("B") + ", n° " + dispid.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")."
+                : "événement d'envoi introuvable dans la bibliothèque de types d'Outlook.";
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
+        {
+            return "erreur en lisant la bibliothèque de types d'Outlook (" + ex.GetType().Name + " " + Code(ex.HResult) + ").";
         }
         finally
         {
-            Marshal.Release(unknown);
+            Marshal.FinalReleaseComObject(app);
         }
     }
 

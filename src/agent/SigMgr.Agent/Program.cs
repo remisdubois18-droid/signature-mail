@@ -157,7 +157,9 @@ public static class Program
                 Guide(report);
                 guard.Update(runner.SendCheckEnabled);
                 waiting = !report.ConsoleReached || report.AppliedVersion == 0 || report.Accounts.Count == 0
-                    || report.Accounts.Any(a => a.Status == AgentAccountState.Unknown);
+                    || report.Accounts.Any(a => a.Status == AgentAccountState.Unknown)
+                    // Outlook pas encore rejoint : nouvel essai rapide (un envoi pourrait sinon échapper au contrôle).
+                    || (runner.SendCheckEnabled && !guard.Attached);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -200,6 +202,33 @@ public static class Program
             + " ; réponses = " + (host.GetMailSetting(AgentRunner.ReplySignatureSetting) ?? "(non définie)"));
         Console.WriteLine("  Console                  : " + serverUri);
         Console.WriteLine("  Dossier de l'agent       : " + state);
+        AgentState saved = AgentState.Load(state);
+        Console.WriteLine("  Mode strict              : " + (saved.HideOtherSignatures ? "oui" : "non") + " ; signatures installées : "
+            + (saved.Installed.Count == 0 ? "aucune" : string.Join(", ", saved.Installed.Select(i => i.Name))));
+        Console.WriteLine("  Contrôle à l'envoi       : " + OutlookSendGuard.Probe());
+        Console.WriteLine("  Agent lancé en administrateur : " + (Environment.IsPrivilegedProcess ? "oui" : "non"));
+
+        // Dernières lignes du journal de l'agent (sans contenu de message).
+        string journal = Path.Combine(state, "agent.log");
+        if (File.Exists(journal))
+        {
+            Console.WriteLine();
+            Console.WriteLine("Dernières lignes du journal de l'agent :");
+            try
+            {
+                using var stream = new FileStream(journal, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                foreach (string line in reader.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).TakeLast(40))
+                {
+                    Console.WriteLine("  " + line);
+                }
+            }
+            catch (IOException ex)
+            {
+                Console.WriteLine("  (journal illisible pour l'instant : " + ex.Message + ")");
+            }
+        }
+
         return 0;
     }
 
