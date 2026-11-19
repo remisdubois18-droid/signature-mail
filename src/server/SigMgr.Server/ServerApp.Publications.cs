@@ -41,7 +41,48 @@ public static partial class ServerApp
             }
         });
 
-        api.MapGet("/publications", (WorkspaceStore store) => Results.Ok(store.GetPublications()));
+        // Historique détaillé : mêmes champs que le résumé, plus l'origine (retour arrière) et ce qui a changé.
+        api.MapGet("/publications", (WorkspaceStore store) => Results.Ok(store.GetPublicationHistory()));
+
+        // Modifications enregistrées mais pas encore publiées, et adresses dont la signature changera.
+        api.MapGet("/publications/pending", (WorkspaceStore store) =>
+        {
+            long last = store.Info.LastPublishedVersion;
+            PublicationChanges? changes = store.GetPendingChanges();
+            AssignmentDiff? addresses = null;
+            bool ok = TryCompileDraft(store, null, out PublicationResult? draft, out IReadOnlyList<PublicationIssue> issues);
+            if (ok && last > 0 && store.PublishedAssignments(last) is { } published)
+            {
+                addresses = PublicationComparer.Compare(published, draft!.Assignments, WorkspaceStore.MaxListedChanges);
+            }
+
+            return Results.Ok(new
+            {
+                LastPublishedVersion = last,
+                HasUnpublishedChanges = store.HasUnpublishedChanges(),
+                Changes = changes,
+                Addresses = addresses,
+                CanPublish = ok,
+                Issues = issues,
+            });
+        });
+
+        // Retour arrière : republie les modèles et règles d'une ancienne version comme NOUVELLE version.
+        api.MapPost("/publications/{version:long}/restore", async (long version, WorkspaceStore store) =>
+        {
+            try
+            {
+                return Results.Ok(await store.RestorePublicationAsync(version).ConfigureAwait(false));
+            }
+            catch (PublicationRestoreException ex)
+            {
+                return Results.Conflict(new { ex.Message });
+            }
+            catch (PublicationException ex)
+            {
+                return Results.BadRequest(new { ex.Message, ex.Issues });
+            }
+        });
 
         api.MapGet("/publications/{version:long}/kit", (long version, WorkspaceStore store) =>
             store.BuildGatewayKit(version) is { } kit

@@ -35,16 +35,31 @@ public static partial class ServerApp
             return Results.Ok(new { Rules = rules.OrderBy(r => r.Priority), Issues = RulesEngine.Validate(rules, store.GetTemplates().Keys.ToHashSet(StringComparer.Ordinal)) });
         });
 
-        api.MapPut("/rules", async (List<SignatureRule> rules, WorkspaceStore store) =>
+        api.MapPut("/rules", async (List<SignatureRule>? rules, WorkspaceStore store) =>
         {
-            foreach (SignatureRule rule in rules.Where(r => string.IsNullOrWhiteSpace(r.Id)))
+            if (CheckRules(rules) is { } problem)
             {
-                rule.Id = "r-" + Guid.NewGuid().ToString("N")[..8];
+                return Results.BadRequest(new { Message = problem });
+            }
+
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (SignatureRule rule in rules!)
+            {
+                // Règle nouvelle ou dupliquée dans la console : nouvel identifiant.
+                if (string.IsNullOrWhiteSpace(rule.Id) || !ids.Add(rule.Id))
+                {
+                    rule.Id = "r-" + Guid.NewGuid().ToString("N")[..8];
+                    ids.Add(rule.Id);
+                }
+
+                rule.Name = rule.Name.Trim();
             }
 
             await store.SaveRulesAsync(rules).ConfigureAwait(false);
             return Results.Ok(new { Rules = rules.OrderBy(r => r.Priority), Issues = RulesEngine.Validate(rules, store.GetTemplates().Keys.ToHashSet(StringComparer.Ordinal)) });
         });
+
+        MapRulesExplanationApi(api);
 
         api.MapGet("/assignments", (string? date, WorkspaceStore store) =>
         {
@@ -82,5 +97,296 @@ public static partial class ServerApp
             PublishedVariant? variant = result!.VariantFor(address);
             return variant is null ? Results.Ok(new { Ok = true, Html = (string?)null, Text = (string?)null }) : Results.Ok(new { Ok = true, variant.Html, variant.Text });
         });
+    }
+
+    /// <summary>Nombre maximal de règles et d'exceptions acceptées (validation stricte des entrées).</summary>
+    public const int MaxRules = 500;
+
+    public const int MaxExclusionsPerRule = 200;
+
+    public sealed record CoverageRequest(List<SignatureRule>? Rules, string? Date);
+
+    private static void MapRulesExplanationApi(RouteGroupBuilder api)
+    {
+        // « Pour qui cette règle s'applique » : calculé sur les règles telles qu'affichées (brouillon non enregistré).
+        api.MapPost("/rules/coverage", (CoverageRequest request, WorkspaceStore store) =>
+        {
+            if (CheckRules(request.Rules) is { } problem)
+            {
+                return Results.BadRequest(new { Message = problem });
+            }
+
+            List<SignatureRule> draft = request.Rules!;
+            // Identifiants internes uniques (règles nouvelles sans identifiant), ordre d'évaluation inchangé.
+            var rules = draft.Select((r, i) => Copy(r, (r.Id ?? string.Empty) + "\u0001" + i.ToString("D4", System.Globalization.CultureInfo.InvariantCulture))).ToList();
+            DateOnly on = ParseDate(request.Date) ?? DateOnly.FromDateTime(DateTime.Now);
+            Dictionary<string, DirectoryRecord> people = PeopleById(store);
+            IReadOnlyList<RuleCoverage> coverage = RulesExplainer.Coverage(rules, store.GetDirectory().Select(p => p.ToEntry().Person), on);
+            Dictionary<string, int> position = RulesExplainer.EvaluationOrder(rules).Select((r, i) => (r.Id, i)).ToDictionary(p => p.Id, p => p.i + 1, StringComparer.Ordinal);
+
+            object Person(string id) => new { Id = id, Name = people.TryGetValue(id, out DirectoryRecord? p) ? p.DisplayName : id, Email = people.TryGetValue(id, out DirectoryRecord? q) ? q.Email : string.Empty };
+            int Index(string? internalId) => internalId is null ? -1 : int.Parse(internalId[(internalId.LastIndexOf('\u0001') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+            string? NameOf(string? internalId) => internalId is null ? null : RuleLabel(draft[Index(internalId)]);
+
+            return Results.Ok(coverage.Select(c => new
+            {
+                Index = Index(c.RuleId),
+                Position = position[c.RuleId],
+                c.Active,
+                Applied = c.Applied.Select(Person),
+                Shadowed = c.Shadowed.Select(s => new { Person = Person(s.PersonId), DecidedByIndex = s.DecidedByRuleId is null ? -1 : Index(s.DecidedByRuleId), DecidedBy = NameOf(s.DecidedByRuleId) }),
+                Excluded = c.Excluded.Select(Person),
+            }).OrderBy(c => c.Index));
+        });
+
+        // « Pourquoi cette personne reçoit cette signature » : règles enregistrées, à la date demandée.
+        api.MapGet("/rules/explain", (string? address, string? date, WorkspaceStore store) =>
+        {
+            string wanted = (address ?? string.Empty).Trim();
+            DirectoryRecord? record = store.GetDirectory().FirstOrDefault(p =>
+                string.Equals(p.Email.Trim(), wanted, StringComparison.OrdinalIgnoreCase)
+                || p.Aliases.Any(a => string.Equals(a.Trim(), wanted, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(p.Id, wanted, StringComparison.Ordinal));
+            if (wanted.Length == 0 || record is null)
+            {
+                return Results.NotFound(new { Message = "Personne introuvable dans l'annuaire." });
+            }
+
+            DateOnly on = ParseDate(date) ?? DateOnly.FromDateTime(DateTime.Now);
+            List<SignatureRule> rules = store.GetRules();
+            Dictionary<string, SignatureTemplate> templates = store.GetTemplates();
+            DirectoryPerson person = record.ToEntry().Person;
+            IReadOnlyList<RuleTraceStep> trace = RulesExplainer.Explain(rules, person, on);
+            Dictionary<string, SignatureRule> byId = rules.Where(r => !string.IsNullOrEmpty(r.Id)).GroupBy(r => r.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            string name = record.DisplayName;
+
+            var steps = trace.Select(step =>
+            {
+                SignatureRule rule = byId.TryGetValue(step.RuleId, out SignatureRule? r) ? r : new SignatureRule { Id = step.RuleId };
+                return new
+                {
+                    step.RuleId,
+                    RuleName = RuleLabel(rule),
+                    step.Position,
+                    step.Status,
+                    Signature = SignatureLabel(rule, templates),
+                    Text = StepText(step, rule, name),
+                };
+            }).ToList();
+
+            RuleTraceStep? applied = trace.FirstOrDefault(s => s.Status == RuleTraceStatus.Applied);
+            string summary;
+            if (!record.Enabled)
+            {
+                summary = name + " est désactivé(e) dans l'annuaire : aucune signature n'est publiée pour cette personne.";
+            }
+            else if (applied is null)
+            {
+                summary = "Aucune règle ne concerne " + name + " à cette date : ajoutez une règle « Tous les utilisateurs ».";
+            }
+            else
+            {
+                SignatureRule rule = byId[applied.RuleId];
+                string reason = TargetReason(rule.Target, name);
+                summary = rule.Action == RuleAction.NoSignature
+                    ? name + " ne reçoit aucune signature à cause de la règle n° " + applied.Position + " « " + RuleLabel(rule) + " » : " + reason + "."
+                    : name + " reçoit la signature « " + SignatureLabel(rule, templates) + " » grâce à la règle n° " + applied.Position + " « " + RuleLabel(rule) + " » : " + reason
+                        + (applied.Position > 1 ? ", et aucune règle placée avant elle ne la concerne." : ".");
+            }
+
+            return Results.Ok(new
+            {
+                Person = new { record.Id, Name = name, record.Email, record.Groups, record.Enabled },
+                Date = on,
+                RuleId = applied?.RuleId,
+                Summary = summary,
+                Steps = steps,
+            });
+        });
+
+        // Export « qui reçoit quoi » (tableur) avec les mêmes filtres que l'écran.
+        api.MapGet("/assignments/export", (string? date, string? q, string? template, string? rule, WorkspaceStore store) =>
+        {
+            DateOnly on = ParseDate(date) ?? DateOnly.FromDateTime(DateTime.Now);
+            if (!TryCompileDraft(store, on, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues))
+            {
+                return Results.BadRequest(new { Message = "Export impossible : corrigez d'abord les erreurs signalées.", Issues = issues });
+            }
+
+            Dictionary<string, DirectoryRecord> people = PeopleById(store);
+            Dictionary<string, SignatureRule> rules = store.GetRules().Where(r => !string.IsNullOrEmpty(r.Id)).GroupBy(r => r.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            Dictionary<string, SignatureTemplate> templates = store.GetTemplates();
+            string search = (q ?? string.Empty).Trim();
+            var csv = new System.Text.StringBuilder();
+            csv.Append(CsvLine(["Nom", "Adresse", "Règle appliquée", "Signature", "Verrouillage", "Signatures temporaires"]));
+            foreach (PublishedAssignment a in result!.Assignments)
+            {
+                string display = people.TryGetValue(a.PersonId, out DirectoryRecord? p) ? p.DisplayName : a.PersonId;
+                if (search.Length > 0 && !display.Contains(search, StringComparison.CurrentCultureIgnoreCase) && !a.Address.Contains(search, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(template) && !(template == "none" ? a.Action == RuleAction.NoSignature : string.Equals(a.TemplateId, template, StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrEmpty(rule) && !string.Equals(a.RuleId, rule, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string periods = string.Join(" ; ", (a.Periods ?? []).Select(period =>
+                    "à partir du " + period.From.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)
+                    + (period.Until is { } until ? " jusqu'au " + until.AddDays(-1).ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
+                    + " : " + TemplateLabel(period.Action, period.TemplateId, templates)));
+                csv.Append(CsvLine([
+                    display,
+                    a.Address,
+                    rules.TryGetValue(a.RuleId, out SignatureRule? r) ? RuleLabel(r) : a.RuleId,
+                    TemplateLabel(a.Action, a.TemplateId, templates),
+                    a.Action == RuleAction.NoSignature ? string.Empty : a.Lock == LockLevel.Enforced ? "Imposée" : "Remplie seulement",
+                    periods,
+                ]));
+            }
+
+            byte[] bom = System.Text.Encoding.UTF8.GetPreamble();
+            byte[] body = System.Text.Encoding.UTF8.GetBytes(csv.ToString());
+            return Results.File([.. bom, .. body], "text/csv; charset=utf-8", "qui-recoit-quoi-" + on.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".csv");
+        });
+    }
+
+    /// <summary>Contrôle de structure des règles reçues ; renvoie le problème en français, ou <c>null</c>.</summary>
+    internal static string? CheckRules(List<SignatureRule>? rules)
+    {
+        if (rules is null)
+        {
+            return "Liste de règles manquante.";
+        }
+
+        if (rules.Count > MaxRules)
+        {
+            return "Trop de règles (" + MaxRules + " au plus).";
+        }
+
+        foreach (SignatureRule rule in rules)
+        {
+            if (rule is null || rule.Target is null || rule.Exclusions is null)
+            {
+                return "Règle incomplète : précisez pour qui elle s'applique.";
+            }
+
+            if ((rule.Id ?? string.Empty).Length > 64 || (rule.Id ?? string.Empty).Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
+            {
+                return "Identifiant de règle invalide.";
+            }
+
+            if ((rule.Name ?? string.Empty).Length > 200)
+            {
+                return "Nom de règle trop long (200 caractères au plus).";
+            }
+
+            rule.Name ??= string.Empty;
+            if ((rule.TemplateId ?? string.Empty).Length > 100 || (rule.Target.Value ?? string.Empty).Length > 320)
+            {
+                return "Valeur trop longue dans la règle « " + rule.Name + " ».";
+            }
+
+            if (!Enum.IsDefined(rule.Target.Kind) || !Enum.IsDefined(rule.Action) || !Enum.IsDefined(rule.Lock))
+            {
+                return "Valeur inconnue dans la règle « " + rule.Name + " ».";
+            }
+
+            if (rule.Exclusions.Count > MaxExclusionsPerRule)
+            {
+                return "Trop d'exceptions dans la règle « " + rule.Name + " » (" + MaxExclusionsPerRule + " au plus).";
+            }
+
+            foreach (RuleTarget exclusion in rule.Exclusions)
+            {
+                if (exclusion is null || !Enum.IsDefined(exclusion.Kind) || (exclusion.Value ?? string.Empty).Length > 320)
+                {
+                    return "Exception invalide dans la règle « " + rule.Name + " ».";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static SignatureRule Copy(SignatureRule rule, string id)
+    {
+        var copy = new SignatureRule
+        {
+            Id = id, Name = rule.Name, Priority = rule.Priority, Enabled = rule.Enabled, Target = rule.Target, Action = rule.Action,
+            TemplateId = rule.TemplateId, Lock = rule.Lock, ValidFrom = rule.ValidFrom, ValidUntil = rule.ValidUntil,
+        };
+        foreach (RuleTarget exclusion in rule.Exclusions)
+        {
+            copy.Exclusions.Add(exclusion);
+        }
+
+        return copy;
+    }
+
+    private static Dictionary<string, DirectoryRecord> PeopleById(WorkspaceStore store) =>
+        store.GetDirectory().Where(p => !string.IsNullOrEmpty(p.Id)).GroupBy(p => p.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+    private static string RuleLabel(SignatureRule rule) => string.IsNullOrWhiteSpace(rule.Name) ? (string.IsNullOrEmpty(rule.Id) ? "Nouvelle règle" : rule.Id) : rule.Name;
+
+    private static string SignatureLabel(SignatureRule rule, Dictionary<string, SignatureTemplate> templates) => TemplateLabel(rule.Action, rule.TemplateId, templates);
+
+    private static string TemplateLabel(RuleAction action, string? templateId, Dictionary<string, SignatureTemplate> templates) =>
+        action == RuleAction.NoSignature ? "Aucune signature"
+        : templateId is not null && templates.TryGetValue(templateId, out SignatureTemplate? t) && !string.IsNullOrWhiteSpace(t.Name) ? t.Name
+        : templateId ?? "—";
+
+    private static string TargetText(RuleTarget? target) => target?.Kind switch
+    {
+        TargetKind.All => "tous les utilisateurs",
+        TargetKind.Group => "le groupe « " + target.Value + " »",
+        TargetKind.User => target.Value ?? string.Empty,
+        _ => "?",
+    };
+
+    private static string TargetReason(RuleTarget target, string name) => target.Kind switch
+    {
+        TargetKind.All => "elle concerne tous les utilisateurs",
+        TargetKind.Group => name + " fait partie du groupe « " + target.Value + " »",
+        _ => "elle vise directement " + target.Value,
+    };
+
+    private static string StepText(RuleTraceStep step, SignatureRule rule, string name)
+    {
+        string period = (rule.ValidFrom is { } f ? "du " + f.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : "sans début")
+            + (rule.ValidUntil is { } u ? " au " + u.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : ", sans fin");
+        return step.Status switch
+        {
+            RuleTraceStatus.Disabled => "Règle désactivée : ignorée.",
+            RuleTraceStatus.OutsidePeriod => "Signature temporaire (" + period + ") : ignorée à cette date.",
+            RuleTraceStatus.NotTargeted => "Ne concerne pas " + name + " (elle vise " + TargetText(rule.Target) + ").",
+            RuleTraceStatus.Excluded => "Concerne " + name + ", mais une exception l'exclut (" + TargetText(step.MatchedExclusion) + ").",
+            RuleTraceStatus.Applied => "S'applique : " + TargetReason(rule.Target, name) + ".",
+            RuleTraceStatus.NotReached => step.Targets
+                ? "Concernerait aussi " + name + ", mais une règle placée avant elle a déjà décidé."
+                : "Sans effet : une règle placée avant elle a déjà décidé.",
+            _ => string.Empty,
+        };
+    }
+
+    /// <summary>Ligne CSV (séparateur « ; » pour Excel en français), protégée contre l'injection de formules.</summary>
+    internal static string CsvLine(IEnumerable<string?> cells) =>
+        string.Join(";", cells.Select(CsvCell)) + "\r\n";
+
+    internal static string CsvCell(string? value)
+    {
+        string text = (value ?? string.Empty).Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
+        if (text.Length > 0 && text[0] is '=' or '+' or '-' or '@' or '\t')
+        {
+            text = "'" + text;
+        }
+
+        return "\"" + text.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
     }
 }
