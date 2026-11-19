@@ -143,7 +143,7 @@ public static partial class ServerApp
             try
             {
                 AdPreview preview = await AdSyncService.PreviewAsync(store, "manuelle", cancellationToken).ConfigureAwait(false);
-                if (preview.Report.Outcome is "erreur" or "aucun changement")
+                if (preview.Report.Outcome is "erreur" or "aucun changement" && store.GetAdSettings().Enabled)
                 {
                     store.AddAdReport(preview.Report);
                 }
