@@ -37,6 +37,23 @@ public sealed class DirectoryRecord
     /// <summary>Champs de signature (noms normalisés, cf. <see cref="ProfileFields"/>).</summary>
     public Dictionary<string, string> Fields { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    // --- chantier annuaire-ad : origine de la fiche (champs additifs, absents des anciens fichiers) ---
+
+    /// <summary>Origine de la fiche : saisie dans la console, fichier importé ou Active Directory.</summary>
+    public DirectorySource Source { get; set; } = DirectorySource.Manual;
+
+    /// <summary>Identifiant stable dans l'annuaire d'origine (objectGUID de l'Active Directory, entryUUID d'OpenLDAP).</summary>
+    public string? ExternalId { get; set; }
+
+    /// <summary>
+    /// Données tenues par l'annuaire d'origine, en lecture seule dans la console : noms de champs de signature
+    /// et pseudo-champs <c>email</c>, <c>aliases</c>, <c>groups</c>, <c>enabled</c>.
+    /// </summary>
+    public List<string> ManagedFields { get; set; } = [];
+
+    /// <summary>Dernière synchronisation de la fiche avec son annuaire d'origine.</summary>
+    public DateTimeOffset? SyncedAtUtc { get; set; }
+
     public string DisplayName => Fields.TryGetValue(ProfileFields.DisplayName, out string? name) && name.Length > 0 ? name : Email;
 
     public DirectoryEntry ToEntry()
@@ -56,6 +73,19 @@ public sealed class DirectoryRecord
         profile.Set(ProfileFields.Email, Email);
         return new DirectoryEntry(person, profile);
     }
+}
+
+/// <summary>Origine d'une fiche de l'annuaire (chantier annuaire-ad).</summary>
+public enum DirectorySource
+{
+    /// <summary>Saisie dans la console (ou données de démonstration).</summary>
+    Manual,
+
+    /// <summary>Import d'un fichier Excel / CSV.</summary>
+    File,
+
+    /// <summary>Synchronisation Active Directory / LDAP : champs gérés en lecture seule.</summary>
+    ActiveDirectory,
 }
 
 /// <summary>Résumé d'une publication, conservé avec le paquet signé.</summary>

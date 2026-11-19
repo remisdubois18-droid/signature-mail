@@ -186,6 +186,7 @@
           "SigMgr.Agent.Core": "[0.1.0, )",
           "SigMgr.Gateway.Core": "[0.1.0, )",
           "SigMgr.Publishing": "[0.1.0, )",
+          "System.DirectoryServices.Protocols": "[10.0.15, )",
           "System.Security.Cryptography.ProtectedData": "[10.0.15, )"
         }
       },
@@ -204,6 +205,12 @@
         "requested": "[5.0.0, )",
         "resolved": "5.0.0",
         "contentHash": "0RLaVyex/BjUGqiw9xtGwzyCMaBcsu33Rth61bDCeVeQaaQK7tjcy4TA+nHKTqwUdp4OGd+gnhuq2fuR+c20qA=="
+      },
+      "System.DirectoryServices.Protocols": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "VEiti20nQKFx5SjmlxaLJ3mPpDInxH6D2J2jislLF1pmp3aKyrh87E/pqczt1P9f0Pdc5QbpySnEJcniDKjmCg=="
       },
       "System.Security.Cryptography.ProtectedData": {
         "type": "CentralTransitive",
