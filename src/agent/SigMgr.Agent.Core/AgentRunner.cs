@@ -68,7 +68,18 @@ public sealed class AgentRunner
         else
         {
             lastNotice = null;
-            corrections = Apply(state, accounts, published, statuses);
+            try
+            {
+                corrections = Apply(state, accounts, published, statuses);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Signalé à la console (écran « Postes ») ; nouvel essai au prochain passage.
+                log("Erreur pendant l'installation de la signature (" + ex.GetType().Name + ") : " + ex.Message + " — nouvel essai au prochain passage.");
+                statuses.Clear();
+                statuses.AddRange(accounts.Select(a => new AgentAccountStatus(a, null, null, AgentAccountState.Error,
+                    "installation impossible (" + ex.GetType().Name + ") : " + ex.Message)));
+            }
         }
 
         bool installedAny = statuses.Any(s => s.Status == AgentAccountState.Installed);

@@ -193,8 +193,12 @@ public sealed partial class WorkspaceStore
     }
 
     /// <summary>Date de la dernière publication (null : jamais publié).</summary>
-    public DateTimeOffset? LatestPublicationUtc() =>
-        Info.LastPublishedVersion > 0 ? GetPublications().FirstOrDefault(p => p.Version == Info.LastPublishedVersion)?.PublishedAtUtc : null;
+    public DateTimeOffset? LatestPublicationUtc()
+    {
+        long version = Info.LastPublishedVersion;
+        string file = Path.Combine(PublicationsRoot, VersionText(version), "summary.json");
+        return version > 0 && File.Exists(file) ? JsonSerializer.Deserialize<PublicationSummary>(File.ReadAllText(file), Json)?.PublishedAtUtc : null;
+    }
 
     public Dictionary<string, string> GetAccountMappings() =>
         new(Read<Dictionary<string, string>>("account-mappings.json") ?? [], StringComparer.OrdinalIgnoreCase);
@@ -257,7 +261,7 @@ public sealed partial class WorkspaceStore
         return new AgentConfiguration(Info.LastPublishedVersion,
             accounts.Where(mappings.ContainsKey).ToDictionary(a => a, a => mappings[a], StringComparer.OrdinalIgnoreCase))
         {
-            HideOtherSignatures = StrictFor(accounts, CreateAgentContext()).Strict,
+            HideOtherSignatures = StrictFor(accounts, CreateAgentContext(forViews: false)).Strict,
         };
     }
 
@@ -484,7 +488,8 @@ public sealed partial class WorkspaceStore
     private sealed record AgentContext(AgentSettings Settings, Dictionary<string, string> Mappings, Dictionary<string, DirectoryRecord> People,
         long LatestVersion, DateTimeOffset? LatestPublishedUtc);
 
-    private AgentContext CreateAgentContext()
+    /// <param name="forViews">Faux pour la présentation d'un agent (seul le mode strict compte : date de publication inutile).</param>
+    private AgentContext CreateAgentContext(bool forViews = true)
     {
         var people = new Dictionary<string, DirectoryRecord>(StringComparer.OrdinalIgnoreCase);
         foreach (DirectoryRecord person in GetDirectory())
@@ -496,7 +501,7 @@ public sealed partial class WorkspaceStore
             }
         }
 
-        return new AgentContext(GetAgentSettings(), GetAccountMappings(), people, Info.LastPublishedVersion, LatestPublicationUtc());
+        return new AgentContext(GetAgentSettings(), GetAccountMappings(), people, Info.LastPublishedVersion, forViews ? LatestPublicationUtc() : null);
     }
 
     /// <summary>

@@ -312,6 +312,32 @@ public sealed class AgentFleetTests
     }
 
     [Fact]
+    public async Task Erreur_d_installation_signalee_a_la_console_puis_resolue()
+    {
+        await using ServerFixture server = await StartAsync();
+        await Publish(server);
+        var outlook = new FakeOutlook { Accounts = { "alice.martin@exemple.fr" } };
+        // Dossier des signatures inutilisable (un fichier porte son nom) : l'installation échoue.
+        Directory.CreateDirectory(Path.GetDirectoryName(outlook.SignaturesDirectory)!);
+        File.WriteAllText(outlook.SignaturesDirectory, "pas un dossier");
+        var log = new List<string>();
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+        var runner = new AgentRunner(outlook, http, StateDirectory(), log.Add);
+
+        CycleReport failed = runner.RunCycle();
+        Assert.Equal(AgentAccountState.Error, Assert.Single(failed.Accounts).Status);
+        Assert.Contains(log, l => l.StartsWith("Erreur pendant l'installation", StringComparison.Ordinal));
+        JsonNode agent = (await Agents(server))["agents"]![0]!;
+        Assert.Equal("error", agent["health"]!.GetValue<string>());
+        Assert.Contains("installation impossible", agent["alerts"]![0]!["message"]!.GetValue<string>(), StringComparison.Ordinal);
+
+        // Problème réglé sur le PC : la signature s'installe au passage suivant, l'alerte disparaît.
+        File.Delete(outlook.SignaturesDirectory);
+        Assert.Equal(AgentAccountState.Installed, Assert.Single(runner.RunCycle().Accounts).Status);
+        Assert.Equal("ok", (await Agents(server))["agents"]![0]!["health"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task Agent_ancien_sans_les_nouveaux_champs_toujours_accepte()
     {
         await using ServerFixture server = await StartAsync();
