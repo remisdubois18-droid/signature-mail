@@ -561,7 +561,11 @@ export async function renderAgents(main, arg) {
     // Pas de rafraîchissement de l'essai pendant une saisie ou un choix dans une liste.
     const active = document.activeElement;
     const typing = active && ['SELECT', 'INPUT'].includes(active.tagName) && trial.contains(active);
-    if (force || !typing) {
+    // Console partagée (serveur) : l'essai « ce PC » n'a pas de sens (les postes s'installent avec la commande de
+    // l'écran « Comptes et sécurité ») ; il reste pour la démonstration sur un PC (mode poste).
+    if ((await session()).mode === 'serveur') {
+      trial.replaceChildren();
+    } else if (force || !typing) {
       const card = trialCard(data, draw);
       // Grand parc, essai terminé : l'encadré reste en haut mais replié.
       const done = data.agents.length > 1 && data.latestVersion > 0;

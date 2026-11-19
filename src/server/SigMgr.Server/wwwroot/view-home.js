@@ -83,6 +83,16 @@ function collectAlerts(s, assignments, rulesCheck, agentsData) {
 
   const agents = (agentsData && agentsData.agents) || [];
   const latest = (agentsData && agentsData.latestVersion) || 0;
+  // Alertes des postes calculées par la console (écran Postes) : mêmes messages ici et là-bas.
+  if (agentsData && agentsData.summary) {
+    const flagged = (kind) => agents.filter((ag) => ag.health === kind);
+    const describe = (list) => list.slice(0, 3).map((ag) => ag.machine + ' : ' + ((ag.alerts && ag.alerts[0] && ag.alerts[0].message) || 'à vérifier')).join(' ; ') + (list.length > 3 ? '…' : '');
+    const failing = flagged('error');
+    const watching = agents.filter((ag) => ag.health && ag.health !== 'ok' && ag.health !== 'error');
+    if (failing.length) alerts.push({ kind: 'danger', text: plural(failing.length, 'poste en alerte', 'postes en alerte') + ' — ' + describe(failing) + '.', href: '#/agents', link: 'Voir les postes' });
+    if (watching.length) alerts.push({ kind: 'warning', text: plural(watching.length, 'poste à surveiller', 'postes à surveiller') + ' — ' + describe(watching) + '.', href: '#/agents', link: 'Voir les postes' });
+    return alerts;
+  }
   const now = Date.now();
   const stale = agents.filter((ag) => now - new Date(ag.lastSeenUtc).getTime() > STALE_HOURS * 3600000);
   const errors = agents.filter((ag) => (ag.statuses || []).some((st) => st.status === 'Error'));
@@ -154,7 +164,8 @@ function agentsCard(agentsData) {
     });
   }
   const now = Date.now();
-  const stale = (ag) => now - new Date(ag.lastSeenUtc).getTime() > STALE_HOURS * 3600000;
+  const staleHours = (agentsData && agentsData.settings && agentsData.settings.staleHours) || STALE_HOURS;
+  const stale = (ag) => now - new Date(ag.lastSeenUtc).getTime() > staleHours * 3600000;
   const upToDate = agents.filter((ag) => latest > 0 && ag.appliedVersion === latest).length;
   const recent = agents.slice().sort((x, y) => new Date(y.lastSeenUtc) - new Date(x.lastSeenUtc)).slice(0, 4);
   return card({

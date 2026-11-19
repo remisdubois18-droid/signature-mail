@@ -470,3 +470,6 @@ details > summary { cursor: pointer; font-weight: 600; }
   .sidebar, .topbar, .unpublished-banner, .notifications { display: none !important; }
   .app { display: block; }
 }
+
+/* Texte lu par les lecteurs d'écran mais invisible (boutons à icône, annonces). */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

@@ -1,4 +1,4 @@
-import { state, h, api, toast, issuesList, personName, refreshStatus, navigate, FIELDS } from './core.js';
+import { state, h, api, toast, issuesList, personName, refreshStatus, navigate, FIELDS, icon } from './core.js';
 
 // ---------- vue : annuaire (chantier annuaire-ad) ----------
 // Trois onglets : Personnes (recherche, saisie), Importer un fichier (aperçu avant validation), Active Directory.
@@ -190,7 +190,8 @@ function renderPeople(container) {
     count.textContent = list.length + ' personne(s) sur ' + state.directory.length;
     tbody.replaceChildren(...list.map((p) => h('tr', { class: p.enabled === false ? 'dir-disabled' : '' },
       h('td', {}, h('button', { type: 'button', class: 'dir-name', text: personName(p), onclick: () => openEditor(p) })),
-      h('td', { text: p.email }),
+      // Coupure possible juste avant « @ » (adresses longues sur petit écran).
+      h('td', { class: 'dir-address' }, ...(p.email.includes('@') ? [p.email.slice(0, p.email.indexOf('@')), h('wbr'), p.email.slice(p.email.indexOf('@'))] : [p.email])),
       h('td', { text: (p.fields && p.fields.jobTitle) || '—' }),
       h('td', { text: (p.fields && p.fields.department) || '—' }),
       h('td', { text: (p.groups || []).join(', ') || '—' }),
@@ -200,7 +201,8 @@ function renderPeople(container) {
       h('td', { class: 'dir-actions' },
         h('button', { type: 'button', class: 'small', text: 'Modifier', onclick: () => openEditor(p) }),
         isManaged(p, 'enabled') ? null : h('button', { type: 'button', class: 'small', text: p.enabled === false ? 'Activer' : 'Désactiver', onclick: () => toggleEnabled(p) }),
-        p.source === 'ActiveDirectory' ? null : h('button', { type: 'button', class: 'small danger', text: 'Supprimer', 'aria-label': 'Supprimer ' + personName(p), onclick: () => removePerson(p) })))));
+        p.source === 'ActiveDirectory' ? null : h('button', { type: 'button', class: 'small danger icon-only', title: 'Supprimer ' + personName(p), 'aria-label': 'Supprimer ' + personName(p), onclick: () => removePerson(p) },
+          icon('close'), h('span', { class: 'sr-only', text: 'Supprimer' }))))));
     if (list.length === 0) tbody.append(h('tr', {}, h('td', { colspan: 8, class: 'empty', text: state.directory.length ? 'Aucune personne ne correspond à la recherche.' : 'Annuaire vide : ajoutez une personne ou importez un fichier.' })));
   };
   const select = (key, label, options) => {
