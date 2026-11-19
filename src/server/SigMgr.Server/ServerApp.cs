@@ -23,14 +23,59 @@ using SigMgr.Server.Workspace;
 
 namespace SigMgr.Server;
 
+/// <summary>Commande demandée sur la ligne de commande de SignatureManager.exe.</summary>
+public enum ServerCommand
+{
+    /// <summary>Lancer la console (mode poste par défaut, mode serveur avec --serveur ou --service).</summary>
+    Run,
+    InstallService,
+    UninstallService,
+    ImportCertificate,
+    Restore,
+    Help,
+}
+
 public sealed class ServerOptions
 {
-    /// <summary>Port d'écoute local ; 0 = port libre choisi par le système.</summary>
+    /// <summary>Port d'écoute ; 0 = port libre choisi par le système. Mode poste : 5080 ; mode serveur : 5443 (ou serveur.json).</summary>
     public int Port { get; set; } = 5080;
+
+    /// <summary>Vrai si --port a été donné (en mode serveur, sinon le port de serveur.json s'applique).</summary>
+    public bool PortGiven { get; set; }
 
     public string WorkspaceDirectory { get; set; } = DefaultWorkspace();
 
     public bool OpenBrowser { get; set; } = true;
+
+    public ServerCommand Command { get; set; } = ServerCommand.Run;
+
+    /// <summary>Poste (démonstration locale, sans identifiant) ou serveur (console partagée en HTTPS).</summary>
+    public ConsoleMode Mode { get; set; } = ConsoleMode.Poste;
+
+    /// <summary>Lancé par le gestionnaire de services Windows.</summary>
+    public bool AsService { get; set; }
+
+    /// <summary>Racine du mode serveur (--donnees) ; par défaut %ProgramData%\SignatureManager.</summary>
+    public string? ServerRoot { get; set; }
+
+    /// <summary>Noms supplémentaires de la console (--nom), pour l'installation du service.</summary>
+    public List<string> Names { get; } = [];
+
+    public string? CertificateFile { get; set; }
+
+    public string? CertificatePassword { get; set; }
+
+    public bool NewCertificate { get; set; }
+
+    public bool DeleteData { get; set; }
+
+    public string? RestoreArchive { get; set; }
+
+    /// <summary>Mode serveur : contexte prêt (tests) ; sinon préparé par <see cref="ServerApp.PrepareServer"/>.</summary>
+    public ServerContext? Server { get; set; }
+
+    /// <summary>Mode serveur : adresse d'écoute (tests : 127.0.0.1) ; par défaut, toutes les adresses de la machine.</summary>
+    public IPAddress? BindAddress { get; set; }
 
     public static string DefaultWorkspace() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SignatureManager", "poste");
@@ -44,11 +89,30 @@ public static partial class ServerApp
     public static WebApplication Build(ServerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        bool serverMode = options.Mode == ConsoleMode.Serveur;
+        ServerContext? server = serverMode ? options.Server ?? PrepareServer(options, Console.WriteLine) : null;
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [] });
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
+        if (server is not null)
+        {
+            builder.WebHost.UseKestrelHttpsConfiguration();
+        }
+
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
-            kestrel.Listen(IPAddress.Loopback, options.Port);
+            if (server is null)
+            {
+                kestrel.Listen(IPAddress.Loopback, options.Port);
+            }
+            else if (options.BindAddress is { } address)
+            {
+                kestrel.Listen(address, options.Port, listen => listen.UseHttps(server.Certificate));
+            }
+            else
+            {
+                kestrel.ListenAnyIP(options.Port, listen => listen.UseHttps(server.Certificate));
+            }
+
             kestrel.Limits.MaxRequestBodySize = MaxUploadBytes;
             kestrel.AddServerHeader = false;
         });
@@ -61,12 +125,37 @@ public static partial class ServerApp
                 json.SerializerOptions.Converters.Add(converter);
             }
         });
-        builder.Services.AddSingleton(new WorkspaceStore(options.WorkspaceDirectory));
+        var store = new WorkspaceStore(server is null ? options.WorkspaceDirectory : server.Layout.DataDirectory, machineScopeKeys: server is not null);
+        builder.Services.AddSingleton(store);
+        var sessions = new SessionManager();
+        builder.Services.AddSingleton(sessions);
+        builder.Services.AddSingleton(new AttemptLimiter());
+        builder.Services.AddSingleton(new ConsoleModeInfo(options.Mode, server));
+        if (server is not null)
+        {
+            builder.Services.AddSingleton(server);
+            builder.Services.AddSingleton(new BackupManager(server.Layout.BackupDirectory, store, server.Settings.BackupsKept));
+            builder.Services.AddHostedService<DailyBackupService>();
+            server.SetupCode(store);
+        }
 
         WebApplication app = builder.Build();
-        app.UseLocalOnlySecurity();
+        if (server is null)
+        {
+            app.UseLocalOnlySecurity();
+        }
+        else
+        {
+            app.UseNetworkSecurity(server, sessions, store);
+        }
+
         app.MapEmbeddedConsole();
         MapApi(app);
+        if (server is not null)
+        {
+            MapCertificateDownload(app);
+        }
+
         return app;
     }
 
@@ -98,6 +187,7 @@ public static partial class ServerApp
         MapPublicationsApi(api);
         MapAgentsApi(api);
         MapGatewayApi(api);
+        MapAuthApi(api);
     }
 
     /// <summary>Date « aaaa-mm-jj » facultative (aperçu à une date) ; invalide ou absente : aujourd'hui.</summary>

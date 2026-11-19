@@ -4,13 +4,19 @@ using System.Text.Json;
 
 namespace SigMgr.Agent;
 
-/// <summary>Réglages de l'agent installé : adresse de la console (fournie à l'installation).</summary>
+/// <summary>Réglages de l'agent installé : adresse de la console et empreinte de son certificat (fournies à l'installation).</summary>
 public sealed class AgentConfig
 {
     private const string FileName = "config.json";
 
     /// <summary>Adresse de la console, ex. <c>http://127.0.0.1:5080</c> ou <c>https://console.exemple.local:5443</c>.</summary>
     public string? Console { get; set; }
+
+    /// <summary>
+    /// Empreinte SHA-256 du certificat de la console partagée (<c>--empreinte</c>) : certificat auto-signé accepté s'il correspond.
+    /// Absente en mode poste.
+    /// </summary>
+    public string? CertificatePin { get; set; }
 
     public static AgentConfig Load(string stateDirectory)
     {

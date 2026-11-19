@@ -4,6 +4,8 @@
   <ItemGroup>
     <PackageVersion Include="System.Text.Json" Version="10.0.15" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+    <!-- Service Windows de la console partagée (mode serveur) : ServiceBase. MIT, Microsoft (dotnet/runtime). -->
+    <PackageVersion Include="System.ServiceProcess.ServiceController" Version="10.0.15" />
     <PackageVersion Include="MimeKit.Core" Version="5.0.0" />
     <!-- Assainissement du HTML « expert » des modèles (registre des licences : MIT, version évaluée). -->
     <PackageVersion Include="HtmlSanitizer" Version="10.0.1120" />

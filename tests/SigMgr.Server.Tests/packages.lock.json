@@ -69,6 +69,11 @@
         "resolved": "5.0.0",
         "contentHash": "dDoKi0PnDz31yAyETfRntsLArTlVAVzUzCIvvEDsDsucrl33Dl8pIJG06ePTJTI3tGpeyHS9Cq7Foc/s4EeKcg=="
       },
+      "System.Diagnostics.EventLog": {
+        "type": "Transitive",
+        "resolved": "10.0.15",
+        "contentHash": "d1ynyO/BvCyi8SI1m6/xASazxrZm20V/mTDJay4qmL947RsA5MEiMk1JWvafw6JX005VVBAHvjWQP1dRRBvYKw=="
+      },
       "System.Security.AccessControl": {
         "type": "Transitive",
         "resolved": "6.0.1",
@@ -146,7 +151,8 @@
         "type": "Project",
         "dependencies": {
           "SigMgr.Gateway.Core": "[0.1.0, )",
-          "SigMgr.Signature.Core": "[0.1.0, )"
+          "SigMgr.Signature.Core": "[0.1.0, )",
+          "System.Security.Cryptography.ProtectedData": "[10.0.15, )"
         }
       },
       "sigmgr.gateway.core": {
@@ -186,7 +192,8 @@
           "SigMgr.Agent.Core": "[0.1.0, )",
           "SigMgr.Gateway.Core": "[0.1.0, )",
           "SigMgr.Publishing": "[0.1.0, )",
-          "System.Security.Cryptography.ProtectedData": "[10.0.15, )"
+          "System.Security.Cryptography.ProtectedData": "[10.0.15, )",
+          "System.ServiceProcess.ServiceController": "[10.0.15, )"
         }
       },
       "HtmlSanitizer": {
@@ -210,6 +217,15 @@
         "requested": "[10.0.15, )",
         "resolved": "10.0.15",
         "contentHash": "AG49oTxB0R4YQJzeIIHRgqyaI3SOT8Q8vEfGUcju2WxOvsBkDJU4FKTQ8gYQAYCxmHOHqyJL0UDGcCf8nzRoiw=="
+      },
+      "System.ServiceProcess.ServiceController": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "F76lv6rSZM/tooJREAFeq9RUPEyW48ubG4co8oPN1RBG/h/Ob7dUjQfLRhaApCWqwhAeIPxzAHIPrUkE2eatzg==",
+        "dependencies": {
+          "System.Diagnostics.EventLog": "10.0.15"
+        }
       }
     }
   }

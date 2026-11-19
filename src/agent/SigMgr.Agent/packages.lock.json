@@ -6,7 +6,8 @@
         "type": "Project",
         "dependencies": {
           "SigMgr.Gateway.Core": "[0.1.0, )",
-          "SigMgr.Signature.Core": "[0.1.0, )"
+          "SigMgr.Signature.Core": "[0.1.0, )",
+          "System.Security.Cryptography.ProtectedData": "[10.0.15, )"
         }
       },
       "sigmgr.gateway.core": {
@@ -24,6 +25,12 @@
         "requested": "[5.0.0, )",
         "resolved": "5.0.0",
         "contentHash": "0RLaVyex/BjUGqiw9xtGwzyCMaBcsu33Rth61bDCeVeQaaQK7tjcy4TA+nHKTqwUdp4OGd+gnhuq2fuR+c20qA=="
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "AG49oTxB0R4YQJzeIIHRgqyaI3SOT8Q8vEfGUcju2WxOvsBkDJU4FKTQ8gYQAYCxmHOHqyJL0UDGcCf8nzRoiw=="
       }
     },
     "net10.0/win-x64": {}
