@@ -64,6 +64,7 @@ internal sealed partial class OutlookSendGuard : IDisposable
                 Notice("Contrôle à l'envoi arrêté (mode strict désactivé).");
             }
 
+            Status = new AgentSendCheck(AgentSendCheckState.Inactive, "mode strict non demandé");
             return;
         }
 
@@ -81,12 +82,17 @@ internal sealed partial class OutlookSendGuard : IDisposable
     /// <summary>Vrai quand l'agent est abonné à l'envoi dans Outlook.</summary>
     public bool Attached => application is not null;
 
+    /// <summary>État du contrôle, transmis à la console dans le compte rendu de l'agent.</summary>
+    public AgentSendCheck Status { get; private set; } = new(AgentSendCheckState.Inactive, "mode strict non demandé");
+
     private void Attach()
     {
-        object? app = ActiveOutlook(out string detail);
+        object? app = ActiveOutlook(out string detail, out bool retry);
         if (app is null)
         {
             Notice("Contrôle à l'envoi en attente : " + detail);
+            Status = new AgentSendCheck(retry ? AgentSendCheckState.Waiting : AgentSendCheckState.Unavailable,
+                retry ? "en attente d'Outlook : " + detail : detail);
             return;
         }
 
@@ -95,6 +101,7 @@ internal sealed partial class OutlookSendGuard : IDisposable
             if (FindItemSend(app) is not (Guid iid, int dispid))
             {
                 Notice("Contrôle à l'envoi indisponible : événement d'envoi introuvable dans cette version d'Outlook.");
+                Status = new AgentSendCheck(AgentSendCheckState.Unavailable, "événement d'envoi introuvable dans cette version d'Outlook");
                 Marshal.FinalReleaseComObject(app);
                 return;
             }
@@ -105,10 +112,13 @@ internal sealed partial class OutlookSendGuard : IDisposable
             eventsInterface = iid;
             itemSendId = dispid;
             Notice("Contrôle à l'envoi actif : si la signature est effacée dans un message, elle est remise au moment de l'envoi.");
+            Status = new AgentSendCheck(AgentSendCheckState.Active, "Outlook rejoint : signature contrôlée à chaque envoi");
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
         {
             Notice("Contrôle à l'envoi indisponible (" + ex.GetType().Name + " " + ex.HResult.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) + ").");
+            Status = new AgentSendCheck(AgentSendCheckState.Unavailable,
+                "Outlook refuse l'abonnement à l'envoi (" + ex.GetType().Name + " " + ex.HResult.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) + ")");
             Marshal.FinalReleaseComObject(app);
         }
     }
@@ -245,8 +255,12 @@ internal sealed partial class OutlookSendGuard : IDisposable
     /// ne s'inscrivent pas toujours tout de suite dans la table des objets actifs de Windows : si Outlook tourne dans la
     /// session sans y être inscrit, on le rejoint par création COM (Outlook n'a qu'une instance : c'est celle qui est ouverte).
     /// </summary>
-    private static object? ActiveOutlook(out string detail)
+    private static object? ActiveOutlook(out string detail) => ActiveOutlook(out detail, out _);
+
+    /// <param name="retry">Vrai quand il suffit d'attendre (Outlook fermé) ; faux pour un refus à examiner.</param>
+    private static object? ActiveOutlook(out string detail, out bool retry)
     {
+        retry = false;
         int hr = CLSIDFromProgID("Outlook.Application", out Guid clsid);
         if (hr != 0)
         {
@@ -271,6 +285,7 @@ internal sealed partial class OutlookSendGuard : IDisposable
         if (!OutlookRunning())
         {
             detail = "il démarrera dès qu'Outlook sera ouvert.";
+            retry = true;
             return null;
         }
 

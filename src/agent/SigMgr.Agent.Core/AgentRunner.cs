@@ -74,13 +74,19 @@ public sealed class AgentRunner
         bool installedAny = statuses.Any(s => s.Status == AgentAccountState.Installed);
         ApplyStrictMode(state, installedAny);
         SendCheckEnabled = state.HideOtherSignatures && installedAny;
+        AgentSendCheck? sendCheck = SendCheckStatus(state, installedAny);
         long applied = published?.Version ?? 0;
         state.CorrectionsTotal += corrections;
         state.Save(stateDirectory);
         if (reached)
         {
             TryReport(new AgentReport(state.AgentId, applied, statuses, state.CorrectionsTotal,
-                corrections > 0 ? corrections + " correction(s) : signature remise en place" : "à jour"));
+                corrections > 0 ? corrections + " correction(s) : signature remise en place" : "à jour")
+            {
+                AgentVersion = AgentVersionInfo.Current,
+                StrictMode = state.HideOtherSignatures,
+                SendCheck = sendCheck,
+            });
         }
 
         return new CycleReport(reached, applied, statuses, corrections);
@@ -108,6 +114,28 @@ public sealed class AgentRunner
 
     /// <summary>Vrai quand le contrôle à l'envoi doit être actif (mode strict et signature officielle en place).</summary>
     public bool SendCheckEnabled { get; private set; }
+
+    /// <summary>
+    /// Contrôle à l'envoi du poste (fourni par l'hôte Windows) : appelé à chaque cycle avec <see cref="SendCheckEnabled"/>,
+    /// il active ou retire le contrôle et rend son état, transmis à la console dans le compte rendu. Absent : état inconnu.
+    /// </summary>
+    public Func<bool, AgentSendCheck>? SendCheckProbe { get; set; }
+
+    private AgentSendCheck? SendCheckStatus(AgentState state, bool installedAny)
+    {
+        AgentSendCheck? probed = SendCheckProbe?.Invoke(SendCheckEnabled);
+        if (!state.HideOtherSignatures)
+        {
+            return new AgentSendCheck(AgentSendCheckState.Inactive, "mode strict non demandé");
+        }
+
+        if (!installedAny)
+        {
+            return new AgentSendCheck(AgentSendCheckState.Inactive, "aucune signature officielle en place sur ce poste : rien à contrôler");
+        }
+
+        return probed;
+    }
 
     /// <summary>
     /// Contrôle d'un message au moment où l'utilisateur clique sur « Envoyer » (mode strict) : la signature officielle de
@@ -256,7 +284,10 @@ public sealed class AgentRunner
             }
 
             long active = store.ReadActiveVersion() ?? 0;
-            AgentConfiguration config = server.CheckIn(new AgentCheckIn(state.AgentId, Environment.MachineName, Environment.UserName, host.OfficeVersion, accounts, active));
+            AgentConfiguration config = server.CheckIn(new AgentCheckIn(state.AgentId, Environment.MachineName, Environment.UserName, host.OfficeVersion, accounts, active)
+            {
+                AgentVersion = AgentVersionInfo.Current,
+            });
             if (!consoleWasReached)
             {
                 log("Console de nouveau jointe.");
