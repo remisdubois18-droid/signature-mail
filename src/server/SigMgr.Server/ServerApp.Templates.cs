@@ -49,8 +49,10 @@ public static partial class ServerApp
             .OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
             .Select(t => new { t.Id, t.Name, Blocks = t.Blocks.Count, Errors = TemplateValidator.Validate(t).Count(i => i.Severity == IssueSeverity.Error) })));
 
-        // Catalogue de l'écran « Modèles de signature » : utilisation réelle (aujourd'hui et à venir), état de publication,
-        // affectations qui l'utilisent et miniature (personne qui le reçoit, informations par défaut comprises).
+        // Catalogue de l'écran « Signatures et bannières » : utilisation réelle (aujourd'hui et à venir), état d'envoi,
+        // règles qui l'utilisent et miniature (personne qui le reçoit, informations par défaut comprises).
+        // Addition : HTML de la bannière seule (ajout sous la signature de chacun), pour la montrer sous un exemple de
+        // signature personnelle ; RemoveImages : images retirées de la signature personnelle (chantier R1, lecture seule).
         api.MapGet("/templates/overview", (WorkspaceStore store) =>
         {
             TemplateUsageIndex index = TemplateUsageIndex.Build(store);
@@ -61,9 +63,10 @@ public static partial class ServerApp
                     IReadOnlyList<RenderIssue> issues = TemplateValidator.Validate(t);
                     int errors = issues.Count(i => i.Severity == IssueSeverity.Error);
                     TemplateUsage usage = index.Usage(t.Id);
-                    string? thumbnail = errors == 0
-                        ? WithPersonalPlaceholder(t, index.SampleProfile(t.Id), SignatureRenderer.Render(t, index.SampleProfile(t.Id), new RenderOptions { IncludeTextSeparator = false }).Html)
+                    string? html = errors == 0
+                        ? SignatureRenderer.Render(t, index.SampleProfile(t.Id), new RenderOptions { IncludeTextSeparator = false }).Html
                         : null;
+                    string? thumbnail = html is null ? null : WithPersonalPlaceholder(t, index.SampleProfile(t.Id), html);
                     return new
                     {
                         t.Id,
@@ -78,6 +81,8 @@ public static partial class ServerApp
                         usage.State,
                         usage.PublishedVersion,
                         Thumbnail = thumbnail,
+                        Addition = t.Placement == TemplatePlacement.AppendToPersonal ? html : null,
+                        t.RemoveImages,
                     };
                 }));
         });

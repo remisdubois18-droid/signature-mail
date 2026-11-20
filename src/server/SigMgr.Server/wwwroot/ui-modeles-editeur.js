@@ -1,17 +1,23 @@
-// Chantier B (modèles) : éditeur d'un modèle en deux volets. À gauche, le contenu de la signature (logo, identité,
-// coordonnées, bannière…) : un clic sur un bloc ouvre ses réglages, un seul à la fois. À droite, l'aperçu reste visible,
-// pour une personne de l'annuaire ou un profil d'essai, avec les lignes masquées expliquées. Annuler / Rétablir
-// (Ctrl+Z / Ctrl+Y), enregistrement (Ctrl+S), onglets « Modifier / Aperçu » sur tablette.
-// Chantier S1 (« simple d'abord ») : en-tête = titre + Annuler/Rétablir/Enregistrer, utilisation en une ligne (détails
-// repliés), type compact, nom/police/couleurs repliés, « Ajouter un bloc » en menu, actions d'un bloc sur le bloc ouvert,
-// « Plus d'options » dans chaque bloc, « Aperçu pour… » en un seul champ, vérifications seulement s'il y a un problème.
-// Un nouveau modèle (#/templates/nouveau?depart=…&nom=…) n'est créé qu'au premier « Enregistrer ».
+// Chantier R1 « Signatures et bannières » : éditeur d'une signature de l'organisation ou d'une bannière ajoutée sous la
+// signature de chacun, en deux volets. À gauche : le type (avec son « avant / après »), les réglages rapides (logo,
+// coordonnées affichées, couleurs, bannière, images à retirer), le nom et la police, puis le contenu détaillé (un clic
+// sur un élément ouvre ses réglages, un seul à la fois ; conditions et colonnes dans « Plus d'options ») et le HTML
+// expert dans « Réglages avancés ». À droite, l'aperçu reste visible pendant les modifications, pour une personne de
+// « Personnes et services » ou un profil d'essai ; une bannière y est montrée sous un exemple de signature personnelle.
+// Annuler / Rétablir (Ctrl+Z / Ctrl+Y), Enregistrer (Ctrl+S), onglets « Modifier / Aperçu » sur tablette (saisie
+// conservée). Une nouvelle signature (#/templates/nouveau?depart=…&nom=…) n'est créée qu'au premier « Enregistrer » ;
+// ensuite, « Choisir les destinataires ». Enregistrer n'envoie jamais rien aux PC.
 import {
   FIELDS, FONTS, LINK_KINDS, state, h, api, notify, debounce, fitImage, imagePicker, previewFrame, personName,
-  refreshStatus, setLeaveGuard, goWithReturn, contextLink, routeHref, badge, icon, emptyState, helpTip,
+  refreshStatus, setLeaveGuard, goWithReturn, contextLink, badge, icon, emptyState, helpTip,
 } from './core.js';
-import { stateBadge, impactSentence, ruleSentence, frenchDay, popupMenu } from './ui-modeles-commun.js';
+import { bannerPreview, ruleSentence as sentenceOf } from './ui-commun.js';
+import {
+  editorBadge, impactSentence, usageHeadline, popupMenu, beforeAfter, additionRuleOf, wizardHref, peopleHref,
+  recipientsHref, ruleHref,
+} from './ui-modeles-commun.js';
 import { personPicker } from './ui-modeles-apercu.js';
+import { quickPanel } from './ui-modeles-rapides.js';
 
 // Types de blocs proposés (libellé, symbole, aide courte).
 const BLOCKS = {
@@ -130,7 +136,7 @@ export async function renderTemplateEditor(main, id, params) {
     const r = await api('GET', '/api/templates/starters');
     if (!r.ok || !Array.isArray(r.data) || !r.data.length) {
       main.replaceChildren(h('div', { class: 'unavailable-box', role: 'alert' }, icon('alert'),
-        h('p', { text: 'Points de départ indisponibles : la console ne répond pas.' }),
+        h('p', { text: 'Dispositions de départ indisponibles : la console ne répond pas.' }),
         h('button', { type: 'button', onclick: () => renderTemplateEditor(main, id, params), text: 'Réessayer' })));
       return;
     }
@@ -142,7 +148,7 @@ export async function renderTemplateEditor(main, id, params) {
   } else {
     const [res, use] = await Promise.all([api('GET', '/api/templates/' + encodeURIComponent(id)), api('GET', '/api/templates/' + encodeURIComponent(id) + '/usage')]);
     if (!res.ok) {
-      main.replaceChildren(emptyState({ icon: 'template', title: 'Modèle introuvable', text: 'Il a peut-être été supprimé.', action: h('a', { class: 'btn-link', href: '#/templates', text: 'Voir tous les modèles' }) }));
+      main.replaceChildren(emptyState({ icon: 'template', title: 'Signature introuvable', text: 'Elle a peut-être été supprimée par un collègue.', action: h('a', { class: 'btn-link', href: '#/templates', text: 'Voir les signatures et bannières' }) }));
       return;
     }
     template = res.data;
@@ -220,6 +226,12 @@ export async function renderTemplateEditor(main, id, params) {
     updateHistoryButtons();
     nextBox.hidden = true;
     impactBox.hidden = false;
+    // Réglages rapides et liste détaillée montrent les mêmes blocs : celle où l'on écrit n'est pas redessinée.
+    if (quick.element.contains(document.activeElement)) {
+      if (blocksBox.querySelector('.block-card.selected')) drawBlocks(); else refreshSummaries();
+    } else {
+      quick.draw();
+    }
     refreshPreview();
   }
 
@@ -271,9 +283,10 @@ export async function renderTemplateEditor(main, id, params) {
     const dirty = isDirty();
     dirtyBadge.hidden = !dirty || isNew;
     if (dirty) document.body.dataset.unsaved = '1'; else delete document.body.dataset.unsaved;
-    const pill = isNew ? stateBadge('draft') : stateBadge(usage && usage.state, usage && usage.publishedVersion);
-    if (pill && isNew) pill.title = 'Le modèle sera créé à votre premier « Enregistrer » ; vous pourrez ensuite l\'affecter.';
+    const pill = isNew ? editorBadge('draft') : editorBadge(usage && usage.state);
     stateHolder.replaceChildren(pill || '');
+    // Un seul bouton bleu : « Enregistrer » tant qu'il y a quelque chose à enregistrer.
+    saveButton.classList.toggle('primary', dirty);
   }
 
   // ---------- recherche des blocs ----------
@@ -354,25 +367,29 @@ export async function renderTemplateEditor(main, id, params) {
       previewBox.replaceChildren(h('div', { class: 'warning-box' }, icon('alert'), h('p', { text: 'Aperçu indisponible tant que les erreurs (voir « Vérifications ») ne sont pas corrigées.' })));
       return;
     }
+    const addition = template.placement === 'AppendToPersonal';
     if (previewMode === 'text') {
-      previewBox.replaceChildren(h('pre', { class: 'preview-text', text: (template.placement === 'AppendToPersonal' ? '[Signature écrite par ' + previewLabel() + ' dans Outlook — non modifiée]\n\n' : '') + lastPreview.text }),
+      previewBox.replaceChildren(h('pre', { class: 'preview-text', text: (addition ? '[Signature personnelle de chacun, conservée telle quelle]\n\n' : '') + lastPreview.text }),
         h('p', { class: 'muted small-text', text: 'Version envoyée aux messageries qui n\'affichent pas la mise en forme.' }));
       return;
     }
-    // Complément : la place de la signature personnelle (écrite dans Outlook, jamais modifiée) est montrée au-dessus.
-    const frame = previewFrame(template.placement === 'AppendToPersonal' ? personalPlaceholder() + lastPreview.html : lastPreview.html);
-    previewBox.replaceChildren(previewMode === 'phone'
-      ? h('div', { class: 'tpl-phone' }, frame)
-      : frame);
+    // Bannière ajoutée sous la signature de chacun : montrée sous un exemple de signature personnelle (la vraie, écrite
+    // dans Outlook sur chaque PC, n'est pas connue de la console et reste telle quelle).
+    const person = previewFor.startsWith('p:') ? previewLabel() : undefined;
+    const removalOnly = addition && !template.blocks.length;
+    const shown = addition
+      ? bannerPreview({ baseKind: 'personnelle', additionHtml: lastPreview.html, name: person }, { legend: previewMode !== 'phone' && !removalOnly })
+      : previewFrame(lastPreview.html);
+    previewBox.replaceChildren(previewMode === 'phone' ? h('div', { class: 'tpl-phone' }, shown) : shown);
+    if (removalOnly) {
+      previewBox.append(h('p', { class: 'preview-legend' }, icon('info'),
+        h('span', { text: 'En pointillés : un exemple de signature personnelle. La vraie, écrite par chacun dans Outlook, est conservée telle quelle.' })));
+    }
+    if (addition && (template.removeImages || []).length) {
+      previewBox.append(h('p', { class: 'preview-legend tpl-removed-legend' }, icon('info'),
+        h('span', { text: (template.removeImages.length > 1 ? 'Les images à retirer sont enlevées' : 'L\'image à retirer est enlevée') + ' de la signature personnelle quand le PC la reconnaît ; tout le reste est conservé.' })));
+    }
     if (previewMode === 'phone') previewBox.append(h('p', { class: 'muted small-text', text: 'Largeur d\'un téléphone (' + PHONE_WIDTH + ' px) : ce qui dépasse oblige à faire défiler.' }));
-  }
-
-  // Bloc d'illustration (aperçu seulement) : texte fixe, nom échappé ; jamais publié.
-  function personalPlaceholder() {
-    const escape = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]));
-    return '<div style="border:1px dashed #9aa4b2;border-radius:6px;padding:8px 10px;margin:0 0 6px;color:#6b7686;font-family:Arial,sans-serif;font-size:12px;background:#f7f8fa">'
-      + '<strong>Signature écrite par ' + escape(previewLabel()) + ' dans Outlook</strong><br>Nom, fonction, coordonnées… : reprise telle quelle, jamais modifiée.'
-      + ((template.removeImages || []).length ? '<br>Les images à retirer y sont enlevées si le poste les reconnaît.' : '') + '</div>';
   }
 
   // Lignes masquées pour la personne de l'aperçu : une ligne, la liste (chaque ligne ouvre son bloc) est repliée.
@@ -395,7 +412,7 @@ export async function renderTemplateEditor(main, id, params) {
   function drawIssues(issues) {
     if (!issues.length) {
       issuesBox.classList.remove('tpl-issues-problem');
-      issuesBox.replaceChildren(h('p', { class: 'tpl-ok', role: 'status' }, h('span', { 'aria-hidden': 'true', text: '✓ ' }), 'Aucun problème détecté : le modèle peut être publié.'));
+      issuesBox.replaceChildren(h('p', { class: 'tpl-ok', role: 'status' }, h('span', { 'aria-hidden': 'true', text: '✓ ' }), 'Aucun problème détecté : elle peut partir au prochain envoi aux PC.'));
       return;
     }
     const errors = issues.filter((i) => String(i.severity).toLowerCase() === 'error').length;
@@ -554,7 +571,7 @@ export async function renderTemplateEditor(main, id, params) {
         return {
           main: [field('Texte', text), chips(text),
             h('div', { class: 'row' }, checkbox(block, 'bold', key + ':bold', 'Gras'), checkbox(block, 'italic', key + ':italic', 'Italique'), checkbox(block, 'useAccentColor', key + ':accent', 'Couleur d\'accent'))],
-          more: [h('div', { class: 'grid-fields' }, field('Taille (px, vide : celle du modèle)', numberInput(block, 'fontSizePx', key + ':size', 8, 32, true)), colorBox)],
+          more: [h('div', { class: 'grid-fields' }, field('Taille (px, vide : celle de la signature)', numberInput(block, 'fontSizePx', key + ':size', 8, 32, true)), colorBox)],
         };
       }
       case 'field': {
@@ -573,7 +590,7 @@ export async function renderTemplateEditor(main, id, params) {
             field('Texte de la bannière (obligatoire)', textInput(block, 'altText', key + ':alt', { placeholder: 'Ex. : Portes ouvertes du 1er au 15 mars' })),
             field('Adresse ouverte au clic (obligatoire)', textInput(block, 'linkUrl', key + ':link', { placeholder: 'https://www.votre-site.fr/evenement' }))],
           more: [h('div', { class: 'grid-fields' }, field('Largeur (px, 600 au plus)', numberInput(block, 'widthPx', key + ':w', 50, 600)), field('Hauteur (px)', numberInput(block, 'heightPx', key + ':h', 10, 300))),
-            note('Le texte de la bannière s\'affiche si l\'image est bloquée et figure dans la version texte. Pour une campagne temporaire, affectez ce modèle avec une période.')],
+            note('Le texte de la bannière s\'affiche si l\'image est bloquée et figure dans la version texte. Pour une campagne, choisissez ensuite les destinataires avec des dates.')],
         };
       case 'separator':
         return { main: [h('div', { class: 'grid-fields' }, field('Épaisseur (px)', numberInput(block, 'thicknessPx', key + ':t', 1, 4)), field('Couleur', colorInput(block, 'color', key + ':color', template.style.accentColor)))] };
@@ -939,17 +956,21 @@ export async function renderTemplateEditor(main, id, params) {
     })),
   });
 
-  // ---------- réglages généraux : type (visible, compact), nom, police, tailles, couleurs (repliés) ----------
+  // ---------- réglages généraux : type (deux choix avec « avant / après »), nom et police (repliés) ----------
   const nameError = h('p', { class: 'field-error', role: 'alert', hidden: true });
   let nameInput;
   let styleOpen = false;
   let styleFold = null;
-  // Ouvre « Nom, police et couleurs » (erreur sur le nom, focus demandé).
+  const savedPlacement = template.placement || 'Replace';
+  // Bannière préparée avec l'assistant (règle d'ajout) : elle reste un ajout sous la signature de chacun.
+  const lockedAddition = () => Boolean(template.id && additionRuleOf(template.id));
+  // Ouvre « Nom et police » (erreur sur le nom, focus demandé).
   function openStyle() {
     styleOpen = true;
     if (styleFold) styleFold.open = true;
   }
   function drawGeneral() {
+    const addition = template.placement === 'AppendToPersonal';
     nameInput = h('input', { type: 'text', id: 'tpl-name', value: template.name, maxlength: '80', 'data-focus': 'name', 'aria-describedby': 'tpl-name-help' });
     nameInput.addEventListener('input', () => {
       template.name = nameInput.value;
@@ -962,68 +983,47 @@ export async function renderTemplateEditor(main, id, params) {
     if (template.style.fontFamily && !FONTS.includes(template.style.fontFamily)) fontSelect.append(h('option', { value: template.style.fontFamily, text: template.style.fontFamily.split(',')[0] }));
     fontSelect.value = template.style.fontFamily || FONTS[0];
     fontSelect.addEventListener('change', () => { template.style.fontFamily = fontSelect.value; commit('edit'); });
-    // Type : signature complète, ou complément ajouté sous la signature que chaque personne a écrite dans Outlook.
-    const complement = template.placement === 'AppendToPersonal';
-    const typeChoice = (value, label, title) => {
-      const radio = h('input', { type: 'radio', name: 'tpl-placement', value, id: 'tpl-placement-' + value, checked: (template.placement || 'Replace') === value, 'data-focus': 'placement' });
+    // Type : signature de l'organisation (remplace celle de chacun) ou ajout sous la signature de chacun (conservée).
+    const current = template.placement || 'Replace';
+    const typeChoice = (value, title, effect, kind) => {
+      const disabled = value === 'Replace' && lockedAddition();
+      const radio = h('input', { type: 'radio', name: 'tpl-placement', value, id: 'tpl-placement-' + value, checked: current === value, disabled: disabled || undefined, 'data-focus': 'placement' });
       radio.addEventListener('change', () => {
         template.placement = value;
         if (value === 'Replace') template.removeImages = [];
         drawGeneral();
         commit('edit');
+        quick.draw(true);
         const again = document.getElementById('tpl-placement-' + value);
         if (again) again.focus();
       });
-      return h('label', { class: 'tpl-placement-option' + ((template.placement || 'Replace') === value ? ' selected' : ''), for: radio.id, title },
-        radio, h('span', { text: label }));
+      return h('label', { class: 'tpl-type' + (current === value ? ' selected' : '') + (disabled ? ' disabled' : ''), for: radio.id, title: disabled ? 'Cette bannière a ses destinataires et ses dates : elle reste ajoutée sous la signature de chacun.' : undefined },
+        radio,
+        h('span', { class: 'tpl-type-text' }, h('strong', { text: title }), h('span', { class: 'muted small-text', text: effect })),
+        beforeAfter(kind, { compact: true }));
     };
-    const removed = Array.isArray(template.removeImages) ? template.removeImages : [];
-    const removedList = h('ul', { class: 'tpl-removed-images', id: 'tpl-removed-images' }, removed.map((name) => h('li', {},
-      h('img', { src: '/api/assets/' + encodeURIComponent(name), alt: 'Image à retirer', class: 'tpl-removed-thumb' }),
-      h('button', { type: 'button', class: 'small', 'aria-label': 'Ne plus retirer cette image', text: 'Ne plus la retirer', onclick: () => { template.removeImages = removed.filter((n) => n !== name); drawGeneral(); commit('edit'); } }))));
-    // Complément : images à retirer de la signature personnelle, sur une ligne (explication dans « ? »).
-    const removedBox = complement ? h('div', { class: 'tpl-removed', id: 'tpl-removed' },
-      h('div', { class: 'tpl-inline-row' },
-        h('span', { class: 'tpl-inline-label', text: 'Images à retirer de leur signature' }),
-        removed.length < 10 ? imagePicker((img) => {
-          const name = String(img.source || '').replace(/^asset:/, '');
-          if (!name || removed.includes(name)) return;
-          template.removeImages = [...removed, name];
-          drawGeneral();
-          commit('edit');
-        }, removed.length ? 'Ajouter une autre image…' : 'Choisir l\'image à retirer…') : null,
-        helpTip(['Facultatif. Par exemple l\'ancien logo que chacun a recopié dans sa signature : déposez le fichier d\'origine.',
-          'Le poste le retire quand il le reconnaît (même si Outlook l\'a réenregistré ou redimensionné). Le texte de leur signature n\'est jamais modifié.'],
-        { label: 'À quoi sert « Images à retirer » ?' })),
-      removed.length ? removedList : null) : null;
-    // Résumé de « Nom, police et couleurs » : le résultat, sans ouvrir les réglages.
-    const swatch = (color, label) => h('span', { class: 'tpl-swatch', style: 'background:' + (/^#[0-9a-f]{3,8}$/i.test(color || '') ? color : '#ffffff'), title: label });
+    const changed = (template.placement || 'Replace') !== savedPlacement && usage && usage.persons > 0;
+    // Résumé de « Nom et police » : le résultat, sans ouvrir les réglages.
     styleFold = h('details', { class: 'tpl-fold', id: 'tpl-style', open: styleOpen || undefined },
       h('summary', {},
-        h('span', { class: 'tpl-fold-title', text: 'Nom, police et couleurs' }),
-        h('span', { class: 'tpl-fold-hint muted small-text' },
-          h('span', { text: (template.style.fontFamily || FONTS[0]).split(',')[0] + ', ' + (template.style.fontSizePx || 13) + ' px' }),
-          swatch(template.style.textColor || '#333333', 'Texte'), swatch(template.style.accentColor || '#0B5394', 'Accent'), swatch(template.style.linkColor || '#0B5394', 'Liens'))),
+        h('span', { class: 'tpl-fold-title', text: 'Nom et police' }),
+        h('span', { class: 'tpl-fold-hint muted small-text', text: (template.style.fontFamily || FONTS[0]).split(',')[0] + ', ' + (template.style.fontSizePx || 13) + ' px' })),
       h('div', { class: 'tpl-fold-body stack' },
-        h('div', { class: 'tpl-field' }, h('label', { for: 'tpl-name', text: 'Nom du modèle' }), nameInput,
-          h('p', { class: 'field-help', id: 'tpl-name-help', text: 'Il n\'apparaît pas dans la signature.' }), nameError),
+        h('div', { class: 'tpl-field' }, h('label', { for: 'tpl-name', text: addition ? 'Nom de la bannière' : 'Nom de la signature' }), nameInput,
+          h('p', { class: 'field-help', id: 'tpl-name-help', text: 'Pour la retrouver dans « Signatures et bannières » ; il n\'apparaît pas dans la signature.' }), nameError),
         h('div', { class: 'grid-fields tpl-style-grid' },
           field('Police', fontSelect),
-          field('Taille du texte (px)', numberInput(template.style, 'fontSizePx', 'style:size', 8, 24)),
-          field('Texte', colorInput(template.style, 'textColor', 'style:text', '#333333')),
-          field('Accent', colorInput(template.style, 'accentColor', 'style:accent', '#0B5394')),
-          field('Liens', colorInput(template.style, 'linkColor', 'style:links', '#0B5394')))));
+          field('Taille du texte (px)', numberInput(template.style, 'fontSizePx', 'style:size', 8, 24)))));
     styleFold.addEventListener('toggle', () => { styleOpen = styleFold.open; });
     generalBox.replaceChildren(
       h('div', { class: 'tpl-placement', id: 'tpl-placement' },
-        h('span', { class: 'tpl-inline-label', id: 'tpl-placement-label', text: 'Type de signature' }),
-        h('div', { class: 'tpl-segmented', role: 'radiogroup', 'aria-labelledby': 'tpl-placement-label' },
-          typeChoice('Replace', 'Signature complète', 'L\'outil installe toute la signature, remplie avec l\'annuaire.'),
-          typeChoice('AppendToPersonal', 'Complément sous la signature de chacun', 'Chacun garde la signature écrite dans Outlook ; ces blocs sont ajoutés dessous.')),
-        helpTip(['Signature complète : l\'outil installe toute la signature, remplie avec l\'annuaire (nom, fonction, coordonnées).',
-          'Complément sous la signature de chacun : chaque personne garde la signature qu\'elle a écrite dans Outlook ; l\'outil ajoute seulement ces blocs dessous (bannière, logo…).'],
-        { label: 'Quelle différence entre les deux types ?' })),
-      removedBox || '',
+        h('h2', { class: 'tpl-inline-label', id: 'tpl-placement-label', text: 'Type' }),
+        h('div', { class: 'tpl-types', role: 'radiogroup', 'aria-labelledby': 'tpl-placement-label' },
+          typeChoice('Replace', 'Signature de l\'organisation', 'Remplace la signature de chacun.', 'organisation'),
+          typeChoice('AppendToPersonal', 'Ajout sous la signature de chacun', 'La signature personnelle est conservée ; ceci s\'ajoute dessous.', 'ajout')),
+        changed ? h('p', { class: 'warning-box small-text tpl-type-warning', role: 'status' }, icon('alert'),
+          h('span', { text: 'Elle est déjà utilisée : changer de type change ce que reçoivent ' + plural(usage.persons, 'personne', 'personnes') + ' au prochain envoi aux PC.' })) : null),
+      quick.element,
       styleFold);
   }
 
@@ -1065,10 +1065,11 @@ export async function renderTemplateEditor(main, id, params) {
     commit('edit');
   }
 
-  // Contenu de la signature (blocs) ; caché en mode expert. L'explication du fonctionnement est repliée dans « ? ».
+  // Contenu détaillé (blocs) ; caché en mode expert. L'explication du fonctionnement est repliée dans « ? ».
   const structureBox = h('div', { class: 'stack tpl-structure' },
     h('div', { class: 'tpl-structure-head' },
       h('h2', { id: 'tpl-structure-title', text: 'Contenu de la signature' }),
+      h('p', { class: 'muted small-text tpl-structure-hint', text: 'Tous les éléments, dans l\'ordre : cliquez sur l\'un d\'eux pour le régler.' }),
       helpTip([
         'Cliquez sur un bloc pour ouvrir ses réglages ; ses boutons ↑ ↓ (monter, descendre), ⧉ (dupliquer) et ✕ (supprimer) apparaissent sur le bloc ouvert.',
         'Pour changer l\'ordre, vous pouvez aussi glisser la poignée ⠿, ou vous placer dessus et utiliser les flèches du clavier (← → pour changer de colonne).',
@@ -1077,10 +1078,23 @@ export async function renderTemplateEditor(main, id, params) {
     blocksBox,
     removedNotice,
     addMenu);
-  const editCard = h('section', { class: 'card stack tpl-edit-card', 'aria-labelledby': 'tpl-structure-title' }, generalBox, structureBox);
+
+  // Réglages rapides : raccourcis vers les blocs (mêmes données, même historique).
+  const quick = quickPanel({
+    template,
+    commit,
+    drawBlocks,
+    announce,
+    isExpert: () => expert,
+    reveal: (block) => { const key = keyOf(block); if (key) revealBlock(key); },
+  });
+  const editCard = h('section', { class: 'card stack tpl-edit-card', 'aria-label': 'Type et réglages rapides' }, generalBox);
+  const structureCard = h('section', { class: 'card stack tpl-structure-card', 'aria-labelledby': 'tpl-structure-title' }, structureBox);
 
   function applyMode() {
     structureBox.hidden = expert;
+    structureCard.hidden = expert;
+    quick.draw();
     expertPane.hidden = !expert;
     simpleButton.setAttribute('aria-selected', String(!expert));
     expertButton.setAttribute('aria-selected', String(expert));
@@ -1138,7 +1152,7 @@ export async function renderTemplateEditor(main, id, params) {
     previewBox, hiddenSummary,
     h('div', { id: 'tpl-checks' }, issuesBox),
     helpTip(['C\'est la signature exacte qui sera envoyée, informations par défaut de l\'organisation comprises ; le texte « Bonjour… » sert seulement à la situer.',
-      'Profils d\'essai (nom long, téléphone absent, boîte partagée) : pour vérifier les cas difficiles sans chercher la bonne personne dans l\'annuaire.'],
+      'Profils d\'essai (nom long, téléphone absent, boîte partagée) : pour vérifier les cas difficiles sans chercher la bonne personne dans « Personnes et services ».'],
     { label: 'À propos de l\'aperçu' }));
 
   // ---------- volets « Modifier / Aperçu » (tablette) ----------
@@ -1161,7 +1175,7 @@ export async function renderTemplateEditor(main, id, params) {
     }
   }
 
-  // ---------- usage du modèle : qui est touché, étape suivante ----------
+  // ---------- utilisation : qui est touché, étape suivante ----------
   async function loadUsage() {
     if (isNew || !template.id) return;
     const r = await api('GET', '/api/templates/' + encodeURIComponent(template.id) + '/usage');
@@ -1170,54 +1184,79 @@ export async function renderTemplateEditor(main, id, params) {
     updateDirty();
   }
 
-  function assignButton(primary, id) {
-    return h('button', {
-      type: 'button', class: primary ? 'primary' : '', id,
-      onclick: () => goWithReturn(routeHref('rules', null, { nouvelle: 1, modele: template.id })), text: 'Affecter cette signature',
-    });
+  // Bannière préparée avec l'assistant : ses destinataires et ses dates se règlent dans l'assistant.
+  const wizard = () => (template.id ? wizardHref(template) : null);
+  const goRecipients = () => goWithReturn(wizard() || recipientsHref(template.id));
+  function assignButton(primary, id, text = 'Choisir les destinataires') {
+    return h('button', { type: 'button', class: primary ? 'primary' : '', id, onclick: goRecipients, text });
   }
 
-  // Utilisation, sous le titre, en une ligne : « Utilisé par 78 personnes · Détails » (impact, affectations cliquables,
-  // bénéficiaires et « Affecter cette signature » dans les détails), ou « Affecté à personne · Affecter cette signature ».
-  // Nouveau modèle : rien (la pastille « Pas encore enregistré » suffit).
+  // Lien vers une règle qui utilise la signature : l'assistant pour une bannière, sinon « Destinataires et périodes ».
+  const ruleLink = (r) => {
+    const rule = state.rules.find((x) => x.id === r.id);
+    const href = rule && rule.layer === 'Addition' ? '#/' + (template.blocks.length ? 'banniere' : 'image') + '/' + encodeURIComponent(r.id) : ruleHref(r.id);
+    return contextLink({ href, text: 'Ouvrir' });
+  };
+
+  // Utilisation, sous le titre, en une ligne : « Reçue par 79 personnes · Détails » (ce que deviennent les modifications,
+  // destinataires en phrases, « Voir qui la reçoit », « Choisir d'autres destinataires »), ou « Pas encore utilisée ·
+  // Choisir les destinataires ». Nouvelle signature : rien (la pastille « Pas encore enregistrée » suffit).
   let usageOpen = false;
   function drawImpact() {
     if (isNew || !usage) { impactBox.replaceChildren(); return; }
     const rules = usage.rules || [];
     if (!rules.length) {
       impactBox.replaceChildren(h('p', { class: 'tpl-usage-line' },
-        h('span', { class: 'muted', text: 'Affecté à personne · ' }),
-        h('button', { type: 'button', class: 'link-button', id: 'tpl-impact-assign', onclick: () => goWithReturn(routeHref('rules', null, { nouvelle: 1, modele: template.id })), text: 'Affecter cette signature' })));
+        h('span', { class: 'muted', text: 'Pas encore utilisée · ' }),
+        h('button', { type: 'button', class: 'link-button', id: 'tpl-impact-assign', onclick: goRecipients, text: 'Choisir les destinataires' })));
       return;
     }
-    const next = (usage.upcoming || []).find((u) => u.persons !== usage.persons);
-    const later = next ? (next.persons > 0 ? String(next.persons) : 'plus personne') + ' à partir du ' + frenchDay(next.date, usage.today) : '';
-    const headline = usage.persons > 0
-      ? 'Utilisé par ' + plural(usage.persons, 'personne', 'personnes') + (later ? ' · ' + later : '')
-      : later ? 'Personne aujourd\'hui · ' + later : 'Affecté, mais personne ne le reçoit aujourd\'hui';
     const sentence = impactSentence(usage);
     const fold = h('details', { class: 'tpl-usage-fold', open: usageOpen || undefined },
-      h('summary', {}, h('span', { class: 'tpl-usage-headline', text: headline }), h('span', { class: 'tpl-usage-more', text: 'Détails' })),
+      h('summary', {}, h('span', { class: 'tpl-usage-headline', text: usageHeadline(usage) }), h('span', { class: 'tpl-usage-more', text: 'Détails' })),
       h('div', { class: 'tpl-usage-body' },
         sentence ? h('p', { text: sentence }) : null,
-        h('ul', { class: 'tpl-impact-rules' }, rules.map((r) => h('li', {},
-          contextLink({ href: routeHref('rules', null, { regle: r.id }), text: 'Affectation « ' + r.name + ' »' }),
-          h('span', { class: 'muted', text: ' — ' + ruleSentence(r, usage.today) + (r.persons > 0 || !r.validFrom || r.validFrom <= usage.today ? ' · ' + plural(r.persons, 'bénéficiaire', 'bénéficiaires') + ' aujourd\'hui' : '') })))),
+        h('ul', { class: 'tpl-impact-rules' }, rules.map((r) => {
+          const rule = state.rules.find((x) => x.id === r.id);
+          const today = r.persons > 0 || !r.validFrom || r.validFrom <= usage.today;
+          return h('li', {},
+            rule ? sentenceOf(rule, { tag: 'span', className: 'tpl-rule-sentence' }) : h('span', { text: r.name }),
+            rule && rule.draft ? h('span', { class: 'pill neutral', text: 'Brouillon' }) : null,
+            h('span', { class: 'muted', text: today && !(rule && rule.draft) ? ' — ' + plural(r.persons, 'personne', 'personnes') + ' aujourd\'hui · ' : ' · ' }),
+            ruleLink(r));
+        })),
         h('div', { class: 'row' },
-          usage.persons > 0 ? contextLink({ href: '#/result/template:' + encodeURIComponent(template.id), className: 'btn-link', text: 'Voir les ' + plural(usage.persons, 'bénéficiaire', 'bénéficiaires') }) : null,
-          assignButton(false, 'tpl-impact-assign'))));
+          usage.persons > 0 ? contextLink({ href: peopleHref(template.id), className: 'btn-link', text: 'Voir qui la reçoit' }) : null,
+          wizard() ? null : assignButton(false, 'tpl-impact-assign', 'Choisir d\'autres destinataires'))));
     fold.addEventListener('toggle', () => { usageOpen = fold.open; });
     impactBox.replaceChildren(fold);
   }
 
-  // Après l'enregistrement d'un modèle affecté à personne (création comprise) : l'étape suivante, à la place de la ligne
-  // d'utilisation. Modèle déjà utilisé : la notification suffit (elle rappelle « Publier »).
+  // Après « Enregistrer » : l'étape suivante. Pas encore utilisée (création comprise) : « Choisir les destinataires »
+  // (le seul bouton bleu). Déjà utilisée : ses modifications partiront au prochain envoi aux PC (jamais d'envoi
+  // automatique : le bouton « Envoyer aux PC » de l'en-tête reste la seule façon d'envoyer).
   function showNext({ created }) {
     const used = usage && ((usage.rules || []).length > 0);
-    if (used) { nextBox.hidden = true; impactBox.hidden = false; return; }
+    const what = template.placement === 'AppendToPersonal' ? 'Bannière' : 'Signature';
+    if (used) {
+      const persons = usage.persons > 0 ? ' : ' + plural(usage.persons, 'personne concernée', 'personnes concernées') + ' aujourd\'hui' : '';
+      // Destinataires seulement en brouillon : rien ne part, même au prochain envoi d'un collègue.
+      const drafts = (usage.rules || []).every((r) => (state.rules.find((x) => x.id === r.id) || {}).draft);
+      nextBox.className = 'tpl-next tpl-next-info';
+      nextBox.replaceChildren(drafts
+        ? h('p', {}, h('strong', { text: 'Modifications enregistrées.' }),
+          ' Ses destinataires sont gardés en brouillon : rien n\'est envoyé aux PC tant que vous ne le décidez pas' + (wizard() ? ' dans l\'assistant.' : ' dans « Destinataires et périodes ».'))
+        : h('p', {}, h('strong', { text: 'Modifications enregistrées.' }),
+          ' Elles partiront au prochain envoi aux PC' + persons + '. Rien ne change sur les PC avant que vous cliquiez sur « Envoyer aux PC », en haut à droite.'));
+      nextBox.hidden = false;
+      impactBox.hidden = false;
+      return;
+    }
+    nextBox.className = 'tpl-next';
     nextBox.replaceChildren(
-      h('p', {}, h('strong', { text: created ? 'Modèle « ' + template.name + ' » créé.' : 'Modèle enregistré.' }), ' Étape suivante : choisir qui le reçoit (un groupe, des personnes, avec ou sans période).'),
-      assignButton(false, 'tpl-assign'));
+      h('p', {}, h('strong', { text: created ? what + ' « ' + template.name + ' » créée.' : what + ' enregistrée.' }),
+        ' Étape suivante : choisir qui la reçoit (tout le personnel, un groupe ou des personnes, avec ou sans dates). Rien n\'est envoyé aux PC pour l\'instant.'),
+      assignButton(true, 'tpl-assign'));
     nextBox.hidden = false;
     impactBox.hidden = true;
   }
@@ -1229,20 +1268,25 @@ export async function renderTemplateEditor(main, id, params) {
     saveError.hidden = false;
   }
 
-  // Renvoie { ok, message } (bouton, Ctrl+S, « Publier » et changement d'écran) ; en cas d'échec, la saisie reste à l'écran.
+  // Nom affiché dans les messages : « La signature « X » », « La bannière « X » ».
+  const kindName = () => (template.placement === 'AppendToPersonal' ? 'bannière' : 'signature');
+  const capitalKind = () => (template.placement === 'AppendToPersonal' ? 'Bannière' : 'Signature');
+
+  // Renvoie { ok, message } (bouton, Ctrl+S, « Envoyer aux PC » et changement d'écran) ; en cas d'échec, la saisie reste
+  // à l'écran et le message dit comment réessayer.
   async function save({ fromGuard = false } = {}) {
     if (saving) return { ok: false, message: 'Enregistrement déjà en cours.' };
     saveError.hidden = true;
     if (!template.name || !template.name.trim()) {
-      const message = 'Donnez un nom au modèle (champ « Nom du modèle », dans « Nom, police et couleurs » à gauche).';
-      nameError.textContent = 'Donnez un nom au modèle.';
+      const message = 'Donnez un nom à la ' + kindName() + ' (champ « Nom », dans « Nom et police » à gauche), puis cliquez de nouveau sur « Enregistrer ».';
+      nameError.textContent = 'Donnez un nom à la ' + kindName() + '.';
       nameError.hidden = false;
       nameInput.setAttribute('aria-invalid', 'true');
       openStyle();
       showSaveError(message);
       setPane('edit');
       if (!fromGuard) nameInput.focus();
-      return { ok: false, message: 'Modèle non enregistré : ' + message };
+      return { ok: false, message: capitalKind() + ' non enregistrée : ' + message };
     }
     saving = true;
     saveButton.disabled = true;
@@ -1252,9 +1296,9 @@ export async function renderTemplateEditor(main, id, params) {
         ? await api('POST', '/api/templates', { name: template.name, template: body })
         : await api('PUT', '/api/templates/' + encodeURIComponent(template.id), { ...body, id: template.id });
       if (!r.ok) {
-        const message = (r.data && r.data.message) || 'la console n\'a pas pu enregistrer le modèle.';
-        showSaveError('Modèle non enregistré : ' + message + ' Vos modifications sont toujours à l\'écran.');
-        return { ok: false, message: 'Modèle non enregistré : ' + message };
+        const message = (r.data && r.data.message) || 'la console ne répond pas.';
+        showSaveError(capitalKind() + ' non enregistrée : ' + message + ' Vos modifications sont toujours à l\'écran : réessayez avec « Enregistrer » (Ctrl+S).');
+        return { ok: false, message: capitalKind() + ' non enregistrée : ' + message };
       }
       if (isNew) {
         const created = r.data;
@@ -1265,7 +1309,7 @@ export async function renderTemplateEditor(main, id, params) {
         current = savedSnap;
         updateDirty();
         await refreshStatus();
-        notify('Modèle « ' + created.name + ' » créé.', { kind: 'success' });
+        notify(capitalKind() + ' « ' + created.name + ' » créée. Rien n\'est envoyé aux PC.', { kind: 'success' });
         if (!fromGuard) {
           afterSave = { id: created.id, created: true };
           location.hash = '#/templates/' + encodeURIComponent(created.id);
@@ -1280,8 +1324,7 @@ export async function renderTemplateEditor(main, id, params) {
       await refreshStatus();
       await loadUsage();
       showNext({ created: false });
-      const reach = usage && usage.persons > 0 ? ' « Publier » l\'enverra à ' + plural(usage.persons, 'personne', 'personnes') + '.' : '';
-      notify(errors ? 'Modèle enregistré, mais ' + plural(errors, 'erreur empêchera', 'erreurs empêcheront') + ' la publication (voir « Vérifications »).' : 'Modèle enregistré.' + reach, { kind: errors ? 'warning' : 'success' });
+      notify(errors ? capitalKind() + ' enregistrée, mais ' + plural(errors, 'erreur empêchera', 'erreurs empêcheront') + ' l\'envoi aux PC (voir « Vérifications »).' : capitalKind() + ' enregistrée.', { kind: errors ? 'warning' : 'success' });
       return { ok: true };
     } finally {
       saving = false;
@@ -1292,8 +1335,8 @@ export async function renderTemplateEditor(main, id, params) {
   setLeaveGuard(() => {
     if (!isDirty()) return null;
     return isNew
-      ? 'Le nouveau modèle « ' + (template.name || 'sans nom') + ' » n\'est pas encore enregistré : si vous quittez sans enregistrer, il ne sera pas créé.'
-      : 'Vos modifications du modèle « ' + template.name + ' » ne sont pas enregistrées.';
+      ? 'La nouvelle ' + kindName() + ' « ' + (template.name || 'sans nom') + ' » n\'est pas encore enregistrée : si vous quittez sans enregistrer, elle ne sera pas créée.'
+      : 'Vos modifications de la ' + kindName() + ' « ' + template.name + ' » ne sont pas enregistrées.';
   }, { save: () => save({ fromGuard: true }) });
 
   // ---------- assemblage ----------
@@ -1302,12 +1345,17 @@ export async function renderTemplateEditor(main, id, params) {
     drawGeneral();
     drawBlocks();
     applyMode();
+    quick.draw(true);
     drawImpact();
     updateDirty();
     updateHistoryButtons();
   }
 
-  const editPane = h('div', { class: 'tpl-edit-pane stack', id: 'tpl-edit-pane', role: 'region', 'aria-label': 'Modifier le modèle' }, editCard, advanced);
+  const editPane = h('div', { class: 'tpl-edit-pane stack', id: 'tpl-edit-pane', role: 'region', 'aria-label': 'Modifier' }, editCard, structureCard, advanced);
+  // Bannière préparée avec l'assistant : ses destinataires et ses dates s'y règlent.
+  const wizardHint = wizard() ? h('p', { class: 'info-box tpl-wizard-hint', id: 'tpl-wizard-hint' }, icon('info'),
+    h('span', { text: 'Cette bannière a ses destinataires et ses dates. ' }),
+    h('a', { href: wizard(), text: 'Les modifier dans l\'assistant' })) : null;
   const previewPane = h('div', { class: 'tpl-preview-pane stack', id: 'tpl-preview-pane', role: 'region', 'aria-label': 'Aperçu de la signature' }, previewCard);
   // En-tête : le nom (titre), l'état, la ligne d'utilisation ; à droite Annuler / Rétablir / Enregistrer.
   root.append(
@@ -1318,6 +1366,7 @@ export async function renderTemplateEditor(main, id, params) {
       h('div', { class: 'row tpl-editor-actions' }, dirtyBadge, undoButton, redoButton, saveButton)),
     saveError,
     nextBox,
+    wizardHint || '',
     paneTabs,
     h('div', { class: 'tpl-layout2' }, editPane, previewPane),
     live);

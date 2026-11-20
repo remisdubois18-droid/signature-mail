@@ -110,6 +110,32 @@ public sealed class TemplateCatalogUxTests
     }
 
     [Fact]
+    public async Task Catalogue_banniere_seule_et_images_retirees()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        using HttpClient client = server.Client();
+        JsonNode complement = (await Json(await client.GetAsync("/api/templates/starters"))).AsArray()
+            .Single(s => s!["id"]!.GetValue<string>() == "complement")!["template"]!.DeepClone();
+        complement["removeImages"] = new JsonArray("0123456789abcdef0123456789abcdef.png");
+        JsonNode created = await Json(await client.PostAsJsonAsync("/api/templates", new { name = "Noël", template = complement }));
+
+        JsonNode overview = await Json(await client.GetAsync("/api/templates/overview"));
+        JsonNode card = Find(overview, created["id"]!.GetValue<string>());
+        // Bannière seule (sans la place de la signature personnelle) : le catalogue la montre sous un exemple.
+        string addition = card["addition"]!.GetValue<string>();
+        Assert.Contains("<img", addition, StringComparison.Ordinal);
+        Assert.DoesNotContain("dans Outlook", addition, StringComparison.Ordinal);
+        Assert.Contains("dans Outlook", card["thumbnail"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal("0123456789abcdef0123456789abcdef.png", Assert.Single(card["removeImages"]!.AsArray())!.GetValue<string>());
+
+        // Signature de l'organisation : pas de bannière seule, aucune image retirée.
+        JsonNode classic = Find(overview, "classique");
+        Assert.Null(classic["addition"]);
+        Assert.Empty(classic["removeImages"]!.AsArray());
+    }
+
+    [Fact]
     public async Task Points_de_depart_sans_creation_puis_brouillon_enregistre()
     {
         await using var server = new ServerFixture();

@@ -1,6 +1,6 @@
-// Chantier S1 (modèles) : champ unique « Aperçu pour… » de l'éditeur. Une zone de saisie qui affiche la personne choisie ;
-// un clic ou une frappe ouvre la liste (profils d'essai, puis l'annuaire filtré, 300 noms au plus : la recherche couvre
-// tout l'annuaire). Clavier : flèches, Entrée, Échap ; la première personne trouvée devient celle de l'aperçu.
+// Chantier S1 (signatures) : champ unique « Aperçu pour… » de l'éditeur. Une zone de saisie qui affiche la personne
+// choisie ; un clic ou une frappe ouvre la liste (profils d'essai, puis « Personnes et services » filtré, 300 noms au plus :
+// la recherche couvre toutes les personnes). Clavier : flèches, Entrée, Échap ; la première personne trouvée devient celle de l'aperçu.
 // Valeurs : « p:<id> » (personne de l'annuaire) ou « essai:<profil> » (profil d'essai, jamais enregistré).
 import { h, personName } from './core.js';
 
@@ -45,7 +45,7 @@ export function personPicker({ people, profiles, value, onChange, max = 300 }) {
       items.push(h('li', { role: 'presentation', class: 'tpl-picker-group', text: 'Profils d\'essai' }),
         ...shownProfiles.map(([id, label]) => option('essai:' + id, label)));
     }
-    items.push(h('li', { role: 'presentation', class: 'tpl-picker-group', text: q ? 'Annuaire (' + matches.length + ' résultat' + (matches.length > 1 ? 's' : '') + ')' : 'Annuaire' }),
+    items.push(h('li', { role: 'presentation', class: 'tpl-picker-group', text: q ? 'Personnes et services (' + matches.length + ' résultat' + (matches.length > 1 ? 's' : '') + ')' : 'Personnes et services' }),
       ...shownPeople.map((p) => option('p:' + p.id, personName(p) + (p.kind === 'SharedMailbox' ? ' (boîte partagée)' : ''), p.email)));
     if (matches.length > shownPeople.length) items.push(h('li', { role: 'presentation', class: 'tpl-picker-more muted small-text', text: 'Précisez la recherche pour voir les autres personnes.' }));
     if (!shownProfiles.length && !matches.length) items.push(h('li', { role: 'presentation', class: 'tpl-picker-more muted small-text', text: 'Personne ne correspond à cette recherche.' }));

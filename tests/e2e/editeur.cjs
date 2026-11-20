@@ -1,6 +1,7 @@
-// Parcours de l'éditeur de modèles dans Chromium (Playwright requis) — blocs avancés : colonnes, logo du PC, affichage
-// sous condition, réseaux sociaux, bannière, duplication, glisser-déposer, formats d'aperçu, erreurs, enregistrement.
-// (Éditeur en deux volets du chantier UX 2 ; le parcours « communication » complet est dans ux-modeles.cjs.)
+// Parcours de l'éditeur des signatures dans Chromium (Playwright requis) — fonctions avancées gardées au second niveau :
+// colonnes, logo du PC, affichage sous condition, réseaux sociaux, bannière, duplication, glisser-déposer, formats
+// d'aperçu, erreurs, enregistrement. (Éditeur en deux volets ; le parcours « communication » complet est dans
+// ux-modeles.cjs.)
 // Usage : node tests/e2e/editeur.cjs http://127.0.0.1:5092/ <dossier captures>  (console neuve, données de démonstration)
 const { chromium } = require('playwright');
 const zlib = require('zlib');
@@ -52,7 +53,7 @@ const fail = (message) => { throw new Error(message); };
   await page.goto(base + '#/templates');
   const classic = page.locator('.tpl-card[data-template="classique"]');
   await classic.waitFor();
-  if (/null|undefined/.test(await page.locator('.tpl-grid').innerText())) fail('« null » affiché dans la liste');
+  if (/null|undefined/.test(await page.locator('#view').innerText())) fail('« null » affiché dans la liste');
   await classic.locator('.tpl-menu-button').click();
   await classic.locator('[role="menuitem"]:has-text("Dupliquer")').click();
   await page.waitForFunction(() => /^#\/templates\/t-/.test(location.hash));
@@ -64,8 +65,8 @@ const fail = (message) => { throw new Error(message); };
   await copy.locator('[role="menuitem"]:has-text("Renommer")').click();
   await page.fill('dialog input[type="text"]', 'Signature salon');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.tpl-card h2:has-text("Signature salon")');
-  if (!(await page.locator('.tpl-card[data-template="' + copyId + '"]').innerText()).includes('Affecté à personne')) fail('Usage de la copie incorrect');
+  await page.waitForSelector('.tpl-card h3:has-text("Signature salon")');
+  if (!(await page.locator('.tpl-card[data-template="' + copyId + '"]').innerText()).includes('Pas encore utilisée')) fail('Usage de la copie incorrect');
   await page.locator('.tpl-card[data-template="' + copyId + '"] .tpl-menu-button').click();
   await page.locator('.tpl-card[data-template="' + copyId + '"] [role="menuitem"]:has-text("Supprimer")').click();
   await page.click('dialog button:has-text("Annuler")');
@@ -75,7 +76,7 @@ const fail = (message) => { throw new Error(message); };
   await page.waitForSelector('.tpl-card[data-template="' + copyId + '"]', { state: 'detached' });
   if ((await call('GET', '/api/templates')).data.length !== 3) fail('Copie non supprimée');
 
-  // ---------- éditeur : modèle vierge ----------
+  // ---------- éditeur : signature vierge ----------
   await page.goto(base + '#/templates/nouveau?depart=vierge&nom=Campagne%20salon');
   await page.waitForSelector('.block-card');
 
@@ -199,7 +200,7 @@ const fail = (message) => { throw new Error(message); };
   await page.locator('.block-card.selected[data-key="2/2/3"] input[aria-label="Valeur de la condition 1"]').fill('Ventes');
   await page.waitForSelector('#tpl-issues .tpl-ok');
 
-  // Enregistrement au clavier (Ctrl+S) : le brouillon devient un modèle ; relecture côté serveur.
+  // Enregistrement au clavier (Ctrl+S) : le brouillon devient une signature ; relecture côté serveur.
   await page.keyboard.press('Control+s');
   await page.waitForFunction(() => /^#\/templates\/t-/.test(location.hash));
   await page.waitForSelector('#tpl-next:has-text("créé")');
@@ -211,9 +212,10 @@ const fail = (message) => { throw new Error(message); };
   if (cond.field !== 'department' || cond.operator !== 'EqualsValue' || cond.value !== 'Ventes') fail('Condition non enregistrée');
   if (!/^asset:[0-9a-f]{32}\.png$/.test(saved.blocks[3].items[0].iconSource)) fail('Icône non enregistrée');
 
-  // Quitter par le menu avec des modifications : la console propose d'enregistrer. Le nom est dans « Nom, police et
-  // couleurs », replié par défaut (son résumé montre la police et les couleurs).
-  if (await page.isVisible('#tpl-name')) fail('« Nom, police et couleurs » devrait être replié');
+  // Quitter par le menu avec des modifications : la console propose d'enregistrer. Le nom est dans « Nom et police »,
+  // replié par défaut (son résumé montre la police) ; les couleurs sont dans les réglages rapides.
+  if (await page.isVisible('#tpl-name')) fail('« Nom et police » devrait être replié');
+  if (!(await page.isVisible('#tpl-quick-color-accentColor'))) fail('Couleurs absentes des réglages rapides');
   if (!(await page.locator('#tpl-style > summary').innerText()).includes('Arial, 13 px')) fail('Résumé de la police absent');
   await page.click('#tpl-style > summary');
   await page.fill('#tpl-name', 'Campagne salon 2027');
@@ -224,17 +226,16 @@ const fail = (message) => { throw new Error(message); };
   await page.waitForFunction(() => location.hash === '#/rules');
   if ((await call('GET', '/api/templates/' + encodeURIComponent(id))).data.name !== 'Campagne salon 2027') fail('Enregistrement en quittant absent');
 
-  // Le modèle est utilisé dès qu'une affectation le choisit ; miniature visible dans la liste.
+  // La signature est utilisée dès que des destinataires la reçoivent ; miniature visible dans la liste.
   const rules = (await call('GET', '/api/rules')).data.rules;
   rules.push({ name: 'Salon', priority: 8, enabled: true, target: { kind: 'Group', value: 'Ventes' }, exclusions: [], action: 'ApplyTemplate', templateId: id, lock: 'Enforced' });
-  if ((await call('PUT', '/api/rules', rules)).status !== 200) fail('Affectation refusée');
+  if ((await call('PUT', '/api/rules', rules)).status !== 200) fail('Destinataires refusés');
   await page.goto(base + '#/templates');
   const card = page.locator('.tpl-card[data-template="' + id + '"]');
   await card.waitFor();
   const usage = await card.innerText();
-  if (!usage.includes('Reçu par 2 personnes')) fail('Usage après affectation : ' + usage);
-  if ((await card.locator('a.tpl-count-link').getAttribute('title')) !== 'Affectation « Salon »') fail('Affectation absente de l\'infobulle');
-  if ((await card.locator('[role="menuitem"]:has-text("Voir l\'affectation « Salon »")').count()) !== 1) fail('Affectation absente du menu « ⋯ »');
+  if (!usage.includes('Prévue pour 2 personnes') || !usage.includes('Prête à envoyer')) fail('Usage après le choix des destinataires : ' + usage);
+  if ((await card.locator('[role="menuitem"][data-rule]:has-text("Destinataires : Le groupe Ventes reçoit la signature « Campagne salon 2027 »")').count()) !== 1) fail('Destinataires absents du menu « ⋯ »');
   await page.screenshot({ path: shots + '/editeur-liste-apres.png', fullPage: true });
 
   // Petit écran : la page ne déborde pas horizontalement.
