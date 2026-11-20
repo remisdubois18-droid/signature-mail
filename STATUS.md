@@ -1,6 +1,6 @@
 # STATUS
 
-**Dernière mise à jour : 2026-11-19 — lot 1 « PC uniquement » fusionné (six chantiers menés en parallèle) : console repensée, console partagée (service Windows, HTTPS, comptes), gestion des postes, éditeur complet, annuaire + Active Directory, règles et publications avec retour arrière ; agent installé sans fenêtre avec contrôle à l'envoi.**
+**Dernière mise à jour : 2026-11-20 — console simplifiée (« Simple d'abord » : titres courts, une action principale par écran, explications et détails repliés, menus ⋯ ; aucune fonction retirée), complément sous la signature personnelle de chacun, corrections du premier essai (agent après remise à zéro de la console, fermeture de l'agent en mode strict). Avant : lot 1 « PC uniquement » fusionné le 2026-11-19.**
 
 ## Cadre en vigueur
 - Produit **multi-plateforme** (ADR-010) : remplissage des signatures dans les logiciels + blocage à l'envoi, ciblage **utilisateur / groupe / tous**, installé chez le client.
@@ -8,7 +8,7 @@
 
 ## Livrables testables
 - **Paquet Windows `SignatureManager-win-x64`** (zip transmis directement au commanditaire tant que la CI GitHub ne tourne pas — facturation du compte) : `SignatureManager.exe` (console, ~52 Mo), `SignatureManagerAgent.exe` (agent Outlook classique, ~38 Mo), `COMMENCER ICI.txt`, `Installer l'agent.cmd`, `Installer la console (serveur).cmd`, `Retirer la signature Outlook.cmd`, `Diagnostic agent.cmd`, `LISEZMOI.md` (= `docs/GUIDE_DEMO_WINDOWS.md`).
-  - **Mode poste** (double-clic, démonstration) : tableau de bord, modèles (éditeur par blocs : colonnes, conditions, bannière, réseaux sociaux, logo du PC, mode expert), règles (exceptions, périodes, « pour qui »), qui reçoit quoi (« pourquoi »), annuaire (saisie, import avec aperçu, Active Directory), publications (historique, retour arrière, kit passerelle), postes (alertes, fiche, mode strict par groupe), paramètres, tester la passerelle.
+  - **Mode poste** (double-clic, démonstration) : tableau de bord, modèles (éditeur par blocs : colonnes, conditions, bannière, réseaux sociaux, logo du PC, mode expert), règles (exceptions, périodes, « pour qui »), qui reçoit quoi (« pourquoi »), annuaire (saisie, import avec aperçu, Active Directory), publications (historique, retour arrière, kit passerelle), postes (alertes, fiche, mode strict par groupe), paramètres (dont l'outil « Tester la passerelle »).
   - **Console partagée** (service Windows chez un client, HTTPS, comptes administrateur, enrôlement des agents, sauvegardes) : `docs/GUIDE_INSTALLATION_CLIENT.md`.
   - **Agent** : installé par utilisateur sans droits d'administrateur, démarrage automatique sans fenêtre, verrou de la signature, mode strict (autres signatures masquées, signature remise à l'envoi). **À confirmer sur Outlook 2019** (essai du commanditaire).
 - **`sigmgr-gateway-linux-x64.tar.gz`** (passerelle, lot 2, en attente) : exécutable Linux autonome + Dockerfile + unité systemd. Guide : `docs/GUIDE_PASSERELLE.md`. Nécessite un serveur Linux.

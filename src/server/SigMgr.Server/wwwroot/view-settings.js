@@ -9,16 +9,12 @@ import {
 // remplace l'emplacement « Administrateurs » par sa propre section, sans modifier ce fichier.
 
 const FIELD_LABELS = Object.fromEntries(FIELDS);
-const DEFAULT_HELP = {
-  company: 'Exemple : Exemple SA',
-  telephone: 'Le standard : affiché quand une personne n\'a pas de téléphone',
-  website: 'Exemple : www.exemple.fr',
-  street: 'Exemple : 12 rue de la Paix',
-  postalCode: 'Exemple : 75002',
-  city: 'Exemple : Paris',
-  country: 'Exemple : France',
-  office: 'Exemple : Siège',
+// Exemples dans le champ (texte indicatif) ; une seule aide sous un champ : celle qui évite une erreur.
+const DEFAULT_PLACEHOLDER = {
+  company: 'Exemple SA', website: 'www.exemple.fr', street: '12 rue de la Paix', postalCode: '75002',
+  city: 'Paris', country: 'France', office: 'Siège',
 };
+const DEFAULT_HELP = { telephone: 'Le standard : affiché quand une personne n\'a pas de téléphone' };
 
 // Modèle du formulaire partagé par les sections « Organisation », « Informations par défaut », « Date et heure », « Publication ».
 const form = { loaded: null, saved: null, model: null, onChange: () => {} };
@@ -45,14 +41,14 @@ registerSettingsSection({
 
 registerSettingsSection({
   id: 'defaults', order: 20, title: 'Informations par défaut', icon: 'people',
-  description: 'Utilisées dans les signatures quand la fiche d\'une personne ne contient pas l\'information. Les fiches de l\'annuaire ne sont pas modifiées.',
+  description: 'Utilisées quand la fiche d\'une personne est incomplète (l\'annuaire n\'est pas modifié).',
   render(box) {
     const fields = form.loaded.defaultableFields || [];
     box.append(h('div', { class: 'form-grid' }, fields.map((key) => field({
       label: FIELD_LABELS[key] || key,
       optional: true,
       help: DEFAULT_HELP[key],
-      control: bindText(h('input', { type: key === 'telephone' ? 'tel' : 'text', inputmode: key === 'website' ? 'url' : undefined, maxlength: 200, value: form.model.defaults[key] || '', 'data-default': key }), key, 'defaults'),
+      control: bindText(h('input', { type: key === 'telephone' ? 'tel' : 'text', inputmode: key === 'website' ? 'url' : undefined, maxlength: 200, value: form.model.defaults[key] || '', placeholder: DEFAULT_PLACEHOLDER[key], 'data-default': key }), key, 'defaults'),
     }))));
   },
 });
@@ -180,6 +176,6 @@ export async function renderSettings(main) {
 
   draw();
   main.replaceChildren(
-    pageHeader({ title: 'Paramètres', description: 'Réglages communs à toutes les signatures. Les informations par défaut et le fuseau horaire s\'appliquent à la prochaine publication.' }),
+    pageHeader({ title: 'Paramètres', description: 'Réglages communs à toutes les signatures.', help: 'Les informations par défaut et le fuseau horaire s\'appliquent à la prochaine publication : la console vous le rappelle avec la pastille « Modifications non publiées ».' }),
     h('div', { class: 'settings-layout' }, toc, content));
 }

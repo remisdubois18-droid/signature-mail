@@ -74,3 +74,16 @@ vous avez changés (la conversation principale l'adapte à la fusion). Pas de mo
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` et
   `Claude-Session: https://claude.ai/code/session_01FeHsbiwYiJLrvhYMJVDeLM`
   (`git -c user.name="Claude" -c user.email="noreply@anthropic.com" commit …`). Pas de push, pas de pull request.
+
+## Fusion (2026-11-20)
+
+- Chantiers fusionnés : S3 Annuaire, S1 Modèles, S2 Affectations, plus la structure, le tableau de bord, Publications,
+  Postes et Paramètres (conversation principale). Rapports : `simple-annuaire.md`, `simple-modeles.md`,
+  `simple-affectations.md`.
+- Besoins hors périmètre traités : ports libres dans `tools/console-e2e.sh` (`E2E_PORT`), `.link-button` et `.sr-only`
+  définis une seule fois (`app.css`), colonne « Affectation » dans l'export « Qui reçoit quoi », guide de test Windows
+  et guide d'installation mis à jour, curseur du premier champ conservé, Paramètres allégé (exemples dans les champs).
+- Non repris (sans effet visible) : un composant « ⋯ » commun dans `core.js` — les trois menus (Modèles, Affectations,
+  Annuaire) ont le même aspect ; fil d'Ariane pour `#/rules?regle=` (lien « ← Toutes les affectations » gardé).
+- Vérification : 518 tests .NET (510 réussis, 8 OpenLDAP ignorés), 12 parcours Chromium verts ; captures avant / après
+  des 12 écrans (1440 × 900, mêmes données) dans `artifacts/captures-simple/` (non versionné).
