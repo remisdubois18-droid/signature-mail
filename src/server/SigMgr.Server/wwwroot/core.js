@@ -329,7 +329,8 @@ export async function navigate() {
   if (token !== navToken) return;
   renderBreadcrumb(view, detail);
   renderBackLink(arrived);
-  main.focus({ preventScroll: true });
+  // Le curseur va sur l'écran, sauf si l'écran l'a déjà placé sur un de ses champs.
+  if (!main.contains(document.activeElement) || document.activeElement === main) main.focus({ preventScroll: true });
   restoreScroll();
 }
 
