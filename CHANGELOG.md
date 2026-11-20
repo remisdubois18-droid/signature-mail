@@ -4,6 +4,12 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-20) — complément sous la signature personnelle
+- Un modèle peut être un **complément** (bannière, logo…) ajouté **sous la signature que chaque personne écrit elle-même dans Outlook** : le haut de sa signature n'est jamais modifié. Choix « Type de signature » dans l'éditeur, point de départ « Bannière sous la signature de chacun », badge « Complément » dans le catalogue, place de la signature personnelle montrée dans les aperçus.
+- **Images à retirer** de la signature personnelle (ex. ancien logo recopié par chacun) : déposées dans la console, publiées dans le paquet signé ; le poste les retire quand il les reconnaît (octets identiques ou même empreinte visuelle PNG, insensible au réenregistrement et au redimensionnement par Outlook).
+- Agent : signature composée « Signature Manager » = signature personnelle (celle choisie par défaut avant l'agent, lue sans être modifiée) + complément ; recomposée quand la personne modifie la sienne ; signature personnelle jamais masquée par le mode strict. Contrôle à l'envoi et passerelle : le complément est seulement ajouté s'il manque, jamais à la place de la signature personnelle (T-85).
+- 5 tests serveur/agent et un parcours Chromium (`ux-complement.cjs`).
+
 ### Modifié (2026-11-20) — parcours de la console repensés pour le service communication
 Quatre chantiers (socle + annuaire, modèles, affectations, menés en parallèle puis fusionnés) ; rapports `docs/chantiers/UX2.md`, `ux-annuaire.md`, `ux-modeles.md`, `ux-affectations.md`.
 - **Tableau de bord** en trois questions : à publier (bouton « Vérifier les changements »), dernière diffusion (version, date, postes qui l'ont signalée), à traiter (chaque nombre ouvre la liste filtrée ; une phrase si tout va bien). Menu : Modèles de signature, Affectations, Qui reçoit quoi, Annuaire, Publications, Postes Outlook.

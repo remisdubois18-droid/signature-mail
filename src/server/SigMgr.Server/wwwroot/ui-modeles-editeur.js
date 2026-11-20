@@ -143,7 +143,7 @@ export async function renderTemplateEditor(main, id, params) {
   template.blocks = template.blocks || [];
 
   // ---------- état de l'éditeur ----------
-  const snap = () => JSON.stringify({ name: template.name, style: template.style, blocks: template.blocks, customHtml: template.customHtml || null, customText: template.customText || null });
+  const snap = () => JSON.stringify({ name: template.name, style: template.style, blocks: template.blocks, customHtml: template.customHtml || null, customText: template.customText || null, placement: template.placement || 'Replace', removeImages: template.removeImages || [] });
   let savedSnap = isNew ? null : snap();
   let current = snap();
   const past = [];
@@ -240,6 +240,8 @@ export async function renderTemplateEditor(main, id, params) {
     template.blocks.splice(0, template.blocks.length, ...(data.blocks || []));
     template.customHtml = data.customHtml;
     template.customText = data.customText;
+    template.placement = data.placement || 'Replace';
+    template.removeImages = Array.isArray(data.removeImages) ? data.removeImages : [];
     expert = Boolean(template.customHtml && template.customHtml.trim());
     selectedRef = previousKey ? blockAt(previousKey) || null : null;
     lastRecord = { kind: null, key: null, at: 0 };
@@ -342,15 +344,24 @@ export async function renderTemplateEditor(main, id, params) {
       return;
     }
     if (previewMode === 'text') {
-      previewBox.replaceChildren(h('pre', { class: 'preview-text', text: lastPreview.text }),
+      previewBox.replaceChildren(h('pre', { class: 'preview-text', text: (template.placement === 'AppendToPersonal' ? '[Signature écrite par ' + previewLabel() + ' dans Outlook — non modifiée]\n\n' : '') + lastPreview.text }),
         h('p', { class: 'muted small-text', text: 'Version envoyée aux messageries qui n\'affichent pas la mise en forme.' }));
       return;
     }
-    const frame = previewFrame(lastPreview.html);
+    // Complément : la place de la signature personnelle (écrite dans Outlook, jamais modifiée) est montrée au-dessus.
+    const frame = previewFrame(template.placement === 'AppendToPersonal' ? personalPlaceholder() + lastPreview.html : lastPreview.html);
     previewBox.replaceChildren(previewMode === 'phone'
       ? h('div', { class: 'tpl-phone' }, frame)
       : frame);
     if (previewMode === 'phone') previewBox.append(h('p', { class: 'muted small-text', text: 'Largeur d\'un téléphone (' + PHONE_WIDTH + ' px) : un élément plus large oblige le lecteur à faire défiler.' }));
+  }
+
+  // Bloc d'illustration (aperçu seulement) : texte fixe, nom échappé ; jamais publié.
+  function personalPlaceholder() {
+    const escape = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]));
+    return '<div style="border:1px dashed #9aa4b2;border-radius:6px;padding:8px 10px;margin:0 0 6px;color:#6b7686;font-family:Arial,sans-serif;font-size:12px;background:#f7f8fa">'
+      + '<strong>Signature écrite par ' + escape(previewLabel()) + ' dans Outlook</strong><br>Nom, fonction, coordonnées… : reprise telle quelle, jamais modifiée.'
+      + ((template.removeImages || []).length ? '<br>Les images à retirer y sont enlevées si le poste les reconnaît.' : '') + '</div>';
   }
 
   function drawHidden() {
@@ -902,7 +913,42 @@ export async function renderTemplateEditor(main, id, params) {
     if (template.style.fontFamily && !FONTS.includes(template.style.fontFamily)) fontSelect.append(h('option', { value: template.style.fontFamily, text: template.style.fontFamily.split(',')[0] }));
     fontSelect.value = template.style.fontFamily || FONTS[0];
     fontSelect.addEventListener('change', () => { template.style.fontFamily = fontSelect.value; commit('edit'); });
+    // Type : signature complète, ou complément ajouté sous la signature que chaque personne a écrite dans Outlook.
+    const complement = template.placement === 'AppendToPersonal';
+    const typeChoice = (value, label, help) => {
+      const radio = h('input', { type: 'radio', name: 'tpl-placement', value, id: 'tpl-placement-' + value, checked: (template.placement || 'Replace') === value, 'data-focus': 'placement' });
+      radio.addEventListener('change', () => {
+        template.placement = value;
+        if (value === 'Replace') template.removeImages = [];
+        drawGeneral();
+        commit('edit');
+        const again = document.getElementById('tpl-placement-' + value);
+        if (again) again.focus();
+      });
+      return h('label', { class: 'tpl-placement-option' + ((template.placement || 'Replace') === value ? ' selected' : ''), for: radio.id },
+        radio, h('span', {}, h('strong', { text: label }), h('span', { class: 'muted small-text', text: help })));
+    };
+    const removed = Array.isArray(template.removeImages) ? template.removeImages : [];
+    const removedList = h('ul', { class: 'tpl-removed-images', id: 'tpl-removed-images' }, removed.map((name) => h('li', {},
+      h('img', { src: '/api/assets/' + encodeURIComponent(name), alt: 'Image à retirer', class: 'tpl-removed-thumb' }),
+      h('button', { type: 'button', class: 'small', 'aria-label': 'Ne plus retirer cette image', text: 'Ne plus la retirer', onclick: () => { template.removeImages = removed.filter((n) => n !== name); drawGeneral(); commit('edit'); } }))));
+    const removedBox = complement ? h('div', { class: 'tpl-field tpl-removed', id: 'tpl-removed' },
+      h('p', { class: 'tpl-field-title', text: 'Images à retirer de la signature des personnes (facultatif)' }),
+      h('p', { class: 'field-help', text: 'Par exemple l\'ancien logo que chacun a recopié dans sa signature : déposez le fichier d\'origine. Le poste le retire quand il le reconnaît (même si Outlook l\'a réenregistré ou redimensionné). Le texte de leur signature n\'est jamais modifié.' }),
+      removed.length ? removedList : null,
+      removed.length < 10 ? imagePicker((img) => {
+        const name = String(img.source || '').replace(/^asset:/, '');
+        if (!name || removed.includes(name)) return;
+        template.removeImages = [...removed, name];
+        drawGeneral();
+        commit('edit');
+      }, removed.length ? 'Ajouter une autre image à retirer…' : 'Choisir l\'image à retirer…') : null) : null;
     generalBox.replaceChildren(
+      h('fieldset', { class: 'tpl-placement', id: 'tpl-placement' },
+        h('legend', { text: 'Type de signature' }),
+        typeChoice('Replace', 'Signature complète', 'L\'outil installe toute la signature, remplie avec l\'annuaire (nom, fonction, coordonnées).'),
+        typeChoice('AppendToPersonal', 'Complément sous la signature de chacun', 'Chaque personne garde la signature qu\'elle a écrite dans Outlook ; l\'outil ajoute seulement ces blocs dessous (bannière, logo…).')),
+      removedBox,
       h('div', { class: 'tpl-field' }, h('label', { for: 'tpl-name', text: 'Nom du modèle' }), nameInput,
         h('p', { class: 'field-help', id: 'tpl-name-help', text: 'Sert à le retrouver dans le catalogue et les affectations ; n\'apparaît pas dans la signature.' }), nameError),
       h('div', { class: 'grid-fields tpl-style-grid' },
@@ -958,7 +1004,7 @@ export async function renderTemplateEditor(main, id, params) {
     blocksBox,
     removedNotice,
     h('div', {}, h('h3', { class: 'tpl-add-title', text: 'Ajouter un bloc' }), palette));
-  const generalCard = h('section', { class: 'card stack', 'aria-labelledby': 'tpl-general-title' }, h('h2', { id: 'tpl-general-title', text: 'Nom, police et couleurs' }), generalBox);
+  const generalCard = h('section', { class: 'card stack', 'aria-labelledby': 'tpl-general-title' }, h('h2', { id: 'tpl-general-title', text: 'Type, nom, police et couleurs' }), generalBox);
 
   function applyMode() {
     structureCard.hidden = expert;

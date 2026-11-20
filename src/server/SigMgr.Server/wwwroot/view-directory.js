@@ -401,7 +401,7 @@ async function loadDetails(p, card, diag) {
   if (!d.canCompile) {
     parts.push(h('div', { class: 'error-box' }, h('p', { text: 'Les signatures ne peuvent pas être calculées tant que ces erreurs ne sont pas corrigées :' }), issuesList(d.issues)));
   } else if (d.previewHtml) {
-    parts.push(h('div', { class: 'dir-preview' }, previewFrame(d.previewHtml)));
+    parts.push(h('div', { class: 'dir-preview' }, previewFrame(d.previewHtml, { personal: d.previewIsComplement ? personName(d.person || p) : null })));
   } else {
     parts.push(h('div', { class: 'dir-no-signature', text: 'Aucune signature pour cette adresse.' }));
   }

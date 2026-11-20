@@ -40,7 +40,11 @@ public sealed record RestorePreview(
 /// <param name="Same">Vrai si la prochaine publication ne change rien pour cette adresse (même signature, même calendrier).</param>
 public sealed record ReviewExample(string Address, string Name, ReviewExampleSide? Before, ReviewExampleSide? After, bool Same);
 
-public sealed record ReviewExampleSide(string? TemplateName, string? RuleName, string Html);
+public sealed record ReviewExampleSide(string? TemplateName, string? RuleName, string Html)
+{
+    /// <summary>Complément ajouté sous la signature que la personne écrit dans Outlook.</summary>
+    public bool Complement { get; init; }
+}
 
 /// <summary>API : revue d'impact avant publication (adresses qui changent, perdent ou reçoivent une signature).</summary>
 public static partial class ServerApp
@@ -68,8 +72,8 @@ public static partial class ServerApp
             return Results.Ok(new ReviewExample(
                 address,
                 names.Person(after?.PersonId ?? before?.PersonId, address),
-                beforeVariant is null ? null : new ReviewExampleSide(names.Template(before!.TemplateId), names.Rule(before.RuleId), beforeVariant.Html),
-                afterVariant is null ? null : new ReviewExampleSide(names.Template(after!.TemplateId), names.Rule(after.RuleId), afterVariant.Html),
+                beforeVariant is null ? null : new ReviewExampleSide(names.Template(before!.TemplateId), names.Rule(before.RuleId), beforeVariant.Html) { Complement = string.Equals(beforeVariant.Placement, PublishedVariant.AppendToPersonal, StringComparison.Ordinal) },
+                afterVariant is null ? null : new ReviewExampleSide(names.Template(after!.TemplateId), names.Rule(after.RuleId), afterVariant.Html) { Complement = string.Equals(afterVariant.Placement, PublishedVariant.AppendToPersonal, StringComparison.Ordinal) },
                 before is not null && after is not null ? PublicationComparer.SameSignature(before, after) : before is null && after is null));
         });
     }

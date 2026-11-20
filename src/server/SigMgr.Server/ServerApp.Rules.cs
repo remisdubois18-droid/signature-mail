@@ -96,7 +96,9 @@ public static partial class ServerApp
             }
 
             PublishedVariant? variant = result!.VariantFor(address);
-            return variant is null ? Results.Ok(new { Ok = true, Html = (string?)null, Text = (string?)null }) : Results.Ok(new { Ok = true, variant.Html, variant.Text });
+            return variant is null
+                ? Results.Ok(new { Ok = true, Html = (string?)null, Text = (string?)null, Complement = false })
+                : Results.Ok(new { Ok = true, variant.Html, variant.Text, Complement = string.Equals(variant.Placement, PublishedVariant.AppendToPersonal, StringComparison.Ordinal) });
         });
     }
 

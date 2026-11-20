@@ -87,6 +87,7 @@ function templateCard(t, main) {
       h('div', { class: 'tpl-name' },
         h('h2', { id: 'tpl-title-' + t.id }, h('a', { href: editHref, text: t.name })),
         stateBadge(t.state, t.publishedVersion),
+        t.placement === 'AppendToPersonal' ? h('span', { class: 'pill info', title: 'Ajouté sous la signature que chaque personne a écrite dans Outlook', text: 'Complément' }) : null,
         t.isExpert ? h('span', { class: 'pill info', text: 'HTML expert' }) : null,
         t.errors ? h('span', { class: 'pill danger', text: t.errors + (t.errors > 1 ? ' erreurs' : ' erreur') }) : null),
       h('p', { class: 'tpl-usage' }, ...usageLine(usage, t.id)),

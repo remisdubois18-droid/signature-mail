@@ -130,7 +130,7 @@ export async function renderResult(main, arg, params) {
         h('div', { class: 'row' },
           row.personId ? contextLink({ href: '#/directory?personne=' + encodeURIComponent(row.personId), text: 'Fiche de la personne', className: 'button-link' }) : null,
           h('a', { class: 'button-link', href: '#/simulator/' + encodeURIComponent(row.address), text: 'Tester avec cette personne' }))),
-      previewFrame(sig.data && sig.data.html),
+      previewFrame(sig.data && sig.data.html, { personal: sig.data && sig.data.complement ? row.displayName : null }),
       why.ok ? explanation(why.data) : null,
       h('h3', { text: 'Version texte' }),
       h('pre', { class: 'preview-text', text: (sig.data && sig.data.text) || '—' }));

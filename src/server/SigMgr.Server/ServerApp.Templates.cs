@@ -27,6 +27,22 @@ namespace SigMgr.Server;
 /// <summary>API : Modèles, images envoyées depuis le PC, mode expert, aperçu.</summary>
 public static partial class ServerApp
 {
+    /// <summary>
+    /// Miniature d'un complément : la place de la signature que la personne écrit dans Outlook est montrée au-dessus du
+    /// complément (illustration seulement, jamais publiée ; nom échappé).
+    /// </summary>
+    private static string WithPersonalPlaceholder(SignatureTemplate template, SignatureProfile sample, string html)
+    {
+        if (template.Placement != TemplatePlacement.AppendToPersonal)
+        {
+            return html;
+        }
+
+        string name = System.Net.WebUtility.HtmlEncode(sample.Values.TryGetValue("displayName", out string? n) && !string.IsNullOrWhiteSpace(n) ? n : "la personne");
+        return "<div style=\"border:1px dashed #9aa4b2;border-radius:6px;padding:6px 8px;margin:0 0 6px;color:#6b7686;font-family:Arial,sans-serif;font-size:12px;background:#f7f8fa\">"
+            + "<strong>Signature écrite par " + name + " dans Outlook</strong><br>reprise telle quelle</div>" + html;
+    }
+
     private static void MapTemplatesApi(RouteGroupBuilder api)
     {
         api.MapGet("/templates", (WorkspaceStore store) => Results.Ok(store.GetTemplates().Values
@@ -46,7 +62,7 @@ public static partial class ServerApp
                     int errors = issues.Count(i => i.Severity == IssueSeverity.Error);
                     TemplateUsage usage = index.Usage(t.Id);
                     string? thumbnail = errors == 0
-                        ? SignatureRenderer.Render(t, index.SampleProfile(t.Id), new RenderOptions { IncludeTextSeparator = false }).Html
+                        ? WithPersonalPlaceholder(t, index.SampleProfile(t.Id), SignatureRenderer.Render(t, index.SampleProfile(t.Id), new RenderOptions { IncludeTextSeparator = false }).Html)
                         : null;
                     return new
                     {
@@ -54,6 +70,7 @@ public static partial class ServerApp
                         t.Name,
                         Blocks = TemplateValidator.CountBlocks(t),
                         t.IsExpert,
+                        t.Placement,
                         Errors = errors,
                         usage.Rules,
                         usage.Persons,
@@ -89,7 +106,7 @@ public static partial class ServerApp
                     starter.Name,
                     starter.Description,
                     Template = template,
-                    Thumbnail = SignatureRenderer.Render(template, sample, new RenderOptions { IncludeTextSeparator = false }).Html,
+                    Thumbnail = WithPersonalPlaceholder(template, sample, SignatureRenderer.Render(template, sample, new RenderOptions { IncludeTextSeparator = false }).Html),
                 };
             }));
         });

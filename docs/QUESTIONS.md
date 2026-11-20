@@ -27,7 +27,7 @@ Aucune ne bloque l'essai ; elles orientent les prochaines versions. Détails dan
 | Q-L1-15 | Export « Qui reçoit quoi » : CSV suffisant ou vrai `.xlsx` ? | CSV |
 | Q-L1-16 | Nom de l'organisation dans les signatures ; fuseau par défaut « France métropolitaine » ; « Tester la passerelle » dans le menu pendant le lot 1 ? | champ « Société » ; fuseau de l'ordinateur ; entrée secondaire |
 
-## Parcours UX (2026-11-20) — décisions à valider (choix actuel entre parenthèses)
+## Parcours UX (2026-11-20) — décisions **validées par le commanditaire le 2026-11-20**
 
 Aucune ne change qui reçoit quoi, l'ordre d'évaluation des affectations, les périodes, les exceptions, le verrouillage ni les droits de publication. Détails : `docs/chantiers/UX2.md` et `docs/chantiers/ux-*.md`.
 

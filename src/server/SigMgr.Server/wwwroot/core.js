@@ -120,7 +120,16 @@ export function imagePicker(onPicked, label) {
   return h('span', {}, input, h('button', { type: 'button', class: 'small', onclick: () => input.click(), text: label }));
 }
 
-export function previewFrame(html) {
+// Complément (bannière, logo…) ajouté sous la signature que la personne écrit dans Outlook : sa place est montrée au-dessus.
+export function personalPlaceholder(name) {
+  const escape = (t) => String(t || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]));
+  return '<div style="border:1px dashed #9aa4b2;border-radius:6px;padding:8px 10px;margin:0 0 6px;color:#6b7686;font-family:Arial,sans-serif;font-size:12px;background:#f7f8fa">'
+    + '<strong>Signature écrite' + (name ? ' par ' + escape(name) : '') + ' dans Outlook</strong><br>Reprise telle quelle sur son poste, jamais modifiée ; le complément s\'ajoute dessous.</div>';
+}
+
+// options.personal : nom de la personne quand la signature est un complément (place de sa signature personnelle).
+export function previewFrame(html, options = {}) {
+  if (options.personal !== undefined && options.personal !== null && options.personal !== false) html = personalPlaceholder(options.personal === true ? '' : options.personal) + (html || '');
   html = showAssets(html);
   const doc = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:12px;font-family:Arial,sans-serif">'
     + '<p style="color:#555;font-size:13px;margin:0 0 12px">Bonjour,<br><br>Voici les éléments demandés.<br><br>Cordialement,</p>'

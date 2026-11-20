@@ -88,8 +88,8 @@ const fail = (message) => { throw new Error(message); };
   // ---------- création : fermer avant de confirmer ne crée rien ----------
   await page.click('#tpl-create');
   await page.waitForSelector('.tpl-create-dialog .tpl-starter[data-starter="banniere"]');
-  if ((await page.locator('.tpl-starter').count()) !== 4) fail('Quatre points de départ attendus');
-  await page.waitForFunction(() => [...document.querySelectorAll('.tpl-starter iframe')].every((f) => f.contentDocument && f.contentDocument.body && f.contentDocument.body.innerText.trim().length > 0));
+  if ((await page.locator('.tpl-starter').count()) !== 5) fail('Cinq points de départ attendus');
+  await page.waitForFunction(() => [...document.querySelectorAll('.tpl-starter iframe')].every((f) => f.contentDocument && f.contentDocument.body && (f.contentDocument.body.innerText.trim().length > 0 || f.contentDocument.body.querySelector('img'))));
   await page.screenshot({ path: shots + '/ux-modeles-creation.png' });
   await page.keyboard.press('Escape');
   await page.waitForSelector('.tpl-create-dialog', { state: 'detached' });

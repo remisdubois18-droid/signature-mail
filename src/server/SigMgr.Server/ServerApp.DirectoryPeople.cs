@@ -30,7 +30,11 @@ public sealed record PersonAddressState(string Address, bool Primary, ReviewSign
 public sealed record PersonDetails(
     DirectoryRecord Person, DateOnly Today, bool CanCompile, IReadOnlyList<PublicationIssue> Issues, string? PreviewHtml, string? PreviewText,
     SignatureExplanation Explanation, IReadOnlyList<PersonAddressState> Addresses, long LastPublishedVersion, DateTimeOffset? LastPublishedAtUtc,
-    IReadOnlyDictionary<string, string> ManagedAttributes);
+    IReadOnlyDictionary<string, string> ManagedAttributes)
+{
+    /// <summary>Vrai si la signature prévue est un complément ajouté sous la signature que la personne écrit dans Outlook.</summary>
+    public bool PreviewIsComplement { get; init; }
+}
 
 /// <summary>Une page de changements d'un aperçu d'import ou de synchronisation (consultation complète avant validation).</summary>
 public sealed record ChangesPage(string Kind, int Total, int Offset, IReadOnlyList<PersonChange> Changes);
@@ -145,7 +149,10 @@ public static partial class ServerApp
 
         PublishedVariant? variant = draft?.VariantFor(record.Email);
         return new PersonDetails(record, today, draft is not null, draft?.Warnings ?? issues, variant?.Html, variant?.Text,
-            Explain(store, record, today), states, last, store.LastPublishedAtUtc(), ManagedAttributes(store, record));
+            Explain(store, record, today), states, last, store.LastPublishedAtUtc(), ManagedAttributes(store, record))
+        {
+            PreviewIsComplement = string.Equals(variant?.Placement, PublishedVariant.AppendToPersonal, StringComparison.Ordinal),
+        };
     }
 
     /// <summary>Où corriger un champ synchronisé : attribut de l'annuaire d'origine, par champ de la console.</summary>

@@ -261,7 +261,7 @@ async function showExample(address) {
   const ex = r.data;
   const side = (title, s) => h('div', { class: 'example-side' },
     h('h3', { text: title }),
-    s ? [h('p', { class: 'muted small-text', text: 'Modèle « ' + (s.templateName || '?') + ' » · affectation « ' + (s.ruleName || '?') + ' »' }), previewFrame(s.html)]
+    s ? [h('p', { class: 'muted small-text', text: 'Modèle « ' + (s.templateName || '?') + ' » · affectation « ' + (s.ruleName || '?') + ' »' }), previewFrame(s.html, { personal: s.complement ? ex.name : null })]
       : h('p', { class: 'muted', text: 'Aucune signature.' }));
   await alertDialog({
     title: 'Avant / après — ' + ex.name,

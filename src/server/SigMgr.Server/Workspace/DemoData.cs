@@ -117,6 +117,7 @@ internal static class DemoData
         new("compacte", "Compacte", "Trois lignes sans image : nom, fonction, téléphone et adresse e-mail."),
         new("banniere", "Avec bannière", "Coordonnées puis une bannière cliquable pour un événement ou une campagne."),
         new("vierge", "Modèle vierge", "Seulement le nom de la personne : ajoutez les blocs vous-même."),
+        new("complement", "Bannière sous la signature de chacun", "Chaque personne garde la signature qu'elle a écrite dans Outlook : seule la bannière (ou le logo) est ajoutée dessous."),
     ];
 
     /// <summary>
@@ -169,6 +170,15 @@ internal static class DemoData
                 },
             },
             "vierge" => new SignatureTemplate { Blocks = { Name() } },
+            "complement" => new SignatureTemplate
+            {
+                Placement = TemplatePlacement.AppendToPersonal,
+                Blocks =
+                {
+                    new SpacerBlock { HeightPx = 6 },
+                    new BannerBlock { Source = banner, AltText = "Découvrez notre actualité", LinkUrl = "https://www.exemple.fr", WidthPx = 500, HeightPx = 100 },
+                },
+            },
             _ => null,
         };
     }

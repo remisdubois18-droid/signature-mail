@@ -116,7 +116,7 @@ public sealed class TemplateCatalogUxTests
         await server.InitializeAsync();
         using HttpClient client = server.Client();
         JsonArray starters = (await Json(await client.GetAsync("/api/templates/starters"))).AsArray();
-        Assert.Equal(["institutionnelle", "compacte", "banniere", "vierge"], starters.Select(s => s!["id"]!.GetValue<string>()));
+        Assert.Equal(["institutionnelle", "compacte", "banniere", "vierge", "complement"], starters.Select(s => s!["id"]!.GetValue<string>()));
         foreach (JsonNode? starter in starters)
         {
             Assert.Contains("Alice Martin", starter!["thumbnail"]!.GetValue<string>(), StringComparison.Ordinal);
