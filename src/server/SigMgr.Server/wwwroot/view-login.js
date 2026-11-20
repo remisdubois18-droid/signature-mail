@@ -37,7 +37,7 @@ function decorateShell(s) {
       id: 'admins', order: 50, title: 'Administrateurs', icon: 'people', standalone: true,
       description: 'Les personnes qui peuvent se connecter à la console partagée.',
       render(box) {
-        box.append(h('p', { text: 'Comptes administrateur, clé d\'enrôlement des postes et sauvegardes se gèrent dans l\'écran « Comptes et sécurité ».' }),
+        box.append(h('p', { text: 'Comptes administrateur, clé d\'équipement des PC et sauvegardes se gèrent dans l\'écran « Comptes et sécurité ».' }),
           h('a', { class: 'button-link', href: '#/admins', text: 'Ouvrir « Comptes et sécurité »' }));
       },
     });

@@ -16,8 +16,8 @@ const EVENTS = {
   'mot-de-passe': 'Mot de passe changé',
   'mot-de-passe-reinitialise': 'Mot de passe réinitialisé',
   'cle-enrolement': 'Clé d\'enrôlement changée',
-  'poste-enrole': 'Poste enregistré',
-  'enrolement-refuse': 'Poste refusé',
+  'poste-enrole': 'PC enregistré',
+  'enrolement-refuse': 'PC refusé',
   'sauvegarde': 'Sauvegarde',
   'sauvegarde-telechargee': 'Sauvegarde téléchargée',
   'sauvegarde-erreur': 'Erreur de sauvegarde',
@@ -78,17 +78,17 @@ export function enrollmentCard(security, refresh) {
   });
   const regenerate = confirmButton('Changer la clé', 'Confirmer : nouvelle clé', async () => {
     const r = await api('POST', '/api/security/enrollment-key');
-    if (r.ok) { toast('Nouvelle clé : les postes déjà installés continuent de fonctionner.'); refresh(); } else toast('Changement impossible.', true);
+    if (r.ok) { toast('Nouvelle clé : les PC déjà équipés continuent de fonctionner.'); refresh(); } else toast('Changement impossible.', true);
   });
 
   return h('section', { class: 'card stack', id: 'admin-enrollment' },
-    h('h2', { text: 'Installer l\'agent sur les postes' }),
+    h('h2', { text: 'Équiper les PC (installer l\'agent)' }),
     h('p', { text: 'Sur chaque PC, dans la session de l\'utilisateur (aucun droit d\'administrateur nécessaire), lancez cette commande depuis le dossier qui contient SignatureManagerAgent.exe. L\'agent s\'enregistre auprès de la console, vérifie son certificat, puis démarre tout seul à chaque ouverture de session.' }),
-    h('label', { class: 'admin-field' }, 'Adresse de la console vue par les postes', url),
+    h('label', { class: 'admin-field' }, 'Adresse de la console vue par les PC', url),
     h('pre', { class: 'command-box' }, command),
     h('div', { class: 'row' }, copy, regenerate),
-    h('p', { class: 'muted small-text', text: 'Pour un grand nombre de PC, le service informatique peut placer cette commande dans un script d\'ouverture de session (stratégie de groupe). Changer la clé n\'affecte pas les postes déjà enregistrés ; l\'ancienne clé ne permet plus d\'en ajouter.' }),
-    h('p', { class: 'muted small-text', id: 'enrolled-count', text: 'Postes enregistrés : ' + security.enrolledAgents }));
+    h('p', { class: 'muted small-text', text: 'Pour un grand nombre de PC, le service informatique peut placer cette commande dans un script d\'ouverture de session (stratégie de groupe). Changer la clé n\'affecte pas les PC déjà enregistrés ; l\'ancienne clé ne permet plus d\'en ajouter.' }),
+    h('p', { class: 'muted small-text', id: 'enrolled-count', text: 'PC enregistrés : ' + security.enrolledAgents }));
 }
 
 // ---------- certificat ----------
@@ -167,7 +167,7 @@ export function adminsCard(admins, me, refresh) {
 
   return h('section', { class: 'card stack', id: 'admin-accounts' },
     h('h2', { text: 'Administrateurs' }),
-    h('p', { class: 'muted', text: 'Toutes les personnes ci-dessous peuvent modifier les signatures, publier et gérer les postes. Après 5 mots de passe incorrects, un compte est bloqué 15 minutes (un autre administrateur peut le débloquer).' }),
+    h('p', { class: 'muted', text: 'Toutes les personnes ci-dessous peuvent modifier les signatures, envoyer aux PC et gérer les PC équipés. Après 5 mots de passe incorrects, un compte est bloqué 15 minutes (un autre administrateur peut le débloquer).' }),
     h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Nom', 'Identifiant', 'Dernière connexion', 'État', ''].map((t) => h('th', { text: t })))),
       h('tbody', {}, rows))),
@@ -205,7 +205,7 @@ export function backupsCard(security, refresh) {
   const list = (backups.list || []).slice(0, 30);
   return h('section', { class: 'card stack', id: 'admin-backups' },
     h('h2', { text: 'Sauvegardes' }),
-    h('p', { text: 'Une sauvegarde complète (modèles, règles, annuaire, publications, postes, comptes) est faite automatiquement chaque jour ; les '
+    h('p', { text: 'Une sauvegarde complète (signatures, destinataires, personnes, envois, PC, comptes) est faite automatiquement chaque jour ; les '
       + backups.kept + ' dernières sont conservées sur le serveur, dans ' + backups.directory + '. Dernière sauvegarde automatique : ' + when(backups.lastAutomatic) + '.' }),
     h('p', { class: 'muted small-text', text: 'Conseil : copiez régulièrement une sauvegarde ailleurs que sur le serveur (partage réseau, support externe).' }),
     h('div', { class: 'row' }, now),
@@ -229,7 +229,7 @@ export function backupsCard(security, refresh) {
 export function journalCard(events) {
   return h('section', { class: 'card stack', id: 'admin-journal' },
     h('h2', { text: 'Journal de sécurité' }),
-    h('p', { class: 'muted', text: 'Connexions, comptes, postes enregistrés et sauvegardes (50 derniers événements).' }),
+    h('p', { class: 'muted', text: 'Connexions, comptes, PC enregistrés et sauvegardes (50 derniers événements).' }),
     events.length === 0 ? h('p', { class: 'muted', text: 'Aucun événement.' }) : h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Date', 'Événement', 'Qui', 'Détail', 'Adresse'].map((t) => h('th', { text: t })))),
       h('tbody', {}, events.slice(0, 50).map((e) => h('tr', {},
@@ -260,7 +260,7 @@ export async function renderAdmins(main) {
   main.replaceChildren(
     h('div', { class: 'page-head' }, h('div', {},
       h('h1', { text: 'Comptes et sécurité' }),
-      h('p', { class: 'muted', text: 'Console partagée : installation de l\'agent sur les postes, administrateurs, certificat, sauvegardes.' }))),
+      h('p', { class: 'muted', text: 'Console partagée : équipement des PC, administrateurs, certificat, sauvegardes.' }))),
     h('div', { class: 'stack admin-page' },
       enrollmentCard(security.data, refresh),
       adminsCard(admins.data, s.user, refresh),

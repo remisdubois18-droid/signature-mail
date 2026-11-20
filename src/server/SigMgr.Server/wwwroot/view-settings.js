@@ -41,7 +41,7 @@ registerSettingsSection({
 
 registerSettingsSection({
   id: 'defaults', order: 20, title: 'Informations par défaut', icon: 'people',
-  description: 'Utilisées quand la fiche d\'une personne est incomplète (l\'annuaire n\'est pas modifié).',
+  description: 'Utilisées quand la fiche d\'une personne est incomplète (sa fiche n\'est pas modifiée).',
   render(box) {
     const fields = form.loaded.defaultableFields || [];
     box.append(h('div', { class: 'form-grid' }, fields.map((key) => field({
@@ -71,7 +71,7 @@ registerSettingsSection({
   description: 'Outils utiles au service informatique.',
   render(box) {
     box.append(
-      h('p', { class: 'small-text', text: 'Avant chaque publication, la console affiche le bilan des changements. La pastille en haut de l\'écran rappelle les modifications non publiées.' }),
+      h('p', { class: 'small-text', text: 'Avant chaque envoi aux PC, la console affiche le bilan des changements. La pastille en haut de l\'écran indique ce qui est prêt à partir.' }),
       h('p', {}, h('a', { class: 'button-link', href: '#/simulator', text: 'Tester la passerelle de messagerie' })));
   },
 });
@@ -86,7 +86,7 @@ registerSettingsSection({
     const item = (label, value, mono) => [h('dt', { text: label }), h('dd', { class: mono ? 'mono' : undefined, text: value || '—' })];
     box.append(h('dl', { class: 'about-list' },
       item('Identifiant d\'installation', about.installationId, true),
-      item('Clé de publication', about.keyId, true),
+      item('Clé de signature des envois', about.keyId, true),
       item('Dossier des données', about.workspace, true),
       item('Créée le', about.createdAtUtc ? frDateTime(about.createdAtUtc) : '')));
   },
@@ -95,7 +95,7 @@ registerSettingsSection({
 export async function renderSettings(main) {
   const res = await api('GET', '/api/settings');
   if (!res.ok) {
-    main.replaceChildren(pageHeader({ title: 'Paramètres' }), emptyState({ icon: 'error', title: 'Paramètres indisponibles', text: 'La console n\'a pas pu lire les paramètres. Rechargez la page.' }));
+    main.replaceChildren(pageHeader({ title: 'Réglages' }), emptyState({ icon: 'error', title: 'Réglages indisponibles', text: 'La console n\'a pas pu lire les réglages. Rechargez la page.' }));
     return;
   }
   const load = (data) => {
@@ -137,14 +137,14 @@ export async function renderSettings(main) {
     if (!r.ok) {
       errorBox.textContent = (r.data && r.data.message) || 'Enregistrement impossible.';
       errorBox.hidden = false;
-      toast('Paramètres non enregistrés : ' + errorBox.textContent, true);
+      toast('Réglages non enregistrés : ' + errorBox.textContent, true);
       refreshSaveBar();
-      return { ok: false, message: 'Paramètres non enregistrés : ' + errorBox.textContent };
+      return { ok: false, message: 'Réglages non enregistrés : ' + errorBox.textContent };
     }
     load(r.data);
     draw();
     await refreshStatus();
-    toast('Paramètres enregistrés.');
+    toast('Réglages enregistrés : ils partiront au prochain envoi aux PC.');
     return { ok: true };
   }
 
@@ -176,6 +176,6 @@ export async function renderSettings(main) {
 
   draw();
   main.replaceChildren(
-    pageHeader({ title: 'Paramètres', description: 'Réglages communs à toutes les signatures.', help: 'Les informations par défaut et le fuseau horaire s\'appliquent à la prochaine publication : la console vous le rappelle avec la pastille « Modifications non publiées ».' }),
+    pageHeader({ title: 'Réglages', description: 'Réglages communs à toutes les signatures.', help: 'Les informations par défaut et le fuseau horaire s\'appliquent au prochain envoi aux PC : la pastille en haut de l\'écran indique ce qui est prêt à partir.' }),
     h('div', { class: 'settings-layout' }, toc, content));
 }

@@ -33,7 +33,7 @@ export async function renderSimulator(main, preselected) {
   const people = state.directory.filter((p) => p.enabled !== false);
   const sender = h('select', { id: 'sim-sender' },
     people.map((p) => h('option', { value: p.email, text: personName(p) + ' — ' + p.email })),
-    h('option', { value: UNKNOWN_SENDER, text: 'Personne hors annuaire — ' + UNKNOWN_SENDER }));
+    h('option', { value: UNKNOWN_SENDER, text: 'Personne inconnue de la console — ' + UNKNOWN_SENDER }));
   if (preselected && [...sender.options].some((o) => o.value === preselected)) sender.value = preselected;
   const format = h('select', { id: 'sim-format' }, h('option', { value: 'html', text: 'Mis en forme (HTML)' }), h('option', { value: 'text', text: 'Texte brut' }));
   const subject = h('input', { type: 'text', id: 'sim-subject', value: 'Votre demande' });
@@ -68,7 +68,7 @@ export async function renderSimulator(main, preselected) {
       return;
     }
     const s = res.data.simulation;
-    const rule = s.ruleName ? 'Affectation appliquée : ' + s.ruleName + (s.templateName ? ' — modèle « ' + s.templateName + ' »' : '') : 'Aucune affectation : adresse absente de l\'annuaire.';
+    const rule = s.ruleName ? 'Destinataires : « ' + s.ruleName + ' »' + (s.templateName ? ' — signature « ' + s.templateName + ' »' : '') : 'Adresse inconnue de la console : aucune signature.';
     result.replaceChildren(
       h('div', { class: 'card verdict ' + s.kind },
         h('div', { class: 'row' }, h('span', { class: 'pill ' + s.kind, text: s.verdict }), h('span', { class: 'muted small-text', text: rule })),
@@ -89,7 +89,7 @@ export async function renderSimulator(main, preselected) {
   main.replaceChildren(
     h('div', { class: 'page-head' }, h('div', {},
       h('h1', { text: 'Tester la passerelle' }),
-      h('p', { class: 'muted', text: 'Écrivez un message comme le ferait un utilisateur : la console le fait passer par le moteur réel de la passerelle, avec la configuration actuelle (même non publiée), et vous montre ce que recevrait le destinataire. Aucun message n\'est envoyé.' }))),
+      h('p', { class: 'muted', text: 'Écrivez un message comme le ferait un utilisateur : la console le fait passer par le moteur réel de la passerelle, avec la configuration actuelle (même pas encore envoyée aux PC), et vous montre ce que recevrait le destinataire. Aucun message n\'est envoyé.' }))),
     h('div', { class: 'card stack' },
       h('div', { class: 'grid-fields' },
         h('div', {}, h('label', { for: 'sim-sender', text: 'Expéditeur' }), sender),
