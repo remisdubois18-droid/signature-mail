@@ -1,8 +1,5 @@
 /* Styles propres à l'écran « Affectations » (view-rules.js et ui-affectations-*.js). Le système de design commun est dans app.css. */
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .block { display: block; }
-.link-button { border: none; background: none; padding: 0; color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: underline; cursor: pointer; text-align: left; }
-.link-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rules-issues { margin-bottom: 12px; }
 
 /* ---------- liste lisible : une ligne = une phrase, le nombre de bénéficiaires, Modifier, ⋯ ---------- */

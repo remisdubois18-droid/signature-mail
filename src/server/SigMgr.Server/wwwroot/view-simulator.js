@@ -68,7 +68,7 @@ export async function renderSimulator(main, preselected) {
       return;
     }
     const s = res.data.simulation;
-    const rule = s.ruleName ? 'Règle appliquée : ' + s.ruleName + (s.templateName ? ' — modèle « ' + s.templateName + ' »' : '') : 'Aucune règle : adresse absente de l\'annuaire.';
+    const rule = s.ruleName ? 'Affectation appliquée : ' + s.ruleName + (s.templateName ? ' — modèle « ' + s.templateName + ' »' : '') : 'Aucune affectation : adresse absente de l\'annuaire.';
     result.replaceChildren(
       h('div', { class: 'card verdict ' + s.kind },
         h('div', { class: 'row' }, h('span', { class: 'pill ' + s.kind, text: s.verdict }), h('span', { class: 'muted small-text', text: rule })),

@@ -248,7 +248,7 @@ public static partial class ServerApp
             Dictionary<string, SignatureTemplate> templates = store.GetTemplates();
             string search = (q ?? string.Empty).Trim();
             var csv = new System.Text.StringBuilder();
-            csv.Append(CsvLine(["Nom", "Adresse", "Règle appliquée", "Signature", "Verrouillage", "Signatures temporaires"]));
+            csv.Append(CsvLine(["Nom", "Adresse", "Affectation", "Signature", "Verrouillage", "Signatures temporaires"]));
             foreach (PublishedAssignment a in result!.Assignments)
             {
                 string display = people.TryGetValue(a.PersonId, out DirectoryRecord? p) ? p.DisplayName : a.PersonId;

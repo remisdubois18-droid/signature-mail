@@ -4,6 +4,18 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Modifié (2026-11-20) — console simplifiée (« Simple d'abord »), aucune fonction retirée
+Charte commune `docs/chantiers/SIMPLE.md` (un titre court, une action principale, explications repliées dans « ? », détails dans « Détails » / « Plus d'options », menus ⋯, encadrés seulement en cas de problème) ; quatre chantiers fusionnés, rapports `simple-modeles.md`, `simple-affectations.md`, `simple-annuaire.md`.
+- **Structure** : plus de bandeau « Modifications non publiées » répété ; la pastille de l'en-tête ouvre le bilan. Menu sans intertitres ; « Tester la passerelle » rangé dans Paramètres → Outils. Fil d'Ariane seulement pour un élément ouvert.
+- **Tableau de bord** : trois cases (à publier, dernière diffusion, à traiter), « À traiter » limité aux trois premiers points, « premiers pas » seulement avant la première publication.
+- **Modèles** : carte = miniature, nom, « Reçu par N personnes », état seulement s'il y a quelque chose à publier, « Modifier » + ⋯ ; éditeur avec utilisation en une ligne, « Nom, police et couleurs » replié, « + Ajouter un bloc » unique, « Plus d'options » par bloc, « Aperçu pour » en un seul champ, vérifications seulement en cas de problème.
+- **Affectations** : phrase + bénéficiaires + « Modifier » + ⋯, explication de la priorité dans « ? », mode « Changer l'ordre » ; formulaire compact (priorité et verrouillage dans « Réglages avancés »), vérification résumée d'abord. **Qui reçoit quoi** : recherche + « Filtres », tableau Personne / Signature, « Pourquoi cette signature ? » replié. Export CSV : colonne « Affectation » (au lieu de « Règle appliquée »).
+- **Annuaire** : « Ajouter une personne » + ⋯ Plus (importer, Active Directory, exporter) au lieu d'onglets ; 3 colonnes ; fiche résumée (« Plus d'informations », diffusion en une ligne avec « Détails », ouverts d'office si un poste est en retard) ; formulaire en deux niveaux.
+- **Publications** : une ligne « à publier », une ligne « dernière diffusion », historique avec « Suivi » et ⋯ (revenir à cette version, kit passerelle) ; suivi en une ligne de chiffres, changements repliés.
+- **Postes** : une ligne de synthèse, 5 colonnes, alertes seulement s'il y en a ; fiche avec diagnostic d'abord, informations techniques, historique et retrait repliés.
+- Corrigé au passage : « null » affiché dans l'éditeur (type de signature, éditeur de condition) et sur certaines fiches ; le curseur posé par un écran sur son premier champ n'est plus repris par la navigation.
+- Parcours navigateur : `tools/console-e2e.sh` choisit des ports libres (`E2E_PORT` pour la base).
+
 ### Ajouté (2026-11-20) — complément sous la signature personnelle
 - Un modèle peut être un **complément** (bannière, logo…) ajouté **sous la signature que chaque personne écrit elle-même dans Outlook** : le haut de sa signature n'est jamais modifié. Choix « Type de signature » dans l'éditeur, point de départ « Bannière sous la signature de chacun », badge « Complément » dans le catalogue, place de la signature personnelle montrée dans les aperçus.
 - **Images à retirer** de la signature personnelle (ex. ancien logo recopié par chacun) : déposées dans la console, publiées dans le paquet signé ; le poste les retire quand il les reconnaît (octets identiques ou même empreinte visuelle PNG, insensible au réenregistrement et au redimensionnement par Outlook).

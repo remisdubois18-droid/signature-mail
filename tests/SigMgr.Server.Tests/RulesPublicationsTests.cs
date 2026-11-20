@@ -264,7 +264,7 @@ public sealed class RulesPublicationsTests
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
         string csv = Encoding.UTF8.GetString(bytes[3..]);
         string[] lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        Assert.StartsWith("\"Nom\";\"Adresse\";\"Règle appliquée\"", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("\"Nom\";\"Adresse\";\"Affectation\"", lines[0], StringComparison.Ordinal);
         Assert.Contains("\"'=HYPERLINK(\"\"http://x\"\")\"", csv, StringComparison.Ordinal);
         Assert.DoesNotContain(";\"=", csv, StringComparison.Ordinal);
 
