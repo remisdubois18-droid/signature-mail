@@ -13,7 +13,9 @@ namespace SigMgr.Agent.Host;
 /// Application d'Outlook par automatisation COM, depuis son propre processus — un problème de l'agent ne peut pas
 /// bloquer Outlook. Si la signature officielle a été effacée ou remplacée, elle est remise juste avant l'envoi
 /// (images jointes en pièces cachées « cid: »). En cas d'erreur, le message part tel quel : il n'est jamais bloqué.
-/// L'interface d'événements et l'identifiant de « ItemSend » sont lus dans la bibliothèque de types d'Outlook.
+/// L'interface d'événements et l'identifiant de « ItemSend » sont lus dans la bibliothèque de types d'Outlook (en
+/// parcourant ses membres : la recherche par nom, GetIDsOfNames, n'est pas disponible d'un processus à l'autre).
+/// Aucune erreur du contrôle ne doit arrêter l'agent : au pire, il est signalé « indisponible ».
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal sealed partial class OutlookSendGuard : IDisposable
@@ -53,8 +55,26 @@ internal sealed partial class OutlookSendGuard : IDisposable
         int GetTypeInfo(uint index, uint lcid, out ITypeInfo? typeInfo);
     }
 
-    /// <summary>Active ou retire le contrôle ; à appeler à chaque passage de l'agent (Outlook peut être ouvert ou fermé entre-temps).</summary>
+    /// <summary>
+    /// Active ou retire le contrôle ; à appeler à chaque passage de l'agent (Outlook peut être ouvert ou fermé entre-temps).
+    /// Ne lève jamais d'exception : en cas de problème, le contrôle est « indisponible » et sera retenté au passage suivant.
+    /// </summary>
     public void Update(bool enabled)
+    {
+        try
+        {
+            UpdateCore(enabled);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Notice("Contrôle à l'envoi indisponible (" + ex.GetType().Name + " " + Code(ex.HResult) + ") : nouvel essai au prochain passage ; la signature reste installée et surveillée.");
+            Status = new AgentSendCheck(AgentSendCheckState.Unavailable, "erreur inattendue en rejoignant Outlook (" + ex.GetType().Name + " " + Code(ex.HResult) + ")");
+            application = null;
+            handler = null;
+        }
+    }
+
+    private void UpdateCore(bool enabled)
     {
         if (!enabled)
         {
@@ -114,12 +134,13 @@ internal sealed partial class OutlookSendGuard : IDisposable
             Notice("Contrôle à l'envoi actif : si la signature est effacée dans un message, elle est remise au moment de l'envoi.");
             Status = new AgentSendCheck(AgentSendCheckState.Active, "Outlook rejoint : signature contrôlée à chaque envoi");
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Notice("Contrôle à l'envoi indisponible (" + ex.GetType().Name + " " + ex.HResult.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) + ").");
+            Notice("Contrôle à l'envoi indisponible (" + ex.GetType().Name + " " + Code(ex.HResult) + ") : la signature reste installée et surveillée.");
             Status = new AgentSendCheck(AgentSendCheckState.Unavailable,
-                "Outlook refuse l'abonnement à l'envoi (" + ex.GetType().Name + " " + ex.HResult.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) + ")");
-            Marshal.FinalReleaseComObject(app);
+                "Outlook refuse l'abonnement à l'envoi (" + ex.GetType().Name + " " + Code(ex.HResult) + ")");
+            handler = null;
+            Release(app);
         }
     }
 
@@ -137,22 +158,26 @@ internal sealed partial class OutlookSendGuard : IDisposable
                 ComEventsHelper.Remove(application, eventsInterface, itemSendId, handler);
             }
         }
-        catch (Exception ex) when (ex is COMException or InvalidComObjectException or ArgumentException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Outlook déjà fermé.
         }
 
+        Release(application);
+        application = null;
+        handler = null;
+    }
+
+    private static void Release(object app)
+    {
         try
         {
-            Marshal.FinalReleaseComObject(application);
+            Marshal.FinalReleaseComObject(app);
         }
-        catch (ArgumentException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidComObjectException)
         {
             // déjà libéré
         }
-
-        application = null;
-        handler = null;
     }
 
     private bool Alive()
@@ -162,7 +187,7 @@ internal sealed partial class OutlookSendGuard : IDisposable
             dynamic app = application!;
             return ((string)app.Name).Length > 0;
         }
-        catch (Exception ex) when (ex is COMException or InvalidComObjectException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return false;
         }
@@ -233,10 +258,9 @@ internal sealed partial class OutlookSendGuard : IDisposable
                 _ => "signature vérifiée.",
             });
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException
-            or IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException
-            or System.Collections.Generic.KeyNotFoundException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            // Appelé par Outlook : aucune exception ne doit remonter (le message part tel quel).
             log("Contrôle à l'envoi : vérification impossible (" + ex.GetType().Name + ") — message envoyé tel quel.");
         }
     }
@@ -326,7 +350,17 @@ internal sealed partial class OutlookSendGuard : IDisposable
     /// <summary>Diagnostic : Outlook joignable et événement d'envoi trouvé ? (sans s'abonner).</summary>
     public static string Probe()
     {
-        object? app = ActiveOutlook(out string detail);
+        object? app;
+        string detail;
+        try
+        {
+            app = ActiveOutlook(out detail);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return "erreur en rejoignant Outlook (" + ex.GetType().Name + " " + Code(ex.HResult) + ").";
+        }
+
         if (app is null)
         {
             return "non connecté — " + detail;
@@ -338,13 +372,13 @@ internal sealed partial class OutlookSendGuard : IDisposable
                 ? "prêt — " + detail + " Événement d'envoi trouvé (interface " + iid.ToString("B") + ", n° " + dispid.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")."
                 : "événement d'envoi introuvable dans la bibliothèque de types d'Outlook.";
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return "erreur en lisant la bibliothèque de types d'Outlook (" + ex.GetType().Name + " " + Code(ex.HResult) + ").";
         }
         finally
         {
-            Marshal.FinalReleaseComObject(app);
+            Release(app);
         }
     }
 
@@ -378,9 +412,38 @@ internal sealed partial class OutlookSendGuard : IDisposable
 
                 coclass.GetRefTypeOfImplType(j, out int reference);
                 coclass.GetRefTypeInfo(reference, out ITypeInfo events);
-                int[] ids = new int[1];
-                events.GetIDsOfNames(["ItemSend"], 1, ids);
-                return (Attributes(events).guid, ids[0]);
+                TYPEATTR eventsAttributes = Attributes(events);
+                return FindMember(events, eventsAttributes.cFuncs, "ItemSend") is int dispid ? (eventsAttributes.guid, dispid) : null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Identifiant d'un membre d'après son nom, en parcourant les fonctions de l'interface. ITypeInfo.GetIDsOfNames n'est pas
+    /// utilisable ici : la bibliothèque de types vient du processus d'Outlook et cette méthode n'est pas transmise d'un
+    /// processus à l'autre (E_NOTIMPL).
+    /// </summary>
+    private static int? FindMember(ITypeInfo info, int count, string name)
+    {
+        for (int k = 0; k < count; k++)
+        {
+            info.GetFuncDesc(k, out IntPtr pointer);
+            int memberId;
+            try
+            {
+                memberId = Marshal.PtrToStructure<FUNCDESC>(pointer).memid;
+            }
+            finally
+            {
+                info.ReleaseFuncDesc(pointer);
+            }
+
+            info.GetDocumentation(memberId, out string member, out _, out _, out _);
+            if (string.Equals(member, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return memberId;
             }
         }
 

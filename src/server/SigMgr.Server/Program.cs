@@ -76,6 +76,9 @@ public static class Program
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SignatureManager");
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, "console.url"), url);
+            // …et vérifie, si la console a été réinstallée (nouvelle clé), que c'est bien celle de ce PC et de cet utilisateur.
+            File.WriteAllBytes(SigMgr.Agent.AgentLayout.LocalConsoleIdentityPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),
+                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(app.Services.GetRequiredService<WorkspaceStore>().AgentBootstrap(), WorkspaceStore.Json));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

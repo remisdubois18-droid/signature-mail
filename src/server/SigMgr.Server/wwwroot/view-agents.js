@@ -161,6 +161,7 @@ function strictToggle(settings, redraw) {
 const HEALTH_RANK = { error: 2, warning: 1, ok: 0 };
 
 const ALERT_KINDS = {
+  Refused: { one: 'poste qui refuse les publications de la console (à réinstaller)', many: 'postes qui refusent les publications de la console (à réinstaller)' },
   Stale: { one: 'poste sans nouvelles depuis plus de {h} h', many: 'postes sans nouvelles depuis plus de {h} h' },
   SendCheck: { one: 'poste où le contrôle à l\'envoi est indisponible', many: 'postes où le contrôle à l\'envoi est indisponible' },
   Error: { one: 'poste en erreur', many: 'postes en erreur' },
@@ -176,6 +177,7 @@ const FILTERS = [
   ['ok', 'Sans alerte'],
   ['Stale', 'Sans nouvelles'],
   ['Outdated', 'En retard de version'],
+  ['Refused', 'Publications refusées'],
   ['Error', 'En erreur'],
   ['SendCheck', 'Contrôle à l\'envoi indisponible'],
   ['UnknownAccount', 'Compte absent de l\'annuaire'],
@@ -295,7 +297,7 @@ function alertsCard(data, apply) {
     h('ul', { class: 'fleet-alert-list' }, kinds.map((kind) => {
       const n = byKind[kind];
       const text = (n > 1 ? ALERT_KINDS[kind].many : ALERT_KINDS[kind].one).replace('{h}', String(data.settings.staleHours));
-      const severe = ['Stale', 'SendCheck', 'Error'].includes(kind);
+      const severe = ['Refused', 'Stale', 'SendCheck', 'Error'].includes(kind);
       return h('li', { class: severe ? 'error' : 'warning' },
         h('button', { type: 'button', class: 'link-button', 'data-kind': kind, onclick: () => apply(kind), text: n + ' ' + text }));
     })));

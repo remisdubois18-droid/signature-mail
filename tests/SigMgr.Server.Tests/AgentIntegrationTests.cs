@@ -200,7 +200,8 @@ public sealed class AgentIntegrationTests
         using var foreign = new HttpAgentServer(other.BaseAddress, TimeSpan.FromSeconds(10));
         CycleReport refused = new AgentRunner(outlook, foreign, state, log.Add).RunCycle();
         Assert.Equal(1, refused.AppliedVersion);
-        Assert.Contains(log, l => l.StartsWith("Publication refusée", StringComparison.Ordinal));
+        Assert.NotNull(refused.Refusal);
+        Assert.Contains(log, l => l.StartsWith("Publications refusées : la console n'est plus celle qui a installé ce poste", StringComparison.Ordinal));
     }
 
     [Fact]

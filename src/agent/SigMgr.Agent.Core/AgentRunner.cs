@@ -10,7 +10,11 @@ using SigMgr.Signature.Core.Packaging;
 namespace SigMgr.Agent;
 
 /// <summary>Résultat d'un cycle, pour l'affichage et les tests.</summary>
-public sealed record CycleReport(bool ConsoleReached, long AppliedVersion, IReadOnlyList<AgentAccountStatus> Accounts, int Corrections);
+public sealed record CycleReport(bool ConsoleReached, long AppliedVersion, IReadOnlyList<AgentAccountStatus> Accounts, int Corrections)
+{
+    /// <summary>Publications de la console refusées à ce passage (raison en français simple), sinon null.</summary>
+    public string? Refusal { get; init; }
+}
 
 /// <summary>Résultat du contrôle d'un message au moment de l'envoi : nouveau corps et images à joindre (nom → fichier).</summary>
 public sealed record OutgoingCheck(SigMgr.Gateway.ApplyOutcome Outcome, string? NewBody, IReadOnlyDictionary<string, string> Images);
@@ -29,11 +33,13 @@ public sealed class AgentRunner
     private readonly IAgentServer server;
     private readonly string stateDirectory;
     private readonly Action<string> log;
-    private readonly PackageStore store;
+    private PackageStore store;
     private readonly SignatureInstaller installer;
     private readonly TimeProvider clock;
     private bool consoleWasReached = true;
     private string? lastNotice;
+    private string? lastRefusal;
+    private string? refusal;
 
     /// <param name="clock">Horloge des signatures temporaires (tests).</param>
     public AgentRunner(IOutlookHost host, IAgentServer server, string stateDirectory, Action<string> log, TimeProvider? clock = null)
@@ -52,6 +58,7 @@ public sealed class AgentRunner
     {
         AgentState state = AgentState.Load(stateDirectory);
         IReadOnlyList<string> accounts = host.OfficeVersion is null ? [] : host.AccountAddresses();
+        refusal = null;
         bool reached = contactConsole && Synchronize(state, accounts);
 
         var statuses = new List<AgentAccountStatus>();
@@ -92,15 +99,22 @@ public sealed class AgentRunner
         if (reached)
         {
             TryReport(new AgentReport(state.AgentId, applied, statuses, state.CorrectionsTotal,
-                corrections > 0 ? corrections + " correction(s) : signature remise en place" : "à jour")
+                refusal is not null ? "publications de la console refusées"
+                : corrections > 0 ? corrections + " correction(s) : signature remise en place" : "à jour")
             {
                 AgentVersion = AgentVersionInfo.Current,
                 StrictMode = state.HideOtherSignatures,
                 SendCheck = sendCheck,
+                Refusal = refusal,
             });
         }
 
-        return new CycleReport(reached, applied, statuses, corrections);
+        if (reached && refusal is null)
+        {
+            lastRefusal = null;
+        }
+
+        return new CycleReport(reached, applied, statuses, corrections) { Refusal = refusal };
     }
 
     /// <summary>Retire les signatures installées par l'agent et rétablit les réglages d'origine d'Outlook.</summary>
@@ -127,6 +141,13 @@ public sealed class AgentRunner
     public bool SendCheckEnabled { get; private set; }
 
     /// <summary>
+    /// Console dont la clé de signature a changé (réinstallée, données effacées) : peut-elle être reconnue ? En mode poste,
+    /// oui si c'est bien la console de ce PC et de cet utilisateur (<see cref="AgentLayout.IsLocalConsole"/>). Null (console
+    /// partagée) : jamais ; ses publications sont refusées par sécurité et le poste le signale (écran « Postes »).
+    /// </summary>
+    public Func<AgentBootstrap, bool>? TrustNewConsole { get; set; }
+
+    /// <summary>
     /// Contrôle à l'envoi du poste (fourni par l'hôte Windows) : appelé à chaque cycle avec <see cref="SendCheckEnabled"/>,
     /// il active ou retire le contrôle et rend son état, transmis à la console dans le compte rendu. Absent : état inconnu.
     /// </summary>
@@ -134,7 +155,18 @@ public sealed class AgentRunner
 
     private AgentSendCheck? SendCheckStatus(AgentState state, bool installedAny)
     {
-        AgentSendCheck? probed = SendCheckProbe?.Invoke(SendCheckEnabled);
+        AgentSendCheck? probed;
+        try
+        {
+            probed = SendCheckProbe?.Invoke(SendCheckEnabled);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Le contrôle à l'envoi ne doit jamais arrêter l'agent : la signature reste installée et surveillée.
+            Notice("Contrôle à l'envoi indisponible (" + ex.GetType().Name + ") : la signature reste installée et surveillée.");
+            probed = new AgentSendCheck(AgentSendCheckState.Unavailable, "erreur inattendue en rejoignant Outlook (" + ex.GetType().Name + ")");
+        }
+
         if (!state.HideOtherSignatures)
         {
             return new AgentSendCheck(AgentSendCheckState.Inactive, "mode strict non demandé");
@@ -307,9 +339,31 @@ public sealed class AgentRunner
             consoleWasReached = true;
             state.Mappings = new Dictionary<string, string>(config.Mappings, StringComparer.OrdinalIgnoreCase);
             state.HideOtherSignatures = config.HideOtherSignatures;
+            if (config.InstallationId is { Length: > 0 } installation && state.InstallationId is not null
+                && !string.Equals(installation, state.InstallationId, StringComparison.Ordinal))
+            {
+                // Console réinstallée sans sa sauvegarde (ou données effacées) : ses publications seraient refusées.
+                if (!AdoptNewConsole(state))
+                {
+                    return true;
+                }
+
+                active = 0;
+            }
+
             if (config.LatestVersion > active)
             {
-                Install(state, server.DownloadPackage(config.LatestVersion));
+                PackageVerificationResult result = Install(state, server.DownloadPackage(config.LatestVersion));
+                if (IsForeign(result) && AdoptNewConsole(state))
+                {
+                    // Console plus ancienne (sans identifiant d'installation dans sa réponse) : même reconnaissance, au refus.
+                    result = Install(state, server.DownloadPackage(config.LatestVersion));
+                }
+
+                if (IsForeign(result) && refusal is null)
+                {
+                    Refuse("publication refusée (" + result.Reason + " : " + result.Detail + ") : la précédente reste appliquée.");
+                }
             }
 
             return true;
@@ -327,7 +381,68 @@ public sealed class AgentRunner
         }
     }
 
-    private void Install(AgentState state, byte[] archive)
+    /// <summary>
+    /// La console ne signe plus avec la clé épinglée (réinstallée, données effacées). Si <see cref="TrustNewConsole"/>
+    /// l'accepte (mode poste, console de ce PC), sa nouvelle clé est reconnue et les anciennes publications sont oubliées (la
+    /// nouvelle console recommence à la publication n° 1) ; sinon, refus signalé. Faux : rien de changé.
+    /// </summary>
+    private bool AdoptNewConsole(AgentState state)
+    {
+        AgentBootstrap bootstrap = server.Bootstrap();
+        if (string.Equals(bootstrap.InstallationId, state.InstallationId, StringComparison.Ordinal) && bootstrap.PublicKey == state.PublicKey)
+        {
+            return false; // même console : le refus a une autre cause (paquet altéré…), déjà indiqué
+        }
+
+        if (TrustNewConsole?.Invoke(bootstrap) != true)
+        {
+            Refuse("la console n'est plus celle qui a installé ce poste (réinstallée sans restaurer sa sauvegarde ?) : par sécurité, "
+                + "ses publications sont refusées et la signature précédente reste en place. Réinstallez l'agent sur ce poste avec la "
+                + "commande affichée dans la console (Comptes et sécurité → Installer l'agent sur les postes).");
+            return false;
+        }
+
+        try
+        {
+            string old = Path.Combine(stateDirectory, "store");
+            string trash = Path.Combine(stateDirectory, "store-ancienne-console-" + Guid.NewGuid().ToString("N"));
+            if (Directory.Exists(old))
+            {
+                Directory.Move(old, trash);
+                Directory.Delete(trash, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Refuse("nouvelle console détectée sur ce PC, mais les anciennes publications n'ont pas pu être effacées (" + ex.Message + ") : nouvel essai au prochain passage.");
+            return false;
+        }
+
+        store = new PackageStore(Path.Combine(stateDirectory, "store"));
+        state.InstallationId = bootstrap.InstallationId;
+        state.PublicKey = bootstrap.PublicKey;
+        state.Save(stateDirectory);
+        log("Nouvelle console détectée sur ce PC (réinstallée ou données effacées) : l'agent la reconnaît (clé " + bootstrap.PublicKey.KeyId
+            + ") et applique désormais ses publications.");
+        return true;
+    }
+
+    /// <summary>Paquet signé par une autre console (clé ou installation inconnue).</summary>
+    private static bool IsForeign(PackageVerificationResult result) =>
+        result.Reason is PackageRejectionReason.UnknownKey or PackageRejectionReason.WrongInstallation;
+
+    /// <summary>Refus de publication : signalé à la console à chaque passage, écrit dans le journal une fois.</summary>
+    private void Refuse(string reason)
+    {
+        refusal = reason;
+        if (reason != lastRefusal)
+        {
+            lastRefusal = reason;
+            log("Publications refusées : " + reason);
+        }
+    }
+
+    private PackageVerificationResult Install(AgentState state, byte[] archive)
     {
         string staging = store.CreateStagingDirectory();
         using (var zip = new ZipArchive(new MemoryStream(archive, writable: false), ZipArchiveMode.Read))
@@ -346,9 +461,17 @@ public sealed class AgentRunner
         }
 
         PackageVerificationResult result = store.Activate(staging, Policy(state));
-        log(result.IsValid
-            ? "Publication n° " + result.Manifest!.Version + " reçue et vérifiée."
-            : "Publication refusée (" + result.Reason + ") : la précédente reste appliquée. " + result.Detail);
+        if (result.IsValid)
+        {
+            log("Publication n° " + result.Manifest!.Version + " reçue et vérifiée.");
+        }
+        else if (!IsForeign(result))
+        {
+            // Clé ou installation inconnue : traité par AdoptNewConsole (reconnaissance en mode poste, sinon refus expliqué).
+            Refuse("publication refusée (" + result.Reason + " : " + result.Detail + ") : la précédente reste appliquée.");
+        }
+
+        return result;
     }
 
     private PublishedSignatures? LoadPublished(AgentState state)

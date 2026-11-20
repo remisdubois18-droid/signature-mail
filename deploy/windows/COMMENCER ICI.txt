@@ -30,6 +30,13 @@ Vous n'avez jamais à taper votre adresse e-mail : elle est lue dans votre Outlo
    Double-cliquez sur « Retirer la signature Outlook » (il arrête l'agent et retire tout),
    puis fermez et rouvrez Outlook.
 
+5. VOUS AVIEZ DÉJÀ UNE VERSION PRÉCÉDENTE
+   Fermez les fenêtres noires de l'ancienne version. Lancez SignatureManager.exe de ce
+   nouveau dossier (vos modèles, règles et personnes sont conservés), puis double-cliquez
+   sur « Installer l'agent » de ce nouveau dossier : l'agent déjà installé est remplacé.
+   Si vous avez effacé les données de la console pour repartir de zéro, l'agent reconnaît
+   tout seul la nouvelle console de ce PC (message « Nouvelle console détectée »).
+
 Un problème ? Double-cliquez sur « Diagnostic agent » et envoyez le fichier
 diagnostic-agent.txt créé dans ce dossier, avec une capture d'écran.
 

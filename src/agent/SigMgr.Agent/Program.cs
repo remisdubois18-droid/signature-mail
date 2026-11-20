@@ -111,7 +111,7 @@ public static class Program
         }
 
         var server = Connect(serverUri, state);
-        var runner = new AgentRunner(host, server, state, Log);
+        var runner = new AgentRunner(host, server, state, Log) { TrustNewConsole = TrustNewConsole(serverUri, state, localAppData) };
         try
         {
             int result = Loop(options, host, state, localAppData, ref server, ref runner, serverUri, explicitServer);
@@ -132,6 +132,15 @@ public static class Program
     /// <summary>Accès à la console : identifiants du poste et empreinte du certificat (console partagée), rien en mode poste.</summary>
     private static HttpAgentServer Connect(Uri console, string state) =>
         new(console, TimeSpan.FromSeconds(15), state, AgentConfig.Load(state).CertificatePin, Log);
+
+    /// <summary>
+    /// Console réinstallée (nouvelle clé) : reconnue seulement en mode poste — console sur ce PC, agent sans enrôlement — et
+    /// si c'est bien celle de cet utilisateur (identité notée dans son profil). Console partagée : jamais (refus signalé).
+    /// </summary>
+    private static Func<AgentBootstrap, bool>? TrustNewConsole(Uri console, string state, string localAppData) =>
+        console.IsLoopback && AgentCredentials.Load(state).IsEmpty && AgentConfig.Load(state).CertificatePin is null
+            ? bootstrap => AgentLayout.IsLocalConsole(bootstrap, localAppData)
+            : null;
 
     /// <summary>Dernières lignes du journal de l'agent (lecture partagée : l'agent peut être en train d'écrire).</summary>
     private static List<string> LogTail(string state, int count)
@@ -219,7 +228,7 @@ public static class Program
                     serverUri = found;
                     server.Dispose();
                     server = Connect(serverUri, state);
-                    runner = new AgentRunner(host, server, state, Log) { SendCheckProbe = probe };
+                    runner = new AgentRunner(host, server, state, Log) { SendCheckProbe = probe, TrustNewConsole = TrustNewConsole(serverUri, state, localAppData) };
                     active = runner;
                     Log("Console trouvée à l'adresse " + serverUri + ".");
                     report = runner.RunCycle();
@@ -232,9 +241,11 @@ public static class Program
                     // Outlook pas encore rejoint : nouvel essai rapide (un envoi pourrait sinon échapper au contrôle).
                     || (runner.SendCheckEnabled && !guard.Attached);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
+                // L'agent ne s'arrête jamais sur une erreur : la signature installée reste en place, nouvel essai au prochain cycle.
                 Log("Erreur pendant la vérification (" + ex.GetType().Name + ") : " + ex.Message + " — nouvel essai au prochain cycle.");
+                waiting = true;
             }
 
             int signal = WaitHandle.WaitAny([stop, stopSignal, changed], TimeSpan.FromSeconds(waiting ? quick : interval));
@@ -312,7 +323,11 @@ public static class Program
         List<AgentAccountStatus> installed = [.. report.Accounts.Where(a => a.Status == AgentAccountState.Installed)];
         string next = "dans la console (fenêtre du navigateur), menu « Postes (Outlook) », bouton « Installer dans mon Outlook ».";
         string message;
-        if (!report.ConsoleReached && report.AppliedVersion == 0)
+        if (report.Refusal is not null)
+        {
+            message = "Attention : les signatures publiées par la console ne sont pas appliquées sur ce PC — " + report.Refusal;
+        }
+        else if (!report.ConsoleReached && report.AppliedVersion == 0)
         {
             message = "La console ne répond pas : lancez SignatureManager.exe (même dossier) et laissez sa fenêtre ouverte. Nouvel essai toutes les 10 secondes.";
         }

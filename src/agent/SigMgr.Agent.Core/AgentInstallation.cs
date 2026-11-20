@@ -87,6 +87,38 @@ public static class AgentLayout
         return new Uri(DefaultConsole);
     }
 
+    /// <summary>
+    /// Identité (installation et clé publique) notée par la console en mode poste dans le profil de l'utilisateur, à côté de
+    /// son adresse : seuls cet utilisateur et ses programmes peuvent l'écrire.
+    /// </summary>
+    public static string LocalConsoleIdentityPath(string localAppData) => Path.Combine(localAppData, "SignatureManager", "console-identite.json");
+
+    /// <summary>
+    /// Vrai quand <paramref name="bootstrap"/> est celle de la console de ce PC lancée par cet utilisateur (identité notée
+    /// dans son profil) : l'agent peut alors reconnaître une console réinstallée. Une console d'un autre utilisateur du même
+    /// PC, ou d'un autre PC, ne peut pas écrire ce fichier.
+    /// </summary>
+    public static bool IsLocalConsole(AgentBootstrap bootstrap, string localAppData)
+    {
+        ArgumentNullException.ThrowIfNull(bootstrap);
+        try
+        {
+            string path = LocalConsoleIdentityPath(localAppData);
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            AgentBootstrap? noted = System.Text.Json.JsonSerializer.Deserialize<AgentBootstrap>(File.ReadAllBytes(path), HttpAgentServer.Json);
+            return noted is not null && string.Equals(noted.InstallationId, bootstrap.InstallationId, StringComparison.Ordinal)
+                && noted.PublicKey == bootstrap.PublicKey;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Adresse de console acceptée : http(s) absolue ; locale uniquement pour l'adresse notée par la console du PC.</summary>
     public static Uri? TryConsole(string? value, bool allowRemote) =>
         Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)

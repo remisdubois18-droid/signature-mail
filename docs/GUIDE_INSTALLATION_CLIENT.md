@@ -79,6 +79,7 @@ Sans Active Directory : **Annuaire → Importer un fichier** (Excel enregistré 
 |---|---|
 | « Nom de serveur non autorisé » dans le navigateur | Utiliser l'adresse affichée à l'installation, ou réinstaller avec `--nom <ce nom>`. |
 | Agent « non autorisé » | Relancer sur le PC la commande d'installation affichée dans la console (clé à jour). |
+| Poste qui « refuse les publications de la console » | La console a été réinstallée sans restaurer sa sauvegarde (nouvelle clé de signature) : par sécurité, les postes gardent la signature précédente. Restaurer la sauvegarde de la console (§ 6), ou relancer sur chaque PC la commande d'installation de l'agent. |
 | Poste « sans nouvelles » | PC éteint ou agent arrêté : vérifier l'ouverture de session, relancer « Installer l'agent ». |
 | « Compte absent de l'annuaire » | Ouvrir la fiche du PC et associer le compte à une personne, ou ajouter la personne dans l'Annuaire. |
 | « Contrôle à l'envoi indisponible » | Outlook lancé « en tant qu'administrateur », ou version d'Outlook particulière : lancer « Diagnostic agent » et transmettre le fichier au support. |

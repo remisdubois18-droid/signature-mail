@@ -4,6 +4,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Corrigé (2026-11-20) — retours du premier essai du lot 1
+- **Nouvelle signature non appliquée après avoir remis la console à zéro** : l'agent avait gardé la clé de l'ancienne console et refusait toutes ses publications (« Publication refusée (UnknownKey) »), en gardant l'ancienne signature. En mode poste, l'agent reconnaît désormais la console réinstallée de ce PC (vérification de l'identité notée par la console dans le profil de l'utilisateur), oublie les anciennes publications et applique les nouvelles. En console partagée, le refus est maintenu par sécurité mais **signalé dans l'écran Postes** (alerte « publications refusées », filtre dédié) et expliqué dans la fenêtre de l'agent ; la réponse de la console aux agents inclut son identifiant d'installation (ajout compatible) (T-83).
+- **Agent qui se fermait d'un coup** quand Outlook était ouvert en mode strict (`NotImplementedException` dans `GetIDsOfNames`) : la recherche de l'événement d'envoi parcourt désormais la bibliothèque de types d'Outlook ; aucune erreur du contrôle à l'envoi, ni aucune erreur inattendue d'un cycle, n'arrête plus l'agent (T-84).
+- 7 tests ajoutés (nouvelle règle → Outlook, console réinstallée, console étrangère, console partagée, console plus ancienne, erreur du contrôle à l'envoi).
+
 ### Ajouté (2026-11-19) — lot 1 : offre « PC uniquement » (six chantiers menés en parallèle puis fusionnés)
 
 #### Refonte de l'administration (chantier F)

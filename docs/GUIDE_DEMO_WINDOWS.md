@@ -126,7 +126,7 @@ Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (e
 
 ## 5. Où sont vos données ?
 
-Dans `%LOCALAPPDATA%\SignatureManager\poste`. Pour **repartir de zéro** (données fictives d'origine), fermez le programme puis supprimez ce dossier.
+Dans `%LOCALAPPDATA%\SignatureManager\poste`. Pour **repartir de zéro** (données fictives d'origine), fermez le programme puis supprimez ce dossier. L'agent Outlook de ce PC reconnaît tout seul la console « neuve » au démarrage suivant (message « Nouvelle console détectée sur ce PC ») et applique ses publications : rien à réinstaller.
 
 ## 6. En cas de problème
 

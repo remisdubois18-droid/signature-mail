@@ -22,6 +22,12 @@ public sealed record AgentConfiguration(long LatestVersion, IReadOnlyDictionary<
 {
     /// <summary>Mode strict : masquer dans Outlook les autres signatures de l'utilisateur (mises de côté, jamais effacées).</summary>
     public bool HideOtherSignatures { get; init; }
+
+    /// <summary>
+    /// Identifiant d'installation de la console (ajout compatible : absent chez une console plus ancienne). S'il diffère de
+    /// celui que l'agent a épinglé, la console a été réinstallée sans sa sauvegarde : nouvelle clé de signature.
+    /// </summary>
+    public string? InstallationId { get; init; }
 }
 
 public static class AgentAccountState
@@ -66,6 +72,12 @@ public sealed record AgentReport(string AgentId, long AppliedVersion, IReadOnlyL
 
     /// <summary>Contrôle à l'envoi (null : inconnu, agent sans contrôle à l'envoi).</summary>
     public AgentSendCheck? SendCheck { get; init; }
+
+    /// <summary>
+    /// Publications refusées par le poste (signées par une clé inconnue, autre installation…) : raison en français simple.
+    /// Null : rien de refusé à ce passage.
+    /// </summary>
+    public string? Refusal { get; init; }
 }
 
 /// <summary>Version de l'agent, envoyée à la console (écran « Postes »).</summary>

@@ -84,6 +84,9 @@ public sealed class AgentRecord
     /// <summary>Contrôle à l'envoi d'après le dernier compte rendu (null : inconnu).</summary>
     public AgentSendCheck? SendCheck { get; set; }
 
+    /// <summary>Publications refusées par le poste d'après le dernier compte rendu (raison), null si aucune.</summary>
+    public string? Refusal { get; set; }
+
     /// <summary>Derniers comptes rendus, du plus récent au plus ancien ; les comptes rendus identiques sont regroupés.</summary>
     public List<AgentHistoryEntry> History { get; set; } = [];
 
@@ -130,6 +133,7 @@ public static class AgentAlertKind
     public const string NoOutlook = "NoOutlook";
     public const string NoAccount = "NoAccount";
     public const string SendCheck = "SendCheck";
+    public const string Refused = "Refused";
 
     public const string SeverityError = "error";
     public const string SeverityWarning = "warning";
@@ -262,6 +266,7 @@ public sealed partial class WorkspaceStore
             accounts.Where(mappings.ContainsKey).ToDictionary(a => a, a => mappings[a], StringComparer.OrdinalIgnoreCase))
         {
             HideOtherSignatures = StrictFor(accounts, CreateAgentContext(forViews: false)).Strict,
+            InstallationId = Info.InstallationId,
         };
     }
 
@@ -360,6 +365,7 @@ public sealed partial class WorkspaceStore
             record.SendCheck = report.SendCheck is { } check && SendCheckStates.Contains(check.State ?? string.Empty)
                 ? new AgentSendCheck(check.State!, Clip(check.Detail))
                 : report.SendCheck is null && report.StrictMode is null ? record.SendCheck : null;
+            record.Refusal = string.IsNullOrWhiteSpace(report.Refusal) ? null : Clip(report.Refusal, 600);
             record.LastSeenUtc = now;
             record.LastReportUtc = now;
 
@@ -595,7 +601,12 @@ public sealed partial class WorkspaceStore
                 + " — absent de l'annuaire : associez-le à une personne."));
         }
 
-        if (!stale && context.LatestVersion > 0 && record.AppliedVersion < context.LatestVersion
+        if (record.Refusal is { } refusal)
+        {
+            alerts.Add(new AgentAlert(AgentAlertKind.Refused, AgentAlertKind.SeverityError, "Le poste refuse les publications de la console : " + refusal));
+        }
+
+        if (!stale && record.Refusal is null && context.LatestVersion > 0 && record.AppliedVersion < context.LatestVersion
             && (context.LatestPublishedUtc is not { } published || now - published >= OutdatedGrace)
             && record.OfficeVersion is not null && record.Accounts.Count > 0)
         {
