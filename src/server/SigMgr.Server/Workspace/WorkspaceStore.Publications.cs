@@ -391,8 +391,10 @@ public sealed partial class WorkspaceStore
 
         changes.Templates = CompareById(
             oldTemplates.Values, templates.Values, t => t.Id, t => string.IsNullOrWhiteSpace(t.Name) ? t.Id : t.Name, TemplateLabels, "contenu", []);
+        // L'ordre compte en relatif : insérer une affectation renumérote les autres sans changer leur place entre elles.
+        var common = new HashSet<string>(oldRules.Select(r => r.Id).Intersect(rules.Select(r => r.Id), StringComparer.Ordinal), StringComparer.Ordinal);
         changes.Rules = CompareById(
-            oldRules, rules, r => r.Id, r => string.IsNullOrWhiteSpace(r.Name) ? r.Id : r.Name, RuleLabels, "autre réglage", ["isTemporary"]);
+            RelativeOrder(oldRules, common), RelativeOrder(rules, common), r => r.Id, r => string.IsNullOrWhiteSpace(r.Name) ? r.Id : r.Name, RuleLabels, "autre réglage", ["isTemporary"]);
         changes.Persons = CompareById(
             oldDirectory, directory, p => p.Id, p => p.DisplayName, PersonLabels, "autres informations", ["displayName"]);
         return changes;
@@ -403,6 +405,19 @@ public sealed partial class WorkspaceStore
     /// d'autres écrans sont donc prises en compte). Les objets imbriqués de type dictionnaire (champs d'une personne)
     /// sont comparés clé par clé.
     /// </summary>
+    /// <summary>Copie des affectations communes aux deux versions, numérotées 1, 2, 3… dans leur ordre d'évaluation.</summary>
+    private static List<SignatureRule> RelativeOrder(List<SignatureRule> rules, HashSet<string> common)
+    {
+        List<SignatureRule> copy = JsonSerializer.Deserialize<List<SignatureRule>>(JsonSerializer.Serialize(rules, Json), Json) ?? [];
+        int rank = 0;
+        foreach (SignatureRule rule in copy.Where(r => common.Contains(r.Id)).OrderBy(r => r.Priority))
+        {
+            rule.Priority = ++rank;
+        }
+
+        return copy;
+    }
+
     private static PublicationChangeGroup CompareById<T>(
         IEnumerable<T> before,
         IEnumerable<T> after,

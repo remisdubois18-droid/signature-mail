@@ -63,11 +63,7 @@ public static partial class ServerApp
             PublishedVariant? beforeVariant = before?.VariantId is { } id ? store.PublishedVariants(last)?.FirstOrDefault(v => v.Id == id) : null;
             PublishedAssignment? after = draft?.Assignments.FirstOrDefault(a => string.Equals(a.Address, address, StringComparison.OrdinalIgnoreCase));
             PublishedVariant? afterVariant = draft?.VariantFor(address);
-            if (before is null && after is null)
-            {
-                return Results.NotFound(new { Message = "Adresse inconnue : elle n'est ni dans la dernière publication ni dans la configuration actuelle." });
-            }
-
+            // Adresse ni publiée ni prévue (compte hors annuaire) : rien à comparer, réponse vide (pas une erreur).
             Names names = Names.For(store, last);
             return Results.Ok(new ReviewExample(
                 address,

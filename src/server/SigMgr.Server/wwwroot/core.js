@@ -207,6 +207,15 @@ export function routeHref(view, detail, params) {
 const RETURN_KEY = 'sigmgr.retour';
 const RESTORE_KEY = 'sigmgr.restaurer';
 const sameHash = (a, b) => String(a || '').replace(/^#\/?/, '') === String(b || '').replace(/^#\/?/, '');
+// Vrai si l'écran courant est bien la cible d'un lien, même s'il a ajouté ses propres filtres à l'adresse.
+function hashCovers(target, current) {
+  if (sameHash(target, current)) return true;
+  const t = parseRoute(target);
+  const c = parseRoute(current);
+  if (t.name !== c.name || (t.detail || '') !== (c.detail || '')) return false;
+  for (const [key, value] of t.params) if (c.params.get(key) !== value) return false;
+  return true;
+}
 
 function readSession(key) {
   try { return JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { return null; }
@@ -237,7 +246,7 @@ export function rememberReturn(target, label) {
   const from = location.hash || '#/home';
   // On repart de l'écran courant : les niveaux qui n'y mènent plus sont oubliés.
   let stack = returnStack();
-  const here = stack.findIndex((e) => sameHash(e.to, from));
+  const here = stack.findIndex((e) => hashCovers(e.to, from));
   stack = here >= 0 ? stack.slice(0, here + 1) : [];
   stack.push({ to: target, from, label: label || currentPlaceLabel(), scroll: Math.round(window.scrollY) });
   writeSession(RETURN_KEY, stack.slice(-10));
@@ -254,12 +263,18 @@ export function goWithReturn(href) {
   location.hash = href;
 }
 
-function renderBackLink() {
+// arrived : adresse au moment de la navigation (l'écran peut ensuite la réécrire : filtres, forme canonique).
+function renderBackLink(arrived) {
   const holder = document.getElementById('back-link');
   if (!holder) return;
   const stack = returnStack();
-  const index = stack.map((e) => sameHash(e.to, location.hash)).lastIndexOf(true);
+  const view = parseRoute(location.hash).name;
+  const top = stack.length - 1;
+  let index = stack.map((e) => hashCovers(e.to, arrived) || hashCovers(e.to, location.hash)).lastIndexOf(true);
+  // Même écran que la cible déjà atteinte (l'écran a changé ses filtres et s'est redessiné) : le retour reste proposé.
+  if (index < 0 && top >= 0 && stack[top].reached === view) index = top;
   if (index < 0) { holder.replaceChildren(); holder.hidden = true; return; }
+  if (stack[index].reached !== view) { stack[index].reached = view; writeSession(RETURN_KEY, stack); }
   const back = stack[index];
   holder.hidden = false;
   holder.replaceChildren(h('a', {
@@ -282,6 +297,7 @@ export async function navigate() {
   leaveSave = null;
   state.placeLabel = null;
   const token = ++navToken;
+  const arrived = location.hash;
   const fallback = registry[DEFAULT_VIEW] ? DEFAULT_VIEW : 'result';
   const route = parseRoute(location.hash || '#/' + fallback);
   const view = registry[route.name] ? route.name : fallback;
@@ -301,7 +317,7 @@ export async function navigate() {
   await registry[view](main, detail, route.params);
   if (token !== navToken) return;
   renderBreadcrumb(view, detail);
-  renderBackLink();
+  renderBackLink(arrived);
   main.focus({ preventScroll: true });
   restoreScroll();
 }
@@ -758,6 +774,8 @@ export function closeSidebar(restoreFocus = true) {
 }
 
 export function initShell() {
+  // Le menu de gauche ouvre un écran « à neuf » : les points de retour des liens contextuels sont oubliés.
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.sidenav .nav-item')) writeSession(RETURN_KEY, null); }, true);
   const menu = document.getElementById('menu-button');
   if (menu) menu.addEventListener('click', () => (document.body.classList.contains('sidebar-open') ? closeSidebar() : openSidebar()));
   const closeButton = document.getElementById('sidebar-close');

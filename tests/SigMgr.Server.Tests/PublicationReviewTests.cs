@@ -166,6 +166,30 @@ public sealed class PublicationReviewTests
     }
 
     [Fact]
+    public async Task Inserer_une_affectation_ne_marque_pas_les_autres_comme_deplacees()
+    {
+        await using ServerFixture server = await Start();
+        using HttpClient client = server.Client();
+        await Json(await client.PostAsync("/api/publish", null));
+        JsonArray rules = await Rules(client);
+        rules.Insert(1, new JsonObject
+        {
+            ["name"] = "Campagne", ["priority"] = 0, ["enabled"] = true,
+            ["target"] = new JsonObject { ["kind"] = "Group", ["value"] = "Ventes" },
+            ["action"] = "ApplyTemplate", ["templateId"] = "classique", ["lock"] = "Enforced",
+        });
+        for (int i = 0; i < rules.Count; i++)
+        {
+            rules[i]!["priority"] = (i + 1) * 10;
+        }
+
+        await Json(await client.PutAsync("/api/rules", Body(rules)));
+        JsonNode changes = (await Review(client))["changes"]!["rules"]!;
+        Assert.Equal(1, changes["added"]!.GetValue<int>());
+        Assert.Equal(0, changes["modified"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task Aucun_poste_a_jour_tant_que_rien_n_est_publie()
     {
         await using ServerFixture server = await Start();
