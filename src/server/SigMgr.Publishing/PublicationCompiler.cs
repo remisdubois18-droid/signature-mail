@@ -131,7 +131,7 @@ public sealed class PublicationException : Exception
     }
 
     public PublicationException(IReadOnlyList<PublicationIssue> issues)
-        : base("La publication est impossible : corrigez les erreurs signalées.")
+        : base("L'envoi aux PC est impossible : corrigez les erreurs signalées.")
     {
         Issues = issues;
     }
@@ -228,7 +228,7 @@ public static class PublicationCompiler
             foreach (RenderIssue issue in TemplateValidator.Validate(template.Value))
             {
                 var target = issue.Severity == IssueSeverity.Error ? errors : warnings;
-                target.Add(new PublicationIssue(Map(issue.Severity), "Modèle « " + Name(template) + " »", issue.Location + " : " + issue.Message));
+                target.Add(new PublicationIssue(Map(issue.Severity), "Signature « " + Name(template) + " »", issue.Location + " : " + issue.Message));
             }
         }
 
@@ -344,7 +344,7 @@ public static class PublicationCompiler
             byte[]? content = input.AssetLoader?.Invoke(name);
             if (content is null)
             {
-                throw new PublicationException([new PublicationIssue(PublicationIssueSeverity.Error, "Image " + name, "Image introuvable : choisissez-la de nouveau dans le modèle.")]);
+                throw new PublicationException([new PublicationIssue(PublicationIssueSeverity.Error, "Image " + name, "Image introuvable : choisissez-la de nouveau dans la signature.")]);
             }
 
             assets[name] = content;

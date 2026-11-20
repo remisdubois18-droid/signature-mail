@@ -134,7 +134,7 @@ public sealed class RulesPublicationsTests
         await Publish(client);
         HttpResponseMessage latest = await client.PostAsync("/api/publications/1/restore", null);
         Assert.Equal(HttpStatusCode.Conflict, latest.StatusCode);
-        Assert.Contains("déjà la version publiée", await latest.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Contains("déjà celui en place", await latest.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync("/api/publications/99/restore", null)).StatusCode);
 
         // Publication antérieure à l'historique détaillé (sans sources) : pas de retour arrière possible.

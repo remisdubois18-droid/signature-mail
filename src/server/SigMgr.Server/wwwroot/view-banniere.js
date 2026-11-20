@@ -13,8 +13,8 @@ import {
   stampText, audienceText, longDayText,
 } from './ui-commun.js';
 
-export function renderBanniere(main, detail) { return renderAssistant(main, detail, 'banniere'); }
-export function renderImage(main, detail) { return renderAssistant(main, detail, 'image'); }
+export function renderBanniere(main, detail, params) { return renderAssistant(main, detail, 'banniere', params); }
+export function renderImage(main, detail, params) { return renderAssistant(main, detail, 'image', params); }
 
 const assetUrl = (source) => showAssets('"' + (source || '') + '"').slice(1, -1);
 const assetName = (source) => String(source || '').replace(/^asset:/, '');
@@ -36,7 +36,8 @@ function newTemplate() {
   return { id: '', name: '', placement: 'AppendToPersonal', blocks: [], removeImages: [] };
 }
 
-async function renderAssistant(main, detail, mode) {
+// params « modele » : bannière déjà dans le catalogue, à donner à des destinataires (« Choisir les destinataires »).
+async function renderAssistant(main, detail, mode, params) {
   const ctx = {
     mode, main, ruleId: detail || null, rule: newRule(), template: newTemplate(), stamp: null, sent: null,
     image: null, oldImage: null, replace: false, link: '', altText: '', width: null, bilan: null, bilanError: null,
@@ -64,10 +65,30 @@ async function renderAssistant(main, detail, mode) {
       ctx.altText = img.altText || '';
       ctx.width = img.widthPx;
     }
+    ctx.original = { blocks, source: img ? img.source : null, link: ctx.link, alt: ctx.altText, width: ctx.width };
     if (mode === 'image') {
       const old = (ctx.template.removeImages || [])[0];
       ctx.oldImage = old ? { source: 'asset:' + old } : null;
       ctx.replace = Boolean(img);
+    }
+  } else if (params && params.get('modele')) {
+    const r = await api('GET', '/api/templates/' + encodeURIComponent(params.get('modele')));
+    if (r.ok && r.data) {
+      ctx.template = { ...r.data, placement: 'AppendToPersonal' };
+      const img = (r.data.blocks || []).find((b) => b.type === 'image' || b.type === 'banner');
+      if (img) {
+        ctx.image = { source: img.source, width: img.widthPx, height: img.heightPx };
+        ctx.link = img.linkUrl || '';
+        ctx.altText = img.altText || '';
+        ctx.width = img.widthPx;
+      }
+      // Bannière mise en page dans l'éditeur (texte, plusieurs images…) : gardée telle quelle tant que l'image n'est pas changée ici.
+      ctx.original = { blocks: r.data.blocks || [], source: img ? img.source : null, link: ctx.link, alt: ctx.altText, width: ctx.width };
+      if (mode === 'image') {
+        const old = (r.data.removeImages || [])[0];
+        ctx.oldImage = old ? { source: 'asset:' + old } : null;
+        ctx.replace = Boolean(img);
+      }
     }
   } else if (mode === 'image') {
     ctx.template.name = 'Retrait de l\'ancien logo';
@@ -92,7 +113,8 @@ function buildTemplate(ctx) {
     blocks.push({ type: 'spacer', heightPx: 8 });
     blocks.push({ type: 'image', source: ctx.image.source, altText: (ctx.altText || t.name || 'Bannière').trim(), widthPx: Math.min(600, size.widthPx), heightPx: Math.min(400, size.heightPx), linkUrl: ctx.link.trim() || null });
   }
-  t.blocks = blocks;
+  const o = ctx.original;
+  t.blocks = o && ctx.image && o.source === ctx.image.source && o.link === ctx.link && o.alt === ctx.altText && o.width === ctx.width ? o.blocks : blocks;
   t.removeImages = ctx.mode === 'image' && ctx.oldImage ? [assetName(ctx.oldImage.source)] : (ctx.mode === 'banniere' ? (t.removeImages || []) : []);
   return t;
 }
@@ -411,7 +433,7 @@ function drawBilan(ctx) {
     items.push(h('li', { class: 'muted' }, h('span', { text: 'Sous quelle signature : ' + under.join(' ; ') + '.' })));
   }
   if (ctx.mode === 'image' && orgBases.length) {
-    const inOrg = state.templates.filter((t) => t.placement !== 'AppendToPersonal' && JSON.stringify(t.blocks || []).includes(assetName(ctx.oldImage.source)));
+    const inOrg = state.templates.filter((t) => t.placement !== 'AppendToPersonal' && (t.assets || []).includes(assetName(ctx.oldImage.source)));
     items.push(h('li', { class: inOrg.length ? 'warn' : 'muted' }, h('span', { text: inOrg.length
       ? 'L\'image figure aussi dans la signature de l\'organisation « ' + inOrg.map((t) => t.name).join(' », « ') + ' » : remplacez-la directement dans cette signature.'
       : plural(orgBases.reduce((s, x) => s + x.count, 0), 'personne reçoit', 'personnes reçoivent') + ' une signature de l\'organisation, qui ne contient pas cette image : rien à retirer pour elles. Pour qu\'elles gardent la signature écrite dans Outlook, choisissez « Chacun garde sa propre signature » dans Destinataires et périodes.' }),
@@ -512,7 +534,7 @@ async function saveAndSend(ctx) {
 async function removeDraft(ctx) {
   const ok = await confirmDialog({ title: 'Supprimer ce brouillon ?', message: ['Il n\'a jamais été envoyé aux PC : rien ne change pour personne.'], confirmLabel: 'Supprimer', danger: true });
   if (!ok) return;
-  const r = await api('POST', '/api/rules/' + encodeURIComponent(ctx.ruleId) + '/action', { action: 'supprimer' });
+  const r = await api('DELETE', '/api/ajouts/' + encodeURIComponent(ctx.ruleId));
   if (!r.ok) { showError(ctx, (r.data && r.data.message) || 'Suppression impossible.'); return; }
   ctx.saved = snapshot(ctx);
   notify('Brouillon supprimé.', { kind: 'success' });

@@ -192,7 +192,7 @@ public sealed class AffectationsApiTests
         Assert.True((await client.PutAsync("/api/rules", Body(rules))).IsSuccessStatusCode);
         JsonNode why = await Json(await client.GetAsync("/api/rules/explain?address=eleve03@conservatoire.example&date=" + Day(Start)));
 
-        Assert.Equal("Enseignant 03 reçoit la signature « Équipe commerciale » grâce à l'affectation « Portes ouvertes » (priorité 2) : Enseignant 03 fait partie du groupe « Conservatoire », et aucune affectation prioritaire ne la concerne.",
+        Assert.Equal("Enseignant 03 reçoit la signature « Équipe commerciale » grâce à « Portes ouvertes » (n° 2 dans l'ordre) : Enseignant 03 fait partie du groupe « Conservatoire », et rien de plus haut dans la liste ne la concerne.",
             why["summary"]!.GetValue<string>());
         Assert.Equal("portes", why["ruleId"]!.GetValue<string>());
         Assert.Equal("commercial", why["templateId"]!.GetValue<string>());

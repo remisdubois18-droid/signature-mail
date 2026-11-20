@@ -152,7 +152,8 @@ export function ruleSentence(rule, { tag = 'p', className = 'rule-sentence', id 
   const who = audienceText(rule);
   if (rule.layer === 'Addition') {
     const t = templateOf(rule.templateId);
-    const removal = t && (!t.blocks || !t.blocks.length) && (t.removeImages || []).length;
+    const blocks = t ? (typeof t.blocks === 'number' ? t.blocks : (t.blocks || []).length) : 0;
+    const removal = t && !blocks && (t.removeImages || []).length;
     if (removal) {
       return h(tag, { class: className, id }, 'L\'image ', h('strong', { text: '« ' + templateName(rule.templateId) + ' »' }), ' est retirée de la signature personnelle ', h('strong', { text: audienceText(rule, { of: true }) }), tail);
     }

@@ -47,7 +47,13 @@ public static partial class ServerApp
     {
         api.MapGet("/templates", (WorkspaceStore store) => Results.Ok(store.GetTemplates().Values
             .OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(t => new { t.Id, t.Name, Blocks = t.Blocks.Count, Errors = TemplateValidator.Validate(t).Count(i => i.Severity == IssueSeverity.Error) })));
+            .Select(t => new
+            {
+                t.Id, t.Name, Blocks = t.Blocks.Count, Errors = TemplateValidator.Validate(t).Count(i => i.Severity == IssueSeverity.Error),
+                // Refonte : bannière (ajout sous la signature) ou signature de l'organisation, images retirées, images utilisées.
+                t.Placement, t.RemoveImages,
+                Assets = AssetReference.Find(System.Text.Json.JsonSerializer.Serialize(t.Blocks, WorkspaceStore.Json)).Distinct(StringComparer.Ordinal).ToList(),
+            })));
 
         // Catalogue de l'écran « Signatures et bannières » : utilisation réelle (aujourd'hui et à venir), état d'envoi,
         // règles qui l'utilisent et miniature (personne qui le reçoit, informations par défaut comprises).
@@ -123,7 +129,25 @@ public static partial class ServerApp
                 return Results.BadRequest(new { Message = error });
             }
 
-            return await store.RenameTemplateAsync(id, name).ConfigureAwait(false) ? Results.Ok(new { Name = name }) : Results.NotFound();
+            string? previous = store.GetTemplates().TryGetValue(id, out SignatureTemplate? before) ? before.Name : null;
+            if (!await store.RenameTemplateAsync(id, name).ConfigureAwait(false))
+            {
+                return Results.NotFound();
+            }
+
+            // Une bannière et sa règle d'ajout portent le même nom : renommer l'une renomme l'autre.
+            await store.MutateAsync((rules, _) =>
+            {
+                bool changed = false;
+                foreach (SignatureRule rule in rules.Where(r => r.Layer == RuleLayer.Addition && r.TemplateId == id && (string.IsNullOrWhiteSpace(r.Name) || r.Name == previous)))
+                {
+                    rule.Name = name;
+                    changed = true;
+                }
+
+                return (0, changed, false);
+            }).ConfigureAwait(false);
+            return Results.Ok(new { Name = name });
         });
 
         api.MapGet("/templates/{id}", (string id, WorkspaceStore store) =>
@@ -136,7 +160,7 @@ public static partial class ServerApp
             Dictionary<string, SignatureTemplate> templates = store.GetTemplates();
             if (request.CopyFrom is not null && !templates.ContainsKey(request.CopyFrom))
             {
-                return Results.NotFound(new { Message = "Modèle à dupliquer introuvable." });
+                return Results.NotFound(new { Message = "Signature à dupliquer introuvable." });
             }
 
             SignatureTemplate template;
@@ -148,7 +172,7 @@ public static partial class ServerApp
             {
                 if (TooLarge(request.Template))
                 {
-                    return Results.BadRequest(new { Message = "Modèle trop volumineux : retirez des blocs ou raccourcissez le HTML." });
+                    return Results.BadRequest(new { Message = "Signature trop volumineuse : retirez des éléments ou raccourcissez le HTML." });
                 }
 
                 template = request.Template;
@@ -168,7 +192,7 @@ public static partial class ServerApp
                 template = new SignatureTemplate { Blocks = { new TextBlock { Text = "{{displayName}}", Bold = true } } };
             }
 
-            if (!TryTemplateName(string.IsNullOrWhiteSpace(request.Name) ? "Nouveau modèle" : request.Name, out string name, out string error))
+            if (!TryTemplateName(string.IsNullOrWhiteSpace(request.Name) ? "Nouvelle signature" : request.Name, out string name, out string error))
             {
                 return Results.BadRequest(new { Message = error });
             }
@@ -195,7 +219,7 @@ public static partial class ServerApp
             // les autres erreurs sont enregistrées (brouillon) et bloquent seulement la publication.
             if (TooLarge(template))
             {
-                return Results.BadRequest(new { Message = "Modèle trop volumineux : retirez des blocs ou raccourcissez le HTML." });
+                return Results.BadRequest(new { Message = "Signature trop volumineuse : retirez des éléments ou raccourcissez le HTML." });
             }
 
             template.Id = id;
@@ -220,8 +244,8 @@ public static partial class ServerApp
                 .Select(r => "« " + (r.Name.Length > 0 ? r.Name : r.Id) + " »").ToArray();
             return Results.Conflict(new
             {
-                Message = (users.Length == 1 ? "Ce modèle est utilisé par l'affectation " : "Ce modèle est utilisé par les affectations ")
-                    + string.Join(", ", users) + " : choisissez un autre modèle dans ces affectations avant de le supprimer.",
+                Message = (users.Length == 1 ? "Elle est utilisée par les destinataires " : "Elle est utilisée par les destinataires ")
+                    + string.Join(", ", users) + " : choisissez une autre signature pour eux (Destinataires et périodes) avant de la supprimer.",
                 Rules = users,
             });
         });
@@ -343,7 +367,7 @@ public static partial class ServerApp
         error = string.Empty;
         if (name.Length == 0)
         {
-            error = "Donnez un nom au modèle.";
+            error = "Donnez un nom à la signature.";
         }
         else if (name.Length > MaxTemplateNameLength)
         {

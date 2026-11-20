@@ -38,7 +38,7 @@ public sealed class TemplateValidationException : Exception
     }
 
     public TemplateValidationException(IReadOnlyList<RenderIssue> issues)
-        : base("Le modèle contient des erreurs.")
+        : base("La signature contient des erreurs.")
     {
         Issues = issues;
     }
@@ -105,7 +105,7 @@ public static class TemplateValidator
         {
             if (template.Placement != TemplatePlacement.AppendToPersonal)
             {
-                issues.Add(Error("Images à retirer", "Seul un complément ajouté sous la signature de la personne peut retirer des images de sa signature."));
+                issues.Add(Error("Images à retirer", "Seule une bannière ajoutée sous la signature de chacun peut retirer des images de sa signature."));
             }
 
             if (removed.Count > MaxRemovedImages)
@@ -141,12 +141,12 @@ public static class TemplateValidator
         // Un complément peut seulement retirer des images (ancien logo) sans rien ajouter.
         if (total == 0 && !(template.Placement == TemplatePlacement.AppendToPersonal && template.RemoveImages is { Count: > 0 }))
         {
-            issues.Add(Error("Modèle", "Le modèle ne contient aucun bloc."));
+            issues.Add(Error("Signature", "La signature ne contient aucun élément."));
         }
 
         if (total > MaxBlocks)
         {
-            issues.Add(Error("Modèle", $"Trop de blocs ({total}, maximum {MaxBlocks})."));
+            issues.Add(Error("Signature", $"Trop d'éléments ({total}, maximum {MaxBlocks})."));
         }
 
         return issues;

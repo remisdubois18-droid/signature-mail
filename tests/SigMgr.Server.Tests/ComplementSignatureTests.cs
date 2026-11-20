@@ -380,6 +380,6 @@ public sealed class ComplementSignatureTests
         classic["removeImages"] = new JsonArray(logo);
         HttpResponseMessage refused = await client.PutAsync("/api/templates/classique", new StringContent(classic.ToJsonString(), Encoding.UTF8, "application/json"));
         string body = await refused.Content.ReadAsStringAsync();
-        Assert.True(refused.StatusCode == HttpStatusCode.BadRequest || body.Contains("Seul un complément", StringComparison.Ordinal), body);
+        Assert.True(refused.StatusCode == HttpStatusCode.BadRequest || body.Contains("Seule une bannière", StringComparison.Ordinal), body);
     }
 }

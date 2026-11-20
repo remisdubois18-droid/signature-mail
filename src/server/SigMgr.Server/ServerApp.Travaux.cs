@@ -193,7 +193,7 @@ public static partial class ServerApp
                 SignatureRule? rule = rules.FirstOrDefault(r => r.Id == id);
                 if (rule is null)
                 {
-                    return ((null, "Cette affectation n'existe plus (supprimée par un collègue ?)."), false, false);
+                    return ((null, "Ce choix de destinataires n'existe plus (supprimé par un collègue ?)."), false, false);
                 }
 
                 switch (action)
@@ -266,6 +266,24 @@ public static partial class ServerApp
             }
 
             return Results.Ok(new { Rule = result, State = store.RuleStates().GetValueOrDefault(result!.Id, action == "supprimer" ? "deleted" : "new"), Revision = store.RulesRevision() });
+        });
+
+        // Supprime une bannière : sa règle d'ajout et, s'il ne sert à rien d'autre, son image (modèle) — en une opération.
+        api.MapDelete("/ajouts/{id}", async (string id, WorkspaceStore store) =>
+        {
+            string? error = await store.MutateAsync<string?>((rules, templates) =>
+            {
+                SignatureRule? rule = rules.FirstOrDefault(r => r.Id == id && r.Layer == RuleLayer.Addition);
+                if (rule is null)
+                {
+                    return ("Cette bannière n'existe plus (supprimée par un collègue ?).", false, false);
+                }
+
+                rules.Remove(rule);
+                bool templatesChanged = rule.TemplateId is { } t && !rules.Any(r => r.TemplateId == t) && templates.Remove(t);
+                return (null, true, templatesChanged);
+            }).ConfigureAwait(false);
+            return error is null ? Results.Ok(new { Deleted = id }) : Results.NotFound(new { Message = error });
         });
 
         api.MapGet("/travaux", (WorkspaceStore store) => Results.Ok(BuildTravaux(store)));

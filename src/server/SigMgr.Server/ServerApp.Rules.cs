@@ -67,7 +67,7 @@ public static partial class ServerApp
 
             if (!await store.SaveRulesAsync(rules, string.IsNullOrWhiteSpace(revision) ? null : revision).ConfigureAwait(false))
             {
-                return Results.Conflict(new { Message = "Un collègue a modifié les affectations entre-temps : la liste a été actualisée, refaites votre modification.", Outdated = true });
+                return Results.Conflict(new { Message = "Un collègue a modifié les destinataires entre-temps : la liste a été actualisée, refaites votre modification.", Outdated = true });
             }
 
             return Results.Ok(new
@@ -196,7 +196,7 @@ public static partial class ServerApp
                 || string.Equals(p.Id, wanted, StringComparison.Ordinal));
             if (wanted.Length == 0 || record is null)
             {
-                return Results.NotFound(new { Message = "Personne introuvable dans l'annuaire." });
+                return Results.NotFound(new { Message = "Personne introuvable dans la console." });
             }
 
             DateOnly on = ParseDate(date) ?? DateOnly.FromDateTime(DateTime.Now);
@@ -226,22 +226,22 @@ public static partial class ServerApp
             string summary;
             if (!record.Enabled)
             {
-                summary = name + " est désactivé(e) dans l'annuaire : aucune signature n'est publiée pour cette personne.";
+                summary = name + " est désactivé(e) : aucune signature n'est envoyée pour cette personne.";
             }
             else if (applied is null)
             {
-                summary = "Aucune affectation ne concerne " + name + " à cette date : ajoutez une affectation « Tout le monde ».";
+                summary = "Aucun choix de destinataires ne concerne " + name + " à cette date : ajoutez « Tout le personnel » dans Destinataires et périodes.";
             }
             else
             {
                 SignatureRule rule = byId[applied.RuleId];
                 string reason = TargetReason(rule.Target, name);
                 summary = rule.Action == RuleAction.NoSignature
-                    ? name + " ne reçoit aucune signature à cause de l'affectation « " + RuleLabel(rule) + " » (priorité " + applied.Position + ") : " + reason + "."
+                    ? name + " ne reçoit aucune signature à cause de « " + RuleLabel(rule) + " » (n° " + applied.Position + " dans l'ordre) : " + reason + "."
                     : rule.Action == RuleAction.KeepPersonal
-                    ? name + " garde sa signature personnelle (celle écrite dans Outlook) grâce à l'affectation « " + RuleLabel(rule) + " » : " + reason + "."
-                    : name + " reçoit la signature « " + SignatureLabel(rule, templates) + " » grâce à l'affectation « " + RuleLabel(rule) + " » (priorité " + applied.Position + ") : " + reason
-                        + (applied.Position > 1 ? ", et aucune affectation prioritaire ne la concerne." : ".");
+                    ? name + " garde sa signature personnelle (celle écrite dans Outlook) grâce à « " + RuleLabel(rule) + " » : " + reason + "."
+                    : name + " reçoit la signature « " + SignatureLabel(rule, templates) + " » grâce à « " + RuleLabel(rule) + " » (n° " + applied.Position + " dans l'ordre) : " + reason
+                        + (applied.Position > 1 ? ", et rien de plus haut dans la liste ne la concerne." : ".");
             }
 
             SignatureRule? decided = applied is null ? null : byId[applied.RuleId];
@@ -420,7 +420,7 @@ public static partial class ServerApp
     private static Dictionary<string, DirectoryRecord> PeopleById(WorkspaceStore store) =>
         store.GetDirectory().Where(p => !string.IsNullOrEmpty(p.Id)).GroupBy(p => p.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-    private static string RuleLabel(SignatureRule rule) => string.IsNullOrWhiteSpace(rule.Name) ? (string.IsNullOrEmpty(rule.Id) ? "Nouvelle affectation" : rule.Id) : rule.Name;
+    private static string RuleLabel(SignatureRule rule) => string.IsNullOrWhiteSpace(rule.Name) ? (string.IsNullOrEmpty(rule.Id) ? "Nouveau choix" : rule.Id) : rule.Name;
 
     private static string SignatureLabel(SignatureRule rule, Dictionary<string, SignatureTemplate> templates) => TemplateLabel(rule.Action, rule.TemplateId, templates);
 
@@ -467,14 +467,14 @@ public static partial class ServerApp
             + (rule.ValidUntil is { } u ? " au " + u.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : ", sans fin");
         return step.Status switch
         {
-            RuleTraceStatus.Disabled => "Affectation désactivée : ignorée.",
+            RuleTraceStatus.Disabled => "Arrêtée : ignorée.",
             RuleTraceStatus.OutsidePeriod => "Signature temporaire (" + period + ") : ignorée à cette date.",
             RuleTraceStatus.NotTargeted => "Ne concerne pas " + name + " (elle vise " + TargetText(rule.Target) + ").",
             RuleTraceStatus.Excluded => "Concerne " + name + ", mais une exception l'exclut (" + TargetText(step.MatchedExclusion) + ").",
             RuleTraceStatus.Applied => "S'applique : " + TargetReason(rule.Target, name) + ".",
             RuleTraceStatus.NotReached => step.Targets
-                ? "Concernerait aussi " + name + ", mais une affectation prioritaire a déjà décidé."
-                : "Sans effet : une affectation prioritaire a déjà décidé.",
+                ? "Concernerait aussi " + name + ", mais une ligne plus haut dans la liste a déjà décidé."
+                : "Sans effet : une ligne plus haut dans la liste a déjà décidé.",
             _ => string.Empty,
         };
     }

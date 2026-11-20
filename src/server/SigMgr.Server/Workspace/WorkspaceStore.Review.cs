@@ -18,7 +18,7 @@ namespace SigMgr.Server.Workspace;
 public sealed class PublicationOutdatedException : Exception
 {
     public PublicationOutdatedException()
-        : base("La configuration a changé depuis votre vérification (modification enregistrée ou publication faite par quelqu'un d'autre) : le bilan a été actualisé, vérifiez-le avant de publier.")
+        : base("Le contenu à envoyer a changé depuis votre vérification (un collègue a enregistré ou envoyé quelque chose) : le bilan a été actualisé, vérifiez-le avant d'envoyer.")
     {
     }
 
@@ -82,18 +82,18 @@ public sealed partial class WorkspaceStore
     {
         if (version <= 0 || !Directory.Exists(VersionDirectory(version)))
         {
-            throw new PublicationRestoreException("La version " + VersionText(version) + " n'existe pas.");
+            throw new PublicationRestoreException("L'envoi n° " + VersionText(version) + " n'existe pas.");
         }
 
         if (version == Info.LastPublishedVersion)
         {
-            throw new PublicationRestoreException("La version " + VersionText(version) + " est déjà la version publiée.");
+            throw new PublicationRestoreException("L'envoi n° " + VersionText(version) + " est déjà celui en place.");
         }
 
         if (!HasSource(version))
         {
-            throw new PublicationRestoreException("La version " + VersionText(version)
-                + " a été publiée avant l'enregistrement de l'historique détaillé : elle ne peut pas être rétablie.");
+            throw new PublicationRestoreException("L'envoi n° " + VersionText(version)
+                + " date d'avant l'historique détaillé : on ne peut pas y revenir.");
         }
 
         PublishedSources sources = PublishedSourcesOf(version);

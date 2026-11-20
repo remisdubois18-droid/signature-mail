@@ -67,11 +67,11 @@ public static class RulesEngine
             {
                 if (string.IsNullOrWhiteSpace(rule.TemplateId))
                 {
-                    issues.Add(Error(rule.Id, "Choisissez le modèle à appliquer."));
+                    issues.Add(Error(rule.Id, "Choisissez la signature à appliquer."));
                 }
                 else if (!knownTemplateIds.Contains(rule.TemplateId))
                 {
-                    issues.Add(Error(rule.Id, "Modèle inconnu : " + rule.TemplateId));
+                    issues.Add(Error(rule.Id, "Signature inconnue : " + rule.TemplateId));
                 }
             }
 

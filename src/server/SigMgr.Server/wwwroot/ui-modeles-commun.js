@@ -33,7 +33,16 @@ export function openHref(t) {
 }
 
 export const peopleHref = (templateId) => '#/result/template:' + encodeURIComponent(templateId);
-export const recipientsHref = (templateId) => routeHref('rules', null, { nouvelle: 1, modele: templateId });
+// Choisir les destinataires : une signature de l'organisation → formulaire « qui reçoit » ; une bannière (ajout sous la
+// signature de chacun) → l'assistant bannière (ou image), qui crée la règle d'ajout.
+export const recipientsHref = (templateId) => {
+  const t = state.templates.find((x) => x.id === templateId);
+  if (t && t.placement === 'AppendToPersonal') {
+    const removal = !(typeof t.blocks === 'number' ? t.blocks : (t.blocks || []).length) && (t.removeImages || []).length;
+    return routeHref(removal ? 'image' : 'banniere', null, { modele: templateId });
+  }
+  return routeHref('rules', null, { nouvelle: 1, modele: templateId });
+};
 export const ruleHref = (ruleId) => routeHref('rules', null, { regle: ruleId });
 
 // ---------- état d'envoi ----------
