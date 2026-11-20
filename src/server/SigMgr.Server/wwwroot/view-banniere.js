@@ -454,25 +454,39 @@ function drawBilan(ctx) {
     ctx.mode === 'banniere' && b.example ? h('details', { class: 'fold', id: 'bilan-example' }, h('summary', { text: 'Exemple pour ' + b.example.name }), bannerPreview(b.example)) : null].filter(Boolean));
 }
 
+// Zone des actions : messages (résultat, erreur) et boutons créés une fois, puis seulement mis à jour — un bilan
+// recalculé en retard ne remplace jamais un bouton qu'on vient de cliquer ni le message « Brouillon enregistré ».
 function drawActions(ctx) {
   const holder = document.getElementById('assistant-actions');
   if (!holder) return;
-  const live = ctx.ruleId && ctx.sent && ctx.sent !== 'draft' && !ctx.rule.draft;
+  if (!ctx.ui || !holder.contains(ctx.ui.row)) {
+    const messages = h('div', { class: 'assistant-messages', id: 'assistant-messages' });
+    const note = h('p', { class: 'muted small-text', id: 'assistant-note' });
+    const later = h('button', { type: 'button', id: 'assistant-later' });
+    later.addEventListener('click', () => saveAndTell(ctx, { draft: !isLive(ctx) }));
+    const send = h('button', { type: 'button', class: 'primary', id: 'assistant-send' });
+    send.addEventListener('click', () => saveAndSend(ctx));
+    const remove = h('button', { type: 'button', class: 'ghost danger-text', id: 'assistant-delete', text: 'Supprimer ce brouillon', onclick: () => removeDraft(ctx) });
+    const row = h('div', { class: 'row assistant-buttons' }, remove, later, send);
+    holder.replaceChildren(messages, note, row);
+    ctx.ui = { messages, note, later, send, remove, row };
+  }
+  // Le message « Brouillon enregistré » ne reste pas affiché une fois la saisie de nouveau modifiée.
+  if (isDirty(ctx) && ctx.ui.messages.querySelector('#assistant-outcome')) ctx.ui.messages.replaceChildren();
+  const live = isLive(ctx);
   const blocked = ready(ctx).length > 0 || !ctx.bilan || ((ctx.bilan.templateIssues || []).some((i) => String(i.severity).toLowerCase() === 'error'));
-  const later = h('button', { type: 'button', id: 'assistant-later', disabled: ctx.saving || (ready(ctx).some((m) => m.step === 'step-image')) || undefined },
-    icon('draft'), h('span', { text: live ? 'Enregistrer (partira au prochain envoi)' : 'Enregistrer pour plus tard' }));
-  later.addEventListener('click', () => saveAndTell(ctx, { draft: !live }));
-  const send = h('button', { type: 'button', class: 'primary', id: 'assistant-send', disabled: ctx.saving || blocked || undefined },
-    icon('send'), h('span', { text: live ? 'Enregistrer et envoyer aux PC' : 'Confirmer l\'envoi aux PC' }));
-  send.addEventListener('click', () => saveAndSend(ctx));
-  const remove = ctx.ruleId && (ctx.sent === 'draft' || ctx.rule.draft)
-    ? h('button', { type: 'button', class: 'ghost danger-text', id: 'assistant-delete', text: 'Supprimer ce brouillon', onclick: () => removeDraft(ctx) }) : null;
-  holder.replaceChildren(...[
-    h('p', { class: 'muted small-text', text: live
-      ? 'Déjà envoyée aux PC : vos modifications partiront au prochain envoi.'
-      : 'Rien ne part aux PC tant que vous ne confirmez pas l\'envoi. « Enregistrer pour plus tard » garde un brouillon que personne n\'enverra par erreur.' }),
-    h('div', { class: 'row assistant-buttons' }, remove, later, send)].filter(Boolean));
+  const { note, later, send, remove } = ctx.ui;
+  note.textContent = live
+    ? 'Déjà envoyée aux PC : vos modifications partiront au prochain envoi.'
+    : 'Rien ne part aux PC tant que vous ne confirmez pas l\'envoi. « Enregistrer pour plus tard » garde un brouillon que personne n\'enverra par erreur.';
+  later.replaceChildren(icon('draft'), h('span', { text: live ? 'Enregistrer (partira au prochain envoi)' : 'Enregistrer pour plus tard' }));
+  later.disabled = Boolean(ctx.saving || ready(ctx).some((m) => m.step === 'step-image'));
+  send.replaceChildren(icon('send'), h('span', { text: live ? 'Enregistrer et envoyer aux PC' : 'Confirmer l\'envoi aux PC' }));
+  send.disabled = Boolean(ctx.saving || blocked);
+  remove.hidden = !(ctx.ruleId && (ctx.sent === 'draft' || ctx.rule.draft));
 }
+
+const isLive = (ctx) => Boolean(ctx.ruleId && ctx.sent && ctx.sent !== 'draft' && !ctx.rule.draft);
 
 function goTo(stepId) {
   const el = document.getElementById(stepId);
@@ -542,24 +556,23 @@ async function removeDraft(ctx) {
 }
 
 function showError(ctx, message) {
-  const holder = document.getElementById('assistant-actions');
-  if (!holder) return;
+  drawActions(ctx);
+  if (!ctx.ui) return;
   const box = h('div', { class: 'error-box', role: 'alert', id: 'assistant-error' }, h('p', { text: message + ' Votre saisie est conservée : corrigez si besoin, puis réessayez.' }));
-  holder.prepend(box);
+  ctx.ui.messages.replaceChildren(box);
   box.scrollIntoView({ block: 'center' });
 }
 
 function showOutcome(ctx, { title, text, send, quiet }) {
-  const holder = document.getElementById('assistant-actions');
-  if (!holder) return;
   drawActions(ctx);
+  if (!ctx.ui) return;
   const box = h('div', { class: quiet ? 'notice-box' : 'success-box', role: 'status', id: 'assistant-outcome', tabindex: '-1' },
     h('p', {}, h('strong', { text: title + '. ' }), text),
     h('div', { class: 'row' },
       h('a', { class: 'btn-link', href: '#/home', text: 'Retour à l\'accueil' }),
       h('a', { class: 'btn-link', href: '#/campagne/' + encodeURIComponent(ctx.ruleId), text: 'Voir la fiche' }),
       send ? h('button', { type: 'button', class: 'primary small', text: 'Envoyer aux PC', onclick: () => publishNow({ highlight: { rules: [ctx.ruleId], templates: [ctx.template.id] } }) }) : null));
-  holder.prepend(box);
+  ctx.ui.messages.replaceChildren(box);
   box.focus();
   // Le titre et l'état suivent l'enregistrement.
   const titleEl = document.getElementById('assistant-title');
