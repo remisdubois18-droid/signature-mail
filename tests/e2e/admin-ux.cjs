@@ -27,12 +27,14 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
   await page.screenshot({ path: shots + '/admin-tableau-de-bord.png', fullPage: true });
 
   // --- Fil d'Ariane et titre ---
+  // Le menu indique l'écran : fil d'Ariane seulement pour un élément ouvert (« Modèles de signature › Signature classique »).
   await page.click('.nav-item[data-view="templates"]');
-  await page.waitForSelector('#breadcrumb [aria-current="page"]:has-text("Modèles")');
+  await page.waitForSelector('.nav-item[data-view="templates"][aria-current="page"]');
+  assert(await page.isHidden('#breadcrumb'), 'Fil d\'Ariane inutile sur une liste');
   await page.goto(base + '#/templates/classique');
   await page.waitForSelector('.block-card');
   await page.waitForSelector('#breadcrumb [aria-current="page"]:has-text("Signature classique")');
-  assert((await page.textContent('#breadcrumb')).includes('Signatures'), 'Fil d\'Ariane : section « Signatures » absente');
+  assert((await page.textContent('#breadcrumb')).includes('Modèles de signature'), 'Fil d\'Ariane : retour aux modèles absent');
   assert((await page.title()).startsWith('Modèles'), 'Titre de l\'onglet inattendu : ' + await page.title());
 
   // --- Paramètres : enregistrement, garde « non enregistré », accessibilité des champs ---
@@ -84,12 +86,15 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
     rules[0].name = rules[0].name + ' (modifiée)';
     await fetch('/api/rules', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-SigMgr-Csrf': '1' }, body: JSON.stringify(rules) });
   });
+  // Un seul rappel : la pastille de l'en-tête (cliquable : ouvre le bilan), plus de bandeau répété sur chaque écran.
   await page.goto(base + '#/rules');
-  await page.waitForSelector('#unpublished-banner:not([hidden])');
-  assert((await page.textContent('#unpublished-banner')).includes('les affectations'), 'Bandeau : partie modifiée absente');
+  await page.waitForFunction(() => document.getElementById('status-line').textContent === 'Modifications non publiées');
+  assert(await page.isHidden('#unpublished-banner'), 'Bandeau jaune encore affiché');
+  await page.click('#publish-state');
+  await page.waitForSelector('.review-dialog');
+  await page.click('.review-dialog button:has-text("Annuler")');
   await page.goto(base + '#/home');
   await page.waitForSelector('#home-pending');
-  assert(await page.isHidden('#unpublished-banner'), 'Bandeau en double avec la carte du tableau de bord');
   assert((await page.textContent('#status-line')) === 'Modifications non publiées', 'En-tête : état « non publié » attendu');
   assert((await page.textContent('#home-pending')).includes('Modifications en attente : 1 affectation modifiée'), 'Tableau de bord : « À publier » incorrect');
   assert((await page.textContent('#home-last')).includes('Version 1'), 'Tableau de bord : dernière diffusion absente');

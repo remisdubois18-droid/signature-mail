@@ -314,8 +314,10 @@ export async function navigate() {
   state.route = { view, detail, params: route.params };
   state.currentView = view;
   document.body.dataset.view = view;
+  // Écrans rangés sous une entrée du menu (Tester la passerelle → Paramètres).
+  const menuView = { simulator: 'settings' }[view] || view;
   document.querySelectorAll('.nav-item').forEach((b) => {
-    if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    if (b.dataset.view === menuView) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   closeSidebar(false);
   renderBreadcrumb(view, detail);
@@ -385,9 +387,25 @@ export function badge(text, kind = 'neutral') {
   return h('span', { class: 'pill ' + kind, text });
 }
 
-export function pageHeader({ title, description, actions }) {
+// Aide repliée : un petit « ? » qui déplie une explication (au lieu d'un paragraphe toujours affiché).
+let helpCounter = 0;
+export function helpTip(content, { label = 'Comment ça marche ?' } = {}) {
+  const id = 'aide-' + (++helpCounter);
+  const box = h('div', { class: 'help-box', id, hidden: true }, ...(Array.isArray(content) ? content : [content]).map((c) => (c instanceof Node ? c : h('p', { text: c }))));
+  const toggle = h('button', { type: 'button', class: 'help-toggle', 'aria-expanded': 'false', 'aria-controls': id, title: label },
+    h('span', { class: 'help-mark', 'aria-hidden': 'true', text: '?' }), h('span', { class: 'help-label', text: label }));
+  toggle.addEventListener('click', () => {
+    const open = box.hidden;
+    box.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+  });
+  return h('div', { class: 'help-tip' }, toggle, box);
+}
+
+// En-tête d'écran : un titre, au plus une phrase courte ; les explications longues vont dans help (repliées).
+export function pageHeader({ title, description, actions, help }) {
   return h('div', { class: 'page-head' },
-    h('div', { class: 'page-head-text' }, h('h1', { text: title }), description ? h('p', { class: 'muted', text: description }) : null),
+    h('div', { class: 'page-head-text' }, h('h1', { text: title }), description ? h('p', { class: 'muted', text: description }) : null, help ? helpTip(help) : null),
     actions && actions.length ? h('div', { class: 'row page-actions' }, actions) : null);
 }
 
@@ -716,15 +734,16 @@ function renderPublishState(s) {
   if (org) org.textContent = s.organizationName || 'Console d\'administration';
   if (s.mode && document.getElementById('mode-badge')) document.getElementById('mode-badge').textContent = s.mode;
 
+  // Un seul rappel des modifications non publiées : la pastille de l'en-tête (cliquable : ouvre le bilan).
   const banner = document.getElementById('unpublished-banner');
-  if (banner) {
-    const show = s.remindUnpublished !== false && stateName === 'pending';
-    banner.hidden = !show;
-    if (show) {
-      banner.replaceChildren(icon('alert'),
-        h('p', {}, h('strong', { text: 'Modifications non publiées' }), ' — vous avez modifié ' + partsText(s.unpublishedParts) + '. Les postes Outlook utilisent encore la version ' + version + '.'),
-        h('button', { type: 'button', class: 'small', onclick: () => publishNow(), text: 'Publier maintenant' }));
-    }
+  if (banner) banner.hidden = true;
+  box.setAttribute('role', 'button');
+  box.tabIndex = stateName === 'pending' || stateName === 'never' ? 0 : -1;
+  if (!box.dataset.wired) {
+    box.dataset.wired = '1';
+    const open = () => { if (box.dataset.state === 'pending' || box.dataset.state === 'never') publishNow(); };
+    box.addEventListener('click', open);
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
   }
   updateTitle();
 }
@@ -749,9 +768,9 @@ function renderBreadcrumb(view, detail) {
   if (!nav) return;
   const meta = viewMeta[view] || { label: view };
   const items = [];
-  if (view !== 'home') items.push(h('a', { href: '#/home', text: 'Accueil' }));
-  if (meta.section) items.push(h('span', { class: 'crumb-section', text: meta.section }));
   const detailLabel = detail && meta.detail ? meta.detail(detail) : null;
+  // Le menu indique déjà l'écran : le fil d'Ariane n'apparaît que pour un élément ouvert (« Modèles › Noël »).
+  nav.hidden = !detailLabel;
   items.push(detailLabel ? h('a', { href: '#/' + view, text: meta.label }) : h('span', { 'aria-current': 'page', text: meta.label }));
   if (detailLabel) items.push(h('span', { 'aria-current': 'page', text: detailLabel }));
   const list = h('ol', {});

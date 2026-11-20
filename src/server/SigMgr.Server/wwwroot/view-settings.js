@@ -1,6 +1,6 @@
 import {
   FIELDS, h, api, toast, refreshStatus, frDate, frDateTime,
-  pageHeader, field, switchInput, button, icon, badge, emptyState,
+  pageHeader, field, button, icon, badge, emptyState,
   settingsSections, registerSettingsSection, setLeaveGuard,
 } from './core.js';
 
@@ -71,12 +71,12 @@ registerSettingsSection({
 });
 
 registerSettingsSection({
-  id: 'publication', order: 40, title: 'Publication', icon: 'publish',
-  description: 'Comment la console vous accompagne quand vous publiez.',
+  id: 'publication', order: 40, title: 'Outils', icon: 'test',
+  description: 'Outils utiles au service informatique.',
   render(box) {
     box.append(
-      h('p', { class: 'small-text', text: 'Avant chaque publication, la console affiche toujours le bilan : ce qui a été modifié, les adresses qui changent de signature et celles qui vont la perdre.' }),
-      switchInput({ id: 'settings-remind', checked: form.model.remindUnpublished, label: 'Rappeler les modifications non publiées', description: 'Un bandeau jaune s\'affiche en haut des écrans tant qu\'une modification n\'est pas publiée.', onChange: (v) => { form.model.remindUnpublished = v; form.onChange(); } }));
+      h('p', { class: 'small-text', text: 'Avant chaque publication, la console affiche le bilan des changements. La pastille en haut de l\'écran rappelle les modifications non publiées.' }),
+      h('p', {}, h('a', { class: 'button-link', href: '#/simulator', text: 'Tester la passerelle de messagerie' })));
   },
 });
 

@@ -948,7 +948,7 @@ export async function renderTemplateEditor(main, id, params) {
         h('legend', { text: 'Type de signature' }),
         typeChoice('Replace', 'Signature complète', 'L\'outil installe toute la signature, remplie avec l\'annuaire (nom, fonction, coordonnées).'),
         typeChoice('AppendToPersonal', 'Complément sous la signature de chacun', 'Chaque personne garde la signature qu\'elle a écrite dans Outlook ; l\'outil ajoute seulement ces blocs dessous (bannière, logo…).')),
-      removedBox,
+      removedBox || '',
       h('div', { class: 'tpl-field' }, h('label', { for: 'tpl-name', text: 'Nom du modèle' }), nameInput,
         h('p', { class: 'field-help', id: 'tpl-name-help', text: 'Sert à le retrouver dans le catalogue et les affectations ; n\'apparaît pas dans la signature.' }), nameError),
       h('div', { class: 'grid-fields tpl-style-grid' },
