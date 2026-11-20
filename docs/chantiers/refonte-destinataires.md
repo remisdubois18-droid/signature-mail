@@ -189,7 +189,8 @@ phrase, verdict, « 42 bénéficiaires » → « 42 personnes ».
 
 ## 5. Tests
 
-- `dotnet test --solution SignatureManager.slnx` : voir le résumé (aucun fichier serveur touché).
+- `dotnet test --solution SignatureManager.slnx` : **vert**, 530 tests (522 réussis, 8 ignorés comme avant) ; aucun fichier
+  serveur touché.
 - `E2E_PORT=58xx tools/console-e2e.sh <dossier> tests/e2e/ux-affectations.cjs` : **OK** — liste en rubriques, brouillon de
   bannière repris dans l'assistant, aucun mot interdit, formulaire depuis une signature, plusieurs vérifications (45 →
   43 → 42), avant / pendant / après, « Enregistrer pour plus tard » avec erreur simulée (saisie conservée), **brouillon non
@@ -242,6 +243,10 @@ Briques communes (`ui-commun.js`, principal) :
 
 Accueil (principal) : la carte « Campagnes en cours et à venir » de `view-home.js` mène encore à `#/rules?regle=` ; mener à
 `#/campagne/<id>`.
+
+Navigation (`core.js`, principal) : `navigate()` ne vérifie le jeton qu'après le rendu d'un écran ; un écran lent (accueil)
+peut encore se dessiner par-dessus l'écran suivant si l'on change d'adresse pendant son chargement (vu en enchaînant
+vite accueil → formulaire dans un essai automatisé).
 
 ## 7. Captures
 
