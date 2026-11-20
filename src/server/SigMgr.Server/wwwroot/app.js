@@ -17,14 +17,14 @@ registerViews({ home: renderHome, settings: renderSettings, result: renderResult
 // ---------- démarrage ----------
 
 // Écran quitté avec des modifications non enregistrées (Paramètres…) : on demande avant de changer d'écran.
-let currentHash = location.hash;
-async function onHashChange() {
-  if (location.hash === currentHash) return;
+// L'adresse précédente est lue dans l'événement : un écran peut l'avoir mise à jour (filtres) par history.replaceState.
+async function onHashChange(e) {
   const target = location.hash;
-  history.replaceState(null, '', currentHash || location.pathname);
+  const previous = e && e.oldURL ? new URL(e.oldURL).hash : '';
+  if (target === previous) return;
+  history.replaceState(null, '', previous || location.pathname);
   if (!(await canLeave())) return;
   history.replaceState(null, '', target);
-  currentHash = target;
   await navigate();
 }
 
