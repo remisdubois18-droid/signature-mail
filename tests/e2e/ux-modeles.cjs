@@ -1,8 +1,10 @@
-// Parcours « Modèles de signature » (chantier UX 2, section 3) dans Chromium (Playwright requis).
+// Parcours « Signatures et bannières » (refonte, chantier R1) dans Chromium (Playwright requis).
 // Usage : node tests/e2e/ux-modeles.cjs http://127.0.0.1:5092/ <dossier captures>  (console neuve, données de démonstration)
-// Une personne de la communication crée une bannière « Portes ouvertes » à partir du point de départ « Avec bannière »,
-// vérifie l'aperçu (profil sans mobile), annule / rétablit, corrige une erreur depuis « Vérifications », enregistre, puis
-// passe à « Affecter cette signature ». Catalogue, menu au clavier, tablette, annuaire volumineux.
+// Une personne de la communication découvre les trois façons d'agir (avant / après), crée une signature « Portes
+// ouvertes » à partir de la disposition « Avec une bannière en bas », vérifie l'aperçu (profil sans mobile), utilise les
+// réglages rapides (coordonnées, couleurs, logo, bannière) avec Annuler / Rétablir, corrige une erreur depuis
+// « Vérifications », enregistre, puis « Choisir les destinataires ». Catalogue en deux familles, bannière sous un exemple
+// de signature personnelle, menu au clavier, tablette, annuaire volumineux. Enregistrer n'envoie jamais rien aux PC.
 const { chromium } = require('playwright');
 const zlib = require('zlib');
 
@@ -27,7 +29,7 @@ const fail = (message) => { throw new Error(message); };
 (async () => {
   const [base, shots = '.'] = process.argv.slice(2);
   const browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'fr-FR' });
   const page = await context.newPage();
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error' && !/status of 409|status of 400/.test(m.text())) errors.push(m.text()); });
@@ -37,9 +39,9 @@ const fail = (message) => { throw new Error(message); };
     return { status: r.status, data: await r.json().catch(() => null) };
   };
   const templateCount = async () => (await call('GET', '/api/templates')).data.length;
-  const previewText = () => page.evaluate(() => {
+  const previewHtml = () => page.evaluate(() => {
     const f = document.querySelector('#tpl-preview-box iframe.preview-frame');
-    return f && f.contentDocument && f.contentDocument.body ? f.contentDocument.body.innerText : '';
+    return f && f.contentDocument && f.contentDocument.body ? f.contentDocument.body.innerHTML : '';
   });
   const waitPreview = (predicate) => page.waitForFunction((src) => {
     const f = document.querySelector('#tpl-preview-box iframe.preview-frame');
@@ -50,17 +52,29 @@ const fail = (message) => { throw new Error(message); };
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (overflow > 2) fail('Débordement horizontal (' + where + ') : ' + overflow + ' px');
   };
+  const forbidden = async (where) => {
+    const text = await page.locator('#view').innerText();
+    const found = text.match(/mod[eè]les?\b|affectation|publi(er|cation|é)|bénéficiaire|annuaire/i);
+    if (found) fail('Mot à ne plus employer (« ' + found[0] + ' ») dans ' + where);
+  };
+  const primaryCount = () => page.locator('#view button.primary:visible, #view a.btn-link.primary:visible').count();
 
-  // ---------- catalogue : miniature, état, utilisation réelle cliquable avec retour ----------
+  // ---------- catalogue : trois façons d'agir, deux familles, utilisation réelle cliquable avec retour ----------
   await page.goto(base + '#/templates');
   const classic = page.locator('.tpl-card[data-template="classique"]');
   await classic.waitFor();
-  // Carte simplifiée (chantier S1) : nom, état seulement s'il y a quelque chose à publier, « Reçu par N personnes » ;
-  // l'affectation est dans l'infobulle du nombre et dans le menu « ⋯ ».
+  await forbidden('le catalogue');
+  // Les trois actions, chacune avec son « avant / après » ; un seul bouton bleu à l'écran (« Créer une signature »).
+  if ((await page.locator('.tpl-ways .tpl-way .ba').count()) !== 3) fail('Les trois façons d\'agir et leurs schémas avant / après');
+  for (const title of ['Utiliser une signature de l\'organisation', 'Ajouter sous la signature de chacun', 'Retirer ou remplacer une image']) {
+    if ((await page.locator('.tpl-way-title', { hasText: title }).count()) !== 1) fail('Action absente : ' + title);
+  }
+  if ((await page.getAttribute('#tpl-add-banner', 'href')) !== '#/banniere' || (await page.getAttribute('#tpl-replace-image', 'href')) !== '#/image') fail('Liens vers les assistants');
+  if ((await primaryCount()) !== 1 || !(await page.isVisible('#tpl-create.primary'))) fail('Un seul bouton bleu attendu à l\'écran (« Créer une signature »)');
+  if ((await page.locator('#tpl-famille-signatures .tpl-card').count()) !== 3) fail('Trois signatures de l\'organisation attendues');
+  // Carte : état seulement s'il y a quelque chose à envoyer ; « Prévue pour » tant que ses destinataires ne sont pas partis.
   const card = await classic.innerText();
-  if (!card.includes('Jamais publié') || !card.includes('Reçu par 3 personnes')) fail('Carte du modèle classique : ' + card);
-  if ((await classic.locator('a.tpl-count-link').getAttribute('title')) !== 'Affectation « Tous les utilisateurs »') fail('Infobulle du nombre de personnes');
-  if ((await page.locator('.tpl-card button.primary').count()) !== 0) fail('Un seul bouton bleu attendu à l\'écran (« Créer un modèle »)');
+  if (!card.includes('Prête à envoyer') || !card.includes('Prévue pour 3 personnes')) fail('Carte de la signature classique : ' + card);
   await page.waitForFunction(() => {
     const f = document.querySelector('.tpl-card[data-template="classique"] iframe');
     return Boolean(f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.innerText.includes('Alice Martin'));
@@ -68,19 +82,21 @@ const fail = (message) => { throw new Error(message); };
   await page.screenshot({ path: shots + '/ux-modeles-catalogue.png', fullPage: true });
   await classic.locator('a.tpl-count-link').click();
   await page.waitForFunction(() => location.hash === '#/result/template:classique');
-  await page.waitForSelector('#back-link .back-chip:has-text("Retour : Modèles de signature")');
+  await page.waitForSelector('#back-link .back-chip:has-text("Retour : Signatures et bannières")');
   await page.click('#back-link .back-chip');
   await page.waitForFunction(() => location.hash === '#/templates');
   await page.waitForSelector('.tpl-card[data-template="classique"]');
 
-  // Menu « ⋯ » au clavier : flèche bas ouvre et sélectionne, Échap referme et rend le focus. L'affectation qui utilise
-  // le modèle y est citée (elle ouvre le formulaire de l'affectation, avec retour).
+  // Menu « ⋯ » au clavier : flèche bas ouvre et sélectionne, Échap referme et rend le focus. Les destinataires qui
+  // utilisent la signature y sont écrits en phrase (ils ouvrent « Destinataires et périodes », avec retour).
   const more = classic.locator('.tpl-menu-button');
   await more.focus();
   await page.keyboard.press('ArrowDown');
-  await page.waitForFunction(() => document.activeElement && document.activeElement.getAttribute('role') === 'menuitem' && document.activeElement.textContent === 'Affecter cette signature');
+  await page.waitForFunction(() => document.activeElement && document.activeElement.getAttribute('role') === 'menuitem' && document.activeElement.textContent === 'Choisir les destinataires');
   await page.keyboard.press('ArrowDown');
-  if ((await page.evaluate(() => document.activeElement.textContent)) !== 'Voir l\'affectation « Tous les utilisateurs »') fail('Affectation absente du menu');
+  if ((await page.evaluate(() => document.activeElement.textContent)) !== 'Voir qui la reçoit') fail('« Voir qui la reçoit » absent du menu');
+  await page.keyboard.press('ArrowDown');
+  if ((await page.evaluate(() => document.activeElement.textContent)) !== 'Destinataires : Tout le personnel reçoit la signature « Signature classique »') fail('Destinataires absents du menu : ' + await page.evaluate(() => document.activeElement.textContent));
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   if ((await page.evaluate(() => document.activeElement.textContent)) !== 'Dupliquer') fail('Navigation au clavier dans le menu');
@@ -89,52 +105,62 @@ const fail = (message) => { throw new Error(message); };
   await page.keyboard.press('Escape');
   if (!(await more.evaluate((b) => b === document.activeElement && b.getAttribute('aria-expanded') === 'false'))) fail('Échap ne referme pas le menu');
   await more.click();
-  await classic.locator('[role="menuitem"]:has-text("Voir l\'affectation")').click();
+  await classic.locator('[role="menuitem"][data-rule]').click();
   await page.waitForFunction(() => location.hash.startsWith('#/rules?regle='));
   await page.waitForSelector('#back-link .back-chip:has-text("Retour")');
   await page.click('#back-link .back-chip');
   await page.waitForFunction(() => location.hash === '#/templates');
   await classic.waitFor();
-  // Supprimer un modèle utilisé : refus expliqué, avec lien vers l'affectation.
+  // Supprimer une signature choisie pour des destinataires : refus expliqué, avec lien vers ces destinataires.
   await classic.locator('.tpl-menu-button').click();
   await classic.locator('[role="menuitem"]:has-text("Supprimer")').click();
-  await page.waitForSelector('dialog:has-text("Suppression impossible") a:has-text("Ouvrir l\'affectation « Tous les utilisateurs »")');
+  await page.waitForSelector('dialog:has-text("Suppression impossible") a:has-text("Ouvrir « Tout le personnel reçoit la signature « Signature classique » »")');
   await page.keyboard.press('Escape');
 
-  // ---------- création : fermer avant de confirmer ne crée rien ----------
+  // ---------- création : dispositions de départ et « Vierge » ; fermer avant de confirmer ne crée rien ----------
   await page.click('#tpl-create');
   await page.waitForSelector('.tpl-create-dialog .tpl-starter[data-starter="banniere"]');
-  if ((await page.locator('.tpl-starter').count()) !== 5) fail('Cinq points de départ attendus');
+  const starters = await page.$$eval('.tpl-starter', (list) => list.map((s) => s.dataset.starter));
+  if (starters.join(',') !== 'institutionnelle,compacte,banniere,vierge') fail('Dispositions de départ : ' + starters.join(','));
+  // Une bannière sous la signature de chacun se crée avec « Ajouter une bannière » (lien dans la fenêtre).
+  if ((await page.locator('.tpl-create-dialog .tpl-create-other a[href="#/banniere"]').count()) !== 1) fail('Lien « Ajouter une bannière » absent de la création');
   await page.waitForFunction(() => [...document.querySelectorAll('.tpl-starter iframe')].every((f) => f.contentDocument && f.contentDocument.body && (f.contentDocument.body.innerText.trim().length > 0 || f.contentDocument.body.querySelector('img'))));
   await page.screenshot({ path: shots + '/ux-modeles-creation.png' });
   await page.keyboard.press('Escape');
   await page.waitForSelector('.tpl-create-dialog', { state: 'detached' });
-  if ((await templateCount()) !== 3) fail('Un modèle a été créé en fermant la fenêtre');
-  // Nom obligatoire, puis point de départ « Avec bannière » choisi au clavier.
+  if ((await templateCount()) !== 3) fail('Une signature a été créée en fermant la fenêtre');
+  // Nom obligatoire, puis disposition « Avec une bannière en bas » choisie au clavier.
   await page.click('#tpl-create');
   await page.waitForSelector('.tpl-create-dialog');
   await page.focus('.tpl-starter-radio[value="institutionnelle"]');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  if (!(await page.isChecked('.tpl-starter-radio[value="banniere"]'))) fail('Choix du point de départ au clavier');
+  if (!(await page.isChecked('.tpl-starter-radio[value="banniere"]'))) fail('Choix de la disposition au clavier');
   await page.click('#tpl-create-continue');
-  await page.waitForSelector('.tpl-create-dialog .field-error:has-text("Donnez un nom au modèle.")');
+  await page.waitForSelector('.tpl-create-dialog .field-error:has-text("Donnez un nom à la signature.")');
   await page.fill('#tpl-create-name', 'Portes ouvertes');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => location.hash.startsWith('#/templates/nouveau?') && location.hash.includes('depart=banniere'));
   await page.waitForSelector('.block-card[data-type="banner"]');
-  await page.waitForSelector('.tpl-state:has-text("Pas encore enregistré")');
+  await page.waitForSelector('.tpl-state:has-text("Pas encore enregistrée")');
   if ((await templateCount()) !== 3) fail('Le brouillon a été créé avant « Enregistrer »');
   // Quitter le brouillon sans enregistrer : rien n'est créé.
   await page.click('.nav-item[data-view="directory"]');
-  await page.waitForSelector('dialog:has-text("n\'est pas encore enregistré")');
+  await page.waitForSelector('dialog:has-text("n\'est pas encore enregistrée")');
   await page.click('dialog button[data-choice="leave"]');
   await page.waitForFunction(() => location.hash === '#/directory');
   if ((await templateCount()) !== 3) fail('Le brouillon abandonné a été créé');
 
-  // ---------- éditeur : bannière « Portes ouvertes » ----------
+  // ---------- éditeur : signature « Portes ouvertes » ----------
   await page.goto(base + '#/templates/nouveau?depart=banniere&nom=Portes%20ouvertes');
   await page.waitForSelector('.block-card[data-type="banner"]');
+  await forbidden('l\'éditeur');
+  // Type : deux choix clairs, chacun avec son « avant / après ».
+  if ((await page.locator('#tpl-placement .tpl-type .ba').count()) !== 2 || !(await page.isChecked('#tpl-placement-Replace'))) fail('Type de signature et ses schémas');
+  const types = await page.locator('#tpl-placement').innerText();
+  for (const expected of ['Signature de l\'organisation', 'Remplace la signature de chacun', 'Ajout sous la signature de chacun', 'La signature personnelle est conservée']) {
+    if (!types.includes(expected)) fail('Type : « ' + expected + ' » manquant');
+  }
   // Un seul bloc ouvert à la fois.
   const banner = page.locator('.block-card[data-type="banner"]');
   await banner.locator('.block-toggle').click();
@@ -146,8 +172,10 @@ const fail = (message) => { throw new Error(message); };
   await waitPreview([['+', 'Alice Martin']]);
   await page.waitForFunction(() => {
     const f = document.querySelector('#tpl-preview-box iframe');
-    return f && f.contentDocument && /alt="Portes ouvertes du Conservatoire/.test(f.contentDocument.body.innerHTML);
+    return Boolean(f && f.contentDocument && f.contentDocument.body && /alt="Portes ouvertes du Conservatoire/.test(f.contentDocument.body.innerHTML));
   }, null, { timeout: 8000 });
+  // Réglages rapides : la bannière y est reprise (mêmes données que la liste détaillée).
+  if ((await page.inputValue('#tpl-quick-banner [data-quick="banner:alt"]')) !== 'Portes ouvertes du Conservatoire — 1er au 15 mars') fail('Bannière absente des réglages rapides');
 
   // Aperçu pour un profil d'essai sans téléphone (champ unique « Aperçu pour… ») : lignes masquées, expliquées dans le
   // réglage du bloc.
@@ -162,13 +190,16 @@ const fail = (message) => { throw new Error(message); };
   if (!reason.startsWith('Ligne masquée car le mobile est vide')) fail('Explication de la ligne masquée : ' + reason);
   await page.waitForSelector('#tpl-hidden-summary:has-text("2 lignes masquées")');
   await page.screenshot({ path: shots + '/ux-modeles-editeur-masque.png' });
+  await page.click('#tpl-preview-search');
+  await page.click('#tpl-preview-list [data-value="p:alice.martin@exemple.fr"]');
+  await waitPreview([['+', 'Alice Martin']]);
 
   // ---------- annuler / rétablir : texte, déplacement, suppression ----------
   const identity = page.locator('.block-list[data-depth="0"] > .block-card').first();
   await identity.locator('.block-toggle').click();
   const identityText = identity.locator('textarea');
   await identityText.fill('{{displayName}} — Conservatoire');
-  await waitPreview([['+', 'Jean Martin — Conservatoire']]);
+  await waitPreview([['+', 'Alice Martin — Conservatoire']]);
   await page.keyboard.press('Control+z');
   await page.waitForFunction(() => document.querySelector('.block-list[data-depth="0"] > .block-card textarea').value === '{{displayName}}');
   await page.keyboard.press('Control+y');
@@ -182,7 +213,7 @@ const fail = (message) => { throw new Error(message); };
   await page.click('#tpl-undo');
   if ((await order()).join('|') !== before.join('|')) fail('Annuler le déplacement');
   const count = (await order()).length;
-  // Les actions d'un bloc apparaissent sur le bloc ouvert (chantier S1).
+  // Les actions d'un bloc apparaissent sur le bloc ouvert.
   const spacer = page.locator('.block-card[data-type="spacer"]').first();
   if ((await spacer.locator('button[aria-label^="Supprimer"]').count()) !== 0) fail('Actions visibles sur un bloc fermé');
   await spacer.locator('.block-toggle').click();
@@ -193,6 +224,59 @@ const fail = (message) => { throw new Error(message); };
   await page.click('#tpl-redo');
   if ((await order()).length !== count - 1) fail('Rétablir la suppression');
   await page.click('#tpl-undo');
+
+  // ---------- réglages rapides : coordonnées, couleurs, logo, bannière (tous annulables) ----------
+  // Coordonnées affichées : décocher « Mobile » retire la ligne ; Ctrl+Z la remet.
+  if (!(await page.isChecked('#tpl-quick-contact-mobile')) || await page.isChecked('#tpl-quick-contact-street')) fail('Coordonnées affichées : état initial');
+  await page.uncheck('#tpl-quick-contact-mobile');
+  await page.waitForFunction(() => ![...document.querySelectorAll('.block-card[data-type="field"]')].some((c) => c.textContent.includes('Mobile')));
+  await waitPreview([['-', 'Mobile :'], ['+', 'Tél. :']]);
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => [...document.querySelectorAll('.block-card[data-type="field"]')].some((c) => c.textContent.includes('Mobile')));
+  if (!(await page.isChecked('#tpl-quick-contact-mobile'))) fail('Annuler ne recoche pas « Mobile »');
+  // Ajouter l'adresse : une ligne « Adresse : » après l'e-mail ; vide pour Alice Martin, elle disparaît d'elle-même
+  // (bloc « Masqué »), puis elle est annulée.
+  await page.check('#tpl-quick-contact-street');
+  const fields = await page.$$eval('.block-list[data-depth="0"] > .block-card[data-type="field"] .block-type', (l) => l.map((e) => e.textContent));
+  if (fields.join('|') !== 'Coordonnée : Tél.|Coordonnée : Mobile|Coordonnée : E-mail|Coordonnée : Adresse') fail('Place de l\'adresse : ' + fields.join('|'));
+  await page.waitForFunction(() => [...document.querySelectorAll('.block-card[data-type="field"].is-hidden')].some((c) => c.textContent.includes('Adresse')), null, { timeout: 8000 });
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => ![...document.querySelectorAll('.block-card[data-type="field"]')].some((c) => c.textContent.includes('Adresse')));
+  if (await page.isChecked('#tpl-quick-contact-street')) fail('Annuler ne décoche pas « Adresse »');
+  // Couleurs prêtes à l'emploi : « Vert » change l'accent et les liens de l'aperçu.
+  await page.click('.tpl-palette[data-palette="vert"]');
+  if ((await page.getAttribute('.tpl-palette[data-palette="vert"]', 'aria-pressed')) !== 'true') fail('Couleurs « Vert » non marquées');
+  await page.waitForFunction(() => {
+    const f = document.querySelector('#tpl-preview-box iframe');
+    return Boolean(f && f.contentDocument && f.contentDocument.body && /#1E7B4A/i.test(f.contentDocument.body.innerHTML));
+  }, null, { timeout: 8000 });
+  if ((await page.inputValue('#tpl-quick-color-accentColor')) !== '#1e7b4a') fail('Couleur d\'accent non reprise');
+  await page.screenshot({ path: shots + '/ux-modeles-reglages-rapides.png' });
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => document.querySelector('.tpl-palette[data-palette="bleu"]').getAttribute('aria-pressed') === 'true');
+  // Logo : ajouté en tête depuis les réglages rapides, puis annulé.
+  await page.locator('#tpl-quick-logo input[type="file"]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png(400, 100) });
+  await page.waitForSelector('#tpl-quick-logo img.tpl-quick-thumb');
+  if ((await page.locator('.block-list[data-depth="0"] > .block-card').first().getAttribute('data-type')) !== 'image') fail('Logo non placé en tête');
+  const logoSize = await page.evaluate(() => {
+    const f = document.querySelector('#tpl-preview-box iframe');
+    const img = f && f.contentDocument && f.contentDocument.querySelector('img[alt="Logo"]');
+    return img ? img.getAttribute('width') + 'x' + img.getAttribute('height') : null;
+  });
+  if (logoSize !== null && logoSize !== '200x50') fail('Taille du logo : ' + logoSize);
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => document.querySelector('.block-list[data-depth="0"] > .block-card').dataset.type === 'text');
+  // Bannière : le texte saisi dans les réglages rapides suit dans la liste détaillée et l'aperçu.
+  await page.fill('#tpl-quick-banner [data-quick="banner:alt"]', 'Portes ouvertes — 1er au 15 mars');
+  await page.waitForFunction(() => document.querySelector('.block-card[data-type="banner"] .block-summary').textContent === 'Portes ouvertes — 1er au 15 mars');
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => document.querySelector('#tpl-quick-banner [data-quick="banner:alt"]').value === 'Portes ouvertes du Conservatoire — 1er au 15 mars');
+  if (!(await previewHtml()).includes('alt="Portes ouvertes du Conservatoire')) {
+    await page.waitForFunction(() => {
+      const f = document.querySelector('#tpl-preview-box iframe');
+      return Boolean(f && f.contentDocument && f.contentDocument.body && /alt="Portes ouvertes du Conservatoire/.test(f.contentDocument.body.innerHTML));
+    }, null, { timeout: 8000 });
+  }
 
   // ---------- erreur bloquante : cliquer l'erreur ouvre le bloc concerné ----------
   await banner.locator('.block-toggle').click();
@@ -209,50 +293,76 @@ const fail = (message) => { throw new Error(message); };
   await page.waitForSelector('#tpl-issues .tpl-ok');
   if (await page.isVisible('#tpl-issues .tpl-checks-title')) fail('Encadré « Vérifications » affiché sans problème');
 
-  // ---------- enregistrement (Ctrl+S) : le modèle est créé, puis « Affecter cette signature » ----------
+  // ---------- enregistrement (Ctrl+S) : la signature est créée, puis « Choisir les destinataires » ----------
   await page.keyboard.press('Control+s');
   await page.waitForFunction(() => /^#\/templates\/t-/.test(location.hash));
-  await page.waitForSelector('#tpl-next:has-text("Modèle « Portes ouvertes » créé.")');
-  if ((await templateCount()) !== 4) fail('Modèle non créé à l\'enregistrement');
+  await page.waitForSelector('#tpl-next:has-text("Signature « Portes ouvertes » créée.")');
+  if ((await templateCount()) !== 4) fail('Signature non créée à l\'enregistrement');
+  if ((await call('GET', '/api/status')).data.lastPublishedVersion !== 0) fail('Enregistrer a envoyé quelque chose aux PC');
   const id = decodeURIComponent((await page.evaluate(() => location.hash)).split('/')[2]);
   const saved = (await call('GET', '/api/templates/' + encodeURIComponent(id))).data;
   if (saved.name !== 'Portes ouvertes' || saved.blocks[0].text !== '{{displayName}} — Conservatoire') fail('Contenu enregistré : ' + JSON.stringify(saved.blocks[0]));
   if (!saved.blocks.some((b) => b.type === 'banner' && /^asset:/.test(b.source) && b.linkUrl === 'https://www.exemple.fr/portes-ouvertes')) fail('Bannière non enregistrée');
+  if (saved.style.accentColor && saved.style.accentColor !== '#0B5394') fail('Couleur annulée enregistrée : ' + saved.style.accentColor);
   await waitPreview([['+', 'Conservatoire']]);
-  if ((await page.locator('#tpl-assign').count()) !== 1) fail('Bouton « Affecter cette signature » en double');
+  // « Choisir les destinataires » est l'action suivante : le seul bouton bleu (Enregistrer n'est plus bleu).
+  if ((await page.locator('#tpl-assign').count()) !== 1 || !(await page.isVisible('#tpl-next #tpl-assign.primary'))) fail('Bouton « Choisir les destinataires » attendu');
+  if ((await primaryCount()) !== 1) fail('Un seul bouton bleu après l\'enregistrement : ' + await primaryCount());
   await page.screenshot({ path: shots + '/ux-modeles-enregistre.png' });
   await page.click('#tpl-next #tpl-assign');
   await page.waitForFunction((tid) => location.hash === '#/rules?nouvelle=1&modele=' + tid, id);
   await page.waitForSelector('#back-link .back-chip:has-text("Retour")');
 
-  // ---------- catalogue : nouveau modèle, puis affectation future (campagne) ----------
+  // ---------- catalogue : nouvelle signature, puis destinataires futurs (campagne) ----------
   await page.goto(base + '#/templates');
   const created = page.locator('.tpl-card[data-template="' + id + '"]');
   await created.waitFor();
-  if (!(await created.innerText()).includes('Affecté à personne')) fail('Utilisation du nouveau modèle : ' + await created.innerText());
-  if (/Jamais publié/.test(await created.innerText())) fail('État affiché alors que rien n\'est à publier (modèle affecté à personne)');
+  if (!(await created.innerText()).includes('Pas encore utilisée')) fail('Utilisation de la nouvelle signature : ' + await created.innerText());
+  if (/Prête à envoyer/.test(await created.innerText())) fail('État affiché alors que rien n\'est à envoyer (personne ne la reçoit)');
   const today = (await call('GET', '/api/templates/' + encodeURIComponent(id) + '/usage')).data.today;
   const day = (offset) => { const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };
   const rules = (await call('GET', '/api/rules')).data.rules;
   rules.unshift({ name: 'Portes ouvertes Ventes', priority: 1, enabled: true, target: { kind: 'Group', value: 'Ventes' }, exclusions: [], action: 'ApplyTemplate', templateId: id, lock: 'Enforced', validFrom: day(10), validUntil: day(24) });
   rules.forEach((r, i) => { r.priority = i + 1; });
-  if ((await call('PUT', '/api/rules', rules)).status !== 200) fail('Affectation refusée');
+  if ((await call('PUT', '/api/rules', rules)).status !== 200) fail('Destinataires refusés');
   await page.reload();
   await created.waitFor();
   const future = await created.innerText();
-  if (!future.includes('Personne aujourd\'hui') || !/ · 2 à partir du \d/.test(future)) fail('Utilisation future : ' + future);
+  if (!/Programmée du .+ inclus pour 2 personnes/.test(future)) fail('Utilisation future : ' + future);
+  // Bannière ajoutée sous la signature de chacun (préparée avec ses destinataires) : famille « Bannières », montrée
+  // sous un exemple de signature personnelle, ouverte dans l'assistant ; la mise en page détaillée reste accessible.
+  const tpl = (await call('GET', '/api/templates/starters')).data.find((s) => s.id === 'complement').template;
+  const added = (await call('POST', '/api/ajouts', { rule: { name: 'Noël', enabled: true, target: { kind: 'All' }, exclusions: [], action: 'ApplyTemplate', lock: 'Enforced', draft: true }, template: { ...tpl, name: 'Noël' } })).data;
+  await page.reload();
+  const noel = page.locator('#tpl-famille-bannieres .tpl-card[data-template="' + added.template.id + '"]');
+  await noel.waitFor();
+  if (!(await noel.innerText()).includes('Bannière') || !(await noel.innerText()).includes('Destinataires en brouillon')) fail('Carte de la bannière : ' + await noel.innerText());
+  if ((await noel.locator('a.tpl-edit').getAttribute('href')) !== '#/banniere/' + added.rule.id) fail('La bannière doit s\'ouvrir dans l\'assistant');
+  await noel.scrollIntoViewIfNeeded();
+  await page.waitForFunction((tid) => {
+    const f = document.querySelector('.tpl-card[data-template="' + tid + '"] iframe');
+    return Boolean(f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.textContent.includes('Exemple de signature personnelle'));
+  }, added.template.id, { timeout: 8000 });
+  await noel.locator('.tpl-menu-button').click();
+  if ((await noel.locator('[role="menuitem"]:has-text("Mise en page détaillée")').count()) !== 1) fail('Mise en page détaillée absente du menu de la bannière');
+  await page.keyboard.press('Escape');
   await page.screenshot({ path: shots + '/ux-modeles-catalogue-apres.png', fullPage: true });
 
-  // Modèle déjà utilisé : l'éditeur le dit en une ligne sous le titre ; « Détails » : qui sera touché, affectations,
-  // bénéficiaires, « Affecter cette signature ».
+  // Signature déjà utilisée : l'éditeur le dit en une ligne sous le titre ; « Détails » : ce que deviennent les
+  // modifications, destinataires en phrases, « Voir qui la reçoit », « Choisir d'autres destinataires ».
   await page.goto(base + '#/templates/classique');
-  await page.waitForSelector('#tpl-impact summary:has-text("Utilisé par 3 personnes")');
+  await page.waitForSelector('#tpl-impact summary:has-text("Prévue pour 3 personnes")');
   if (await page.isVisible('#tpl-impact .tpl-usage-body')) fail('Détails d\'utilisation dépliés d\'office');
   await page.click('#tpl-impact summary');
-  await page.waitForSelector('#tpl-impact .tpl-usage-body:has-text("Vos modifications enregistrées seront envoyées à 3 personnes")');
-  await page.waitForSelector('#tpl-impact a:has-text("Affectation « Tous les utilisateurs »")');
-  await page.waitForSelector('#tpl-impact a:has-text("Voir les 3 bénéficiaires")');
-  await page.waitForSelector('#tpl-impact #tpl-impact-assign');
+  await page.waitForSelector('#tpl-impact .tpl-usage-body:has-text("Vos modifications enregistrées partiront au prochain envoi aux PC : elles concernent 3 personnes")');
+  await page.waitForSelector('#tpl-impact li:has-text("Tout le personnel reçoit la signature « Signature classique »")');
+  await page.waitForSelector('#tpl-impact a:has-text("Voir qui la reçoit")');
+  await page.waitForSelector('#tpl-impact #tpl-impact-assign:has-text("Choisir d\'autres destinataires")');
+  // Enregistrer une signature utilisée : « partiront au prochain envoi aux PC » ; rien n'est envoyé.
+  await page.click('.tpl-palette[data-palette="bordeaux"]');
+  await page.keyboard.press('Control+s');
+  await page.waitForSelector('#tpl-next.tpl-next-info:has-text("Elles partiront au prochain envoi aux PC")');
+  if ((await call('GET', '/api/status')).data.lastPublishedVersion !== 0) fail('Enregistrer a envoyé quelque chose aux PC');
 
   // ---------- tablette : onglets « Modifier / Aperçu », bloc sélectionné conservé ----------
   await page.setViewportSize({ width: 820, height: 1180 });
@@ -260,15 +370,22 @@ const fail = (message) => { throw new Error(message); };
   await page.waitForSelector('.block-card[data-type="banner"]');
   if (!(await page.isVisible('#tpl-tab-preview')) || await page.isVisible('#tpl-preview-pane')) fail('Onglets tablette absents');
   await page.locator('.block-card[data-type="banner"] .block-toggle').click();
+  await page.fill('#tpl-quick-banner [data-quick="banner:alt"]', 'Portes ouvertes — tablette');
   await noOverflow('éditeur tablette');
   await page.screenshot({ path: shots + '/ux-modeles-tablette-modifier.png' });
   await page.click('#tpl-tab-preview');
   await page.waitForSelector('#tpl-preview-pane', { state: 'visible' });
   if (await page.isVisible('#tpl-edit-pane')) fail('Volet « Modifier » encore visible');
-  await waitPreview([['+', 'Portes ouvertes']]).catch(() => {});
+  await page.waitForFunction(() => {
+    const f = document.querySelector('#tpl-preview-box iframe');
+    return Boolean(f && f.contentDocument && f.contentDocument.body && /alt="Portes ouvertes — tablette"/.test(f.contentDocument.body.innerHTML));
+  }, null, { timeout: 8000 });
   await page.screenshot({ path: shots + '/ux-modeles-tablette-apercu.png' });
   await page.click('#tpl-tab-edit');
   await page.waitForSelector('.block-card[data-type="banner"].selected');
+  // La saisie est conservée en passant d'un onglet à l'autre.
+  if ((await page.inputValue('#tpl-quick-banner [data-quick="banner:alt"]')) !== 'Portes ouvertes — tablette') fail('Saisie perdue en changeant d\'onglet');
+  await page.keyboard.press('Control+z');
   await page.goto(base + '#/templates');
   await page.waitForSelector('.tpl-card');
   await noOverflow('catalogue tablette');
@@ -291,7 +408,7 @@ const fail = (message) => { throw new Error(message); };
   await page.fill('#tpl-preview-search', 'Nom2999');
   await waitPreview([['+', 'Prénom2999 Nom2999']]);
   const editorMs = Date.now() - start;
-  // Liste de « Aperçu pour… » sans recherche : 3 profils d'essai et 300 noms au plus (la recherche couvre tout l'annuaire).
+  // Liste de « Aperçu pour… » sans recherche : 3 profils d'essai et 300 noms au plus (la recherche couvre tout le monde).
   await page.keyboard.press('Escape');
   if ((await page.inputValue('#tpl-preview-search')) !== 'Prénom2999 Nom2999') fail('« Aperçu pour… » n\'affiche pas la personne choisie');
   await page.locator('#tpl-preview-search').blur();
@@ -307,5 +424,5 @@ const fail = (message) => { throw new Error(message); };
 
   await browser.close();
   if (errors.length) fail('Erreurs console : ' + errors.join(' | '));
-  console.log('Parcours modèles (UX) : OK — catalogue ' + catalogueMs + ' ms, éditeur ' + editorMs + ' ms avec 3 000 personnes');
+  console.log('Parcours signatures et bannières : OK — catalogue ' + catalogueMs + ' ms, éditeur ' + editorMs + ' ms avec 3 000 personnes');
 })().catch((e) => { console.error(e); process.exit(1); });
