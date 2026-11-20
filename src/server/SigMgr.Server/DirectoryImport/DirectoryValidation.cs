@@ -22,6 +22,35 @@ public sealed record PersonEditRequest(
     IReadOnlyList<string>? Groups,
     IReadOnlyDictionary<string, string?>? Fields);
 
+/// <summary>
+/// Donnée invalide dans une fiche : le message (en français) s'affiche à côté du champ <see cref="Field"/> de la console
+/// (<c>email</c>, <c>aliases</c>, <c>groups</c> ou nom d'un champ de signature).
+/// </summary>
+public sealed class DirectoryFieldException : ArgumentException
+{
+    public DirectoryFieldException()
+    {
+    }
+
+    public DirectoryFieldException(string message)
+        : base(message)
+    {
+    }
+
+    public DirectoryFieldException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    public DirectoryFieldException(string message, string? field)
+        : base(message)
+    {
+        Field = field;
+    }
+
+    public string? Field { get; }
+}
+
 /// <summary>Règles de validation des fiches de l'annuaire (messages en français, pour l'écran).</summary>
 public static class DirectoryValidation
 {
@@ -62,17 +91,18 @@ public static class DirectoryValidation
     }
 
     /// <summary>Nettoie une valeur (espaces multiples, retours à la ligne) ; refuse les caractères de contrôle et l'excès de longueur.</summary>
-    public static string CleanValue(string? value, string label, int max = MaxFieldLength)
+    /// <param name="field">Champ de la console concerné (message affiché à côté), facultatif.</param>
+    public static string CleanValue(string? value, string label, int max = MaxFieldLength, string? field = null)
     {
         string text = string.Join(' ', (value ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (text.Any(char.IsControl))
         {
-            throw new ArgumentException(label + " : caractères non autorisés.");
+            throw new DirectoryFieldException(label + " : caractères non autorisés.", field);
         }
 
         if (text.Length > max)
         {
-            throw new ArgumentException(label + " : " + max + " caractères au plus.");
+            throw new DirectoryFieldException(label + " : " + max + " caractères au plus.", field);
         }
 
         return text;
@@ -88,7 +118,7 @@ public static class DirectoryValidation
         string email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
         if (!CsvDirectoryImporter.LooksLikeEmail(email))
         {
-            throw new ArgumentException("Adresse e-mail invalide : « " + email + " ».");
+            throw new DirectoryFieldException(email.Length == 0 ? "L'adresse e-mail est obligatoire." : "Adresse e-mail invalide : « " + email + " ».", EmailKey);
         }
 
         var record = new DirectoryRecord
@@ -108,7 +138,7 @@ public static class DirectoryValidation
 
             if (!CsvDirectoryImporter.LooksLikeEmail(a))
             {
-                throw new ArgumentException("Alias invalide : « " + a + " » (une adresse e-mail est attendue).");
+                throw new DirectoryFieldException("Alias invalide : « " + a + " » (une adresse e-mail est attendue).", AliasesKey);
             }
 
             if (!a.Equals(email, StringComparison.Ordinal) && !record.Aliases.Contains(a, StringComparer.Ordinal))
@@ -119,12 +149,12 @@ public static class DirectoryValidation
 
         if (record.Aliases.Count > MaxAliases)
         {
-            throw new ArgumentException("Trop d'alias (" + MaxAliases + " au plus).");
+            throw new DirectoryFieldException("Trop d'alias (" + MaxAliases + " au plus).", AliasesKey);
         }
 
         foreach (string group in request.Groups ?? [])
         {
-            string g = CleanValue(group, "Groupe", MaxGroupLength);
+            string g = CleanValue(group, "Groupe", MaxGroupLength, GroupsKey);
             if (g.Length > 0 && !record.Groups.Contains(g, StringComparer.OrdinalIgnoreCase))
             {
                 record.Groups.Add(g);
@@ -133,7 +163,7 @@ public static class DirectoryValidation
 
         if (record.Groups.Count > MaxGroups)
         {
-            throw new ArgumentException("Trop de groupes (" + MaxGroups + " au plus).");
+            throw new DirectoryFieldException("Trop de groupes (" + MaxGroups + " au plus).", GroupsKey);
         }
 
         int custom = 0;
@@ -145,7 +175,7 @@ public static class DirectoryValidation
             }
 
             string canonical = ProfileFields.All.FirstOrDefault(f => f.Equals(key, StringComparison.OrdinalIgnoreCase)) ?? key!;
-            string v = CleanValue(value, FieldLabel(canonical));
+            string v = CleanValue(value, FieldLabel(canonical), MaxFieldLength, canonical);
             if (v.Length == 0)
             {
                 continue;

@@ -27,6 +27,9 @@ public static partial class ServerApp
     {
         api.MapGet("/directory", (WorkspaceStore store) => Results.Ok(store.GetDirectory().OrderBy(p => p.DisplayName, StringComparer.CurrentCultureIgnoreCase)));
 
+        // Fiche de consultation, signature prévue de chaque personne, changements d'un aperçu en entier (ServerApp.DirectoryPeople.cs).
+        MapDirectoryPeopleApi(api);
+
         // « Essayer dans mon Outlook » : fiche de l'utilisateur (adresse lue dans Outlook par l'agent).
         api.MapPost("/directory/person", async (PersonRequest request, WorkspaceStore store) =>
         {
@@ -195,7 +198,9 @@ public static partial class ServerApp
         changes.RequiresConfirmation,
         changes.ConfirmationMessage,
         Total = changes.Changes.Count,
-        Changes = changes.Changes.Take(MaxChangesShown),
+        // Jusqu'à MaxChangesShown changements PAR CATÉGORIE : les désactivations restent visibles même derrière beaucoup d'ajouts.
+        Changes = changes.Changes.GroupBy(c => c.Kind).SelectMany(g => g.Take(MaxChangesShown)),
+        Shown = MaxChangesShown,
         Warnings = changes.Warnings.Take(MaxChangesShown),
         changes.Errors,
         changes.IgnoredColumns,
@@ -208,11 +213,12 @@ public static partial class ServerApp
             PersonOperation result = await operation().ConfigureAwait(false);
             return result.Ok
                 ? (result.Record is null ? Results.Ok(new { ok = true }) : Results.Ok(result.Record))
-                : Results.Json(new { message = result.Message }, statusCode: result.Status);
+                : Results.Json(new { message = result.Message, field = result.Field }, statusCode: result.Status);
         }
         catch (ArgumentException ex)
         {
-            return Results.BadRequest(new { ex.Message });
+            // Champ concerné (affiché à côté du champ dans la console) quand la validation le connaît.
+            return Results.BadRequest(new { ex.Message, Field = (ex as DirectoryFieldException)?.Field });
         }
     }
 

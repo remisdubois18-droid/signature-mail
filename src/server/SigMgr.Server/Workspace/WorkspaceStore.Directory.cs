@@ -41,9 +41,12 @@ public sealed class AdSyncReport
 /// <summary>Résultat d'une opération sur une fiche : réussite, ou refus avec un message en français.</summary>
 public sealed record PersonOperation(bool Ok, int Status, string? Message, DirectoryRecord? Record)
 {
+    /// <summary>Champ de la console concerné par le refus (message affiché à côté), ou null.</summary>
+    public string? Field { get; init; }
+
     public static PersonOperation Done(DirectoryRecord? record) => new(true, 200, null, record);
 
-    public static PersonOperation Refused(int status, string message) => new(false, status, message, null);
+    public static PersonOperation Refused(int status, string message, string? field = null) => new(false, status, message, null) { Field = field };
 }
 
 /// <summary>Annuaire : saisie dans la console, aperçu et application des imports, réglages de l'Active Directory.</summary>
@@ -81,7 +84,7 @@ public sealed partial class WorkspaceStore
 
             if (DirectoryValidation.FindAddressConflict(directory, record, null) is { } conflict)
             {
-                return PersonOperation.Refused(409, conflict);
+                return PersonOperation.Refused(409, conflict, ConflictField(conflict, record));
             }
 
             record.Id = record.Email;
@@ -126,13 +129,13 @@ public sealed partial class WorkspaceStore
                 FieldChange? locked = changes.FirstOrDefault(c => managed.Contains(c.Field));
                 if (locked is not null)
                 {
-                    return PersonOperation.Refused(409, "« " + locked.Label + " » vient de l'Active Directory : modifiez-le dans l'Active Directory, il sera repris à la prochaine synchronisation.");
+                    return PersonOperation.Refused(409, "« " + locked.Label + " » vient de l'Active Directory : modifiez-le dans l'Active Directory, il sera repris à la prochaine synchronisation.", locked.Field);
                 }
             }
 
             if (DirectoryValidation.FindAddressConflict(directory, wanted, record.Id) is { } conflict)
             {
-                return PersonOperation.Refused(409, conflict);
+                return PersonOperation.Refused(409, conflict, ConflictField(conflict, wanted));
             }
 
             record.Email = wanted.Email;
@@ -181,6 +184,21 @@ public sealed partial class WorkspaceStore
         finally
         {
             gate.Release();
+        }
+    }
+
+    /// <summary>Champ à signaler pour une adresse déjà utilisée : l'adresse principale, ou les alias.</summary>
+    private static string ConflictField(string conflict, DirectoryRecord candidate) =>
+        conflict.Contains("« " + candidate.Email + " »", StringComparison.OrdinalIgnoreCase) ? DirectoryValidation.EmailKey : DirectoryValidation.AliasesKey;
+
+    /// <summary>Changements d'un aperçu encore valable (consultation complète avant validation), ou null.</summary>
+    internal DirectoryChangeSet? StagedChanges(string? token)
+    {
+        lock (pendingChanges)
+        {
+            return token is not null && pendingChanges.TryGetValue(token, out PendingDirectoryChanges? pending) && DateTimeOffset.UtcNow - pending.CreatedAtUtc <= PendingLifetime
+                ? pending.Changes
+                : null;
         }
     }
 
