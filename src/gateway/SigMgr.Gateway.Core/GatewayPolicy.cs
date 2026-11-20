@@ -28,9 +28,10 @@ public enum GatewayLock
 /// <summary>Variante de signature prête à insérer, avec ses formes canoniques précalculées.</summary>
 public sealed class GatewayVariant
 {
-    internal GatewayVariant(string id, string html, string text, string htmlFingerprint)
+    internal GatewayVariant(string id, string html, string text, string htmlFingerprint, bool appendOnly = false)
     {
         Id = id;
+        AppendOnly = appendOnly;
         Html = html;
         Text = text;
         HtmlFingerprint = htmlFingerprint;
@@ -42,6 +43,12 @@ public sealed class GatewayVariant
     }
 
     public string Id { get; }
+
+    /// <summary>
+    /// Complément (bannière, logo…) ajouté sous la signature que la personne a écrite elle-même : il est seulement
+    /// ajouté s'il manque, jamais à la place de la signature personnelle.
+    /// </summary>
+    public bool AppendOnly { get; }
 
     /// <summary>HTML avec marqueurs de bloc (ADR-004).</summary>
     public string Html { get; }
@@ -172,7 +179,7 @@ public sealed class GatewayPolicy
         var variants = new Dictionary<string, GatewayVariant>(StringComparer.Ordinal);
         foreach (VariantDto v in variantDtos)
         {
-            variants[v.Id] = new GatewayVariant(v.Id, v.Html, v.Text, v.HtmlFingerprint);
+            variants[v.Id] = new GatewayVariant(v.Id, v.Html, v.Text, v.HtmlFingerprint, string.Equals(v.Placement, "appendToPersonal", StringComparison.Ordinal));
         }
 
         var assignments = new Dictionary<string, GatewayAssignment>(StringComparer.OrdinalIgnoreCase);
@@ -226,5 +233,9 @@ public sealed class GatewayPolicy
 
     internal sealed record PeriodDto(DateTimeOffset From, DateTimeOffset? Until, GatewayAction Action, GatewayLock Lock, string? VariantId);
 
-    internal sealed record VariantDto(string Id, string Html, string Text, string HtmlFingerprint);
+    internal sealed record VariantDto(string Id, string Html, string Text, string HtmlFingerprint)
+    {
+        /// <summary>« appendToPersonal » : complément ajouté sous la signature personnelle.</summary>
+        public string? Placement { get; init; }
+    }
 }

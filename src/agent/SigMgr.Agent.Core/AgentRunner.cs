@@ -40,6 +40,7 @@ public sealed class AgentRunner
     private string? lastNotice;
     private string? lastRefusal;
     private string? refusal;
+    private string? personalInUse;
 
     /// <param name="clock">Horloge des signatures temporaires (tests).</param>
     public AgentRunner(IOutlookHost host, IAgentServer server, string stateDirectory, Action<string> log, TimeProvider? clock = null)
@@ -90,7 +91,7 @@ public sealed class AgentRunner
         }
 
         bool installedAny = statuses.Any(s => s.Status == AgentAccountState.Installed);
-        ApplyStrictMode(state, installedAny);
+        ApplyStrictMode(state, installedAny, personalInUse);
         SendCheckEnabled = state.HideOtherSignatures && installedAny;
         AgentSendCheck? sendCheck = SendCheckStatus(state, installedAny);
         long applied = published?.Version ?? 0;
@@ -246,11 +247,12 @@ public sealed class AgentRunner
     /// Mode strict : les autres signatures de l'utilisateur sont retirées de la liste d'Outlook (mises de côté) pour qu'il ne
     /// puisse pas en choisir une autre ; seulement si une signature officielle est en place. Sans mode strict, elles reviennent.
     /// </summary>
-    private void ApplyStrictMode(AgentState state, bool installedAny)
+    /// <param name="keep">Signature personnelle sous laquelle un complément est ajouté : jamais masquée.</param>
+    private void ApplyStrictMode(AgentState state, bool installedAny, string? keep = null)
     {
         if (state.HideOtherSignatures && installedAny)
         {
-            foreach (string name in installer.OtherSignatures())
+            foreach (string name in installer.OtherSignatures().Where(n => !string.Equals(n, keep, StringComparison.OrdinalIgnoreCase)))
             {
                 // Toujours un dossier neuf (une signature recréée sous le même nom ne se mélange pas à l'ancienne),
                 // noté avant de déplacer : même un déplacement interrompu sera restauré.
@@ -518,15 +520,16 @@ public sealed class AgentRunner
         bool several = wanted.Select(w => w.Variant.Id).Distinct(StringComparer.Ordinal).Count() > 1;
         int corrections = 0;
         var keep = new List<InstalledSignature>();
+        personalInUse = null;
         foreach (var group in wanted.GroupBy(w => SignatureInstaller.NameFor(w.Account, several)))
         {
             var (_, address, variant) = group.First();
-            IReadOnlyDictionary<string, byte[]> images = published.ImagesFor(variant);
-            InstalledSignature expected = SignatureInstaller.Expected(group.Key, variant.Html, variant.Text, images);
+            Content content = ContentFor(state, published, variant, group.Key);
+            InstalledSignature expected = SignatureInstaller.Expected(group.Key, content.Html, content.Text, content.Images);
             InstalledSignature? previous = state.Installed.FirstOrDefault(i => i.Name == group.Key);
             if (previous == expected)
             {
-                if (installer.Enforce(expected, variant.Html, variant.Text, images))
+                if (installer.Enforce(expected, content.Html, content.Text, content.Images))
                 {
                     corrections++;
                     log("Signature « " + group.Key + " » modifiée sur le poste : remise en place.");
@@ -534,14 +537,14 @@ public sealed class AgentRunner
             }
             else
             {
-                installer.Install(group.Key, variant.Html, variant.Text, images);
-                log("Signature « " + group.Key + " » installée (" + address + ").");
+                installer.Install(group.Key, content.Html, content.Text, content.Images);
+                log("Signature « " + group.Key + " » installée (" + address + ")" + (variant.IsComplement ? " : " + content.Detail : string.Empty) + ".");
             }
 
             keep.Add(expected);
             foreach (var item in group)
             {
-                statuses.Add(new AgentAccountStatus(item.Account, item.Address, group.Key, AgentAccountState.Installed, "signature installée"));
+                statuses.Add(new AgentAccountStatus(item.Account, item.Address, group.Key, AgentAccountState.Installed, content.Detail));
             }
         }
 
@@ -556,6 +559,90 @@ public sealed class AgentRunner
         string? defaultName = accounts.Select(a => statuses.First(s => s.Account == a).SignatureName).FirstOrDefault(n => n is not null);
         corrections += ApplyDefaults(state, defaultName);
         return corrections;
+    }
+
+    private sealed record Content(string Html, string Text, IReadOnlyDictionary<string, byte[]> Images, string Detail);
+
+    /// <summary>
+    /// Contenu à installer : la signature publiée, ou, pour un complément, la signature personnelle de l'utilisateur
+    /// (intacte, sauf les images à retirer qu'on y reconnaît) suivie du complément.
+    /// </summary>
+    private Content ContentFor(AgentState state, PublishedSignatures published, PublishedSignatures.Variant variant, string name)
+    {
+        IReadOnlyDictionary<string, byte[]> images = published.ImagesFor(variant);
+        if (!variant.IsComplement)
+        {
+            return new Content(variant.Html, variant.Text, images, "signature installée");
+        }
+
+        PersonalSignature? personal = ReadPersonal(state);
+        if (personal is null)
+        {
+            return new Content(variant.Html, variant.Text, images, "complément installé seul : aucune signature personnelle trouvée dans Outlook");
+        }
+
+        personalInUse = personal.Name;
+        PersonalSignature.Composition composed = personal.Compose(name, variant.Html, variant.Text, published.RemovedImagesFor(variant));
+        var all = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach ((string file, byte[] bytes) in images.Concat(composed.CopiedFiles))
+        {
+            all[file] = bytes;
+        }
+
+        return new Content(composed.Html, composed.Text, all,
+            "complément ajouté sous la signature « " + personal.Name + " »" + (composed.RemovedImages > 0 ? " (" + composed.RemovedImages + " ancienne(s) image(s) retirée(s))" : string.Empty));
+    }
+
+    /// <summary>
+    /// Signature personnelle de l'utilisateur : celle qu'il avait choisie par défaut avant l'agent (retenue), sinon sa
+    /// première signature. Si le mode strict l'avait mise de côté, elle est remise dans Outlook (il doit pouvoir la modifier).
+    /// </summary>
+    private PersonalSignature? ReadPersonal(AgentState state)
+    {
+        string? name = state.PersonalSignature;
+        if (name is null || !Exists(name))
+        {
+            string? previous = state.DefaultsSaved ? state.PreviousNewSignature : host.GetMailSetting(NewSignatureSetting);
+            name = previous is not null && !previous.StartsWith(SignatureInstaller.BaseName, StringComparison.OrdinalIgnoreCase) && Exists(previous)
+                ? previous
+                : installer.OtherSignatures().FirstOrDefault(n => File.Exists(Path.Combine(host.SignaturesDirectory, n + ".htm")));
+            state.PersonalSignature = name;
+        }
+
+        if (name is null)
+        {
+            return null;
+        }
+
+        if (!File.Exists(Path.Combine(host.SignaturesDirectory, name + ".htm")))
+        {
+            foreach (string folder in state.HiddenSignatures.Where(f => File.Exists(Path.Combine(f, name + ".htm"))).ToList())
+            {
+                try
+                {
+                    if (installer.RestoreFrom(folder) == 0)
+                    {
+                        state.HiddenSignatures.Remove(folder);
+                        if (Directory.Exists(folder))
+                        {
+                            Directory.Delete(folder, recursive: false);
+                        }
+                    }
+
+                    log("Signature personnelle « " + name + " » remise dans Outlook : le complément s'ajoute dessous.");
+                }
+                catch (IOException ex)
+                {
+                    log("Signature personnelle « " + name + " » pas encore remise (" + ex.Message + ").");
+                }
+            }
+        }
+
+        return PersonalSignature.Read(host.SignaturesDirectory, name);
+
+        bool Exists(string candidate) =>
+            File.Exists(Path.Combine(host.SignaturesDirectory, candidate + ".htm"))
+            || state.HiddenSignatures.Any(f => File.Exists(Path.Combine(f, candidate + ".htm")));
     }
 
     /// <summary>Signature par défaut (nouveaux messages, réponses) : posée, surveillée, restaurée si plus nécessaire.</summary>

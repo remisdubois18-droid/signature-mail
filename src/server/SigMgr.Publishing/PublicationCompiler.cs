@@ -44,7 +44,23 @@ public sealed record PublishedVariant(
     [property: JsonPropertyName("html")] string Html,
     [property: JsonPropertyName("text")] string Text,
     [property: JsonPropertyName("htmlFingerprint")] string HtmlFingerprint,
-    [property: JsonPropertyName("textFingerprint")] string TextFingerprint);
+    [property: JsonPropertyName("textFingerprint")] string TextFingerprint)
+{
+    /// <summary>
+    /// « appendToPersonal » : complément ajouté sous la signature que la personne a écrite dans Outlook (jamais
+    /// remplacée). Absent : signature complète (format des paquets antérieurs inchangé).
+    /// </summary>
+    [JsonPropertyName("placement")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Placement { get; init; }
+
+    /// <summary>Complément : images (du paquet) à retirer de la signature personnelle quand le poste les y reconnaît.</summary>
+    [JsonPropertyName("removeImages")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? RemoveImages { get; init; }
+
+    public const string AppendToPersonal = "appendToPersonal";
+}
 
 /// <summary>Ce que reçoit une adresse d'envoi.</summary>
 public sealed record PublishedAssignment(
@@ -294,7 +310,7 @@ public static class PublicationCompiler
 
         // Images envoyées depuis le PC : embarquées dans le paquet signé ; une image absente bloque la publication.
         var assets = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
-        foreach (string name in variants.Values.SelectMany(v => AssetReference.Find(v.Html)).Distinct(StringComparer.Ordinal))
+        foreach (string name in variants.Values.SelectMany(v => AssetReference.Find(v.Html).Concat(v.RemoveImages ?? [])).Distinct(StringComparer.Ordinal))
         {
             byte[]? content = input.AssetLoader?.Invoke(name);
             if (content is null)
@@ -361,7 +377,10 @@ public static class PublicationCompiler
             warnings.Add(new PublicationIssue(PublicationIssueSeverity.Warning, "Personne " + personId, warning.Location + " : " + warning.Message));
         }
 
-        string id = VariantId(templateId, rendered);
+        SignatureTemplate template = input.Templates[templateId];
+        bool complement = template.Placement == TemplatePlacement.AppendToPersonal;
+        List<string>? removed = complement && template.RemoveImages is { Count: > 0 } r ? [.. r.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)] : null;
+        string id = VariantId(templateId, rendered, complement, removed);
         if (!variants.ContainsKey(id))
         {
             variants[id] = new PublishedVariant(
@@ -370,15 +389,21 @@ public static class PublicationCompiler
                 SignatureMarkers.Wrap(rendered.Html, id, input.Version),
                 rendered.Text,
                 rendered.HtmlFingerprint,
-                rendered.TextFingerprint);
+                rendered.TextFingerprint)
+            {
+                Placement = complement ? PublishedVariant.AppendToPersonal : null,
+                RemoveImages = removed,
+            };
         }
 
         return id;
     }
 
-    private static string VariantId(string templateId, RenderedSignature rendered)
+    private static string VariantId(string templateId, RenderedSignature rendered, bool complement = false, IReadOnlyList<string>? removed = null)
     {
-        byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(templateId + "\n" + rendered.Html + "\n" + rendered.Text));
+        // Le mode complément et les images à retirer font partie de l'identité : les changer change la variante.
+        string extra = complement ? "\ncomplement:" + string.Join(",", removed ?? []) : string.Empty;
+        byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(templateId + "\n" + rendered.Html + "\n" + rendered.Text + extra));
         return "v-" + Convert.ToHexStringLower(digest, 0, 8);
     }
 

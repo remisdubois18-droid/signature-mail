@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Linq;
 
 namespace SigMgr.Rendering;
 
@@ -80,6 +81,9 @@ public static class TemplateValidator
         }
     }
 
+    /// <summary>Nombre maximal d'images à retirer d'une signature personnelle.</summary>
+    public const int MaxRemovedImages = 10;
+
     public static IReadOnlyList<RenderIssue> Validate(SignatureTemplate template)
     {
         ArgumentNullException.ThrowIfNull(template);
@@ -95,6 +99,25 @@ public static class TemplateValidator
         CheckColor(issues, "Style", "Couleur du texte", style.TextColor);
         CheckColor(issues, "Style", "Couleur d'accent", style.AccentColor);
         CheckColor(issues, "Style", "Couleur des liens", style.LinkColor);
+
+        // Images à retirer de la signature personnelle (complément) : fichiers déposés dans la console, en nombre limité.
+        if (template.RemoveImages is { Count: > 0 } removed)
+        {
+            if (template.Placement != TemplatePlacement.AppendToPersonal)
+            {
+                issues.Add(Error("Images à retirer", "Seul un complément ajouté sous la signature de la personne peut retirer des images de sa signature."));
+            }
+
+            if (removed.Count > MaxRemovedImages)
+            {
+                issues.Add(Error("Images à retirer", $"{removed.Count} images : {MaxRemovedImages} au plus."));
+            }
+
+            foreach (string name in removed.Where(n => !AssetReference.IsValidName(n)))
+            {
+                issues.Add(Error("Images à retirer", "Image invalide : choisissez-la de nouveau sur le PC."));
+            }
+        }
 
         if (template.IsExpert)
         {

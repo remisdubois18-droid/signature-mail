@@ -40,7 +40,13 @@ public sealed class SignatureInstaller
     public static string LocalHtml(string name, string html) =>
         SignatureAssets.Rewrite(html ?? string.Empty, asset => Uri.EscapeDataString(ImagesFolder(name)) + "/" + asset);
 
-    public static byte[] HtmlDocument(string signatureHtml) => Encoding.UTF8.GetBytes(
+    /// <summary>
+    /// Document .htm : la signature est enveloppée dans un document minimal ; une signature composée (complément ajouté
+    /// à la signature personnelle) est déjà un document complet et reste tel quel.
+    /// </summary>
+    public static byte[] HtmlDocument(string signatureHtml) => (signatureHtml ?? string.Empty).Contains("<body", StringComparison.OrdinalIgnoreCase)
+        ? Encoding.UTF8.GetBytes(signatureHtml!)
+        : Encoding.UTF8.GetBytes(
         "<html>\r\n<head>\r\n<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\r\n"
         + "<meta name=\"Generator\" content=\"Signature Manager\">\r\n</head>\r\n<body>\r\n"
         + (signatureHtml ?? string.Empty) + "\r\n</body>\r\n</html>\r\n");
@@ -111,7 +117,7 @@ public sealed class SignatureInstaller
             foreach (string file in Directory.GetFiles(folder))
             {
                 string fileName = Path.GetFileName(file);
-                if (SignatureAssets.IsValidName(fileName) && (images is null || !images.ContainsKey(fileName)))
+                if (IsManagedFile(fileName) && (images is null || !images.ContainsKey(fileName)))
                 {
                     File.Delete(file);
                 }
@@ -120,12 +126,17 @@ public sealed class SignatureInstaller
 
         foreach ((string asset, byte[] content) in images ?? new Dictionary<string, byte[]>())
         {
-            if (SignatureAssets.IsValidName(asset))
+            if (IsManagedFile(asset))
             {
                 Write(Path.Combine(ImagesFolder(name), asset), content);
             }
         }
     }
+
+    /// <summary>Fichiers déposés par l'agent : images de la console, ou copies de la signature personnelle (« perso-… »).</summary>
+    private static bool IsManagedFile(string fileName) =>
+        SignatureAssets.IsValidName(fileName)
+        || (fileName.StartsWith(PersonalSignature.CopyPrefix, StringComparison.Ordinal) && PersonalSignature.IsSafeFileName(fileName));
 
     private static string? ImagesHash(IReadOnlyDictionary<string, byte[]>? images)
     {

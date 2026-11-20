@@ -29,6 +29,28 @@ public sealed class SignatureTemplate
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsExpert => !string.IsNullOrWhiteSpace(CustomHtml);
+
+    /// <summary>
+    /// Signature complète (par défaut) ou complément ajouté SOUS la signature que la personne a écrite elle-même dans
+    /// Outlook (bannière, logo…) : le haut de sa signature n'est jamais modifié.
+    /// </summary>
+    public TemplatePlacement Placement { get; set; } = TemplatePlacement.Replace;
+
+    /// <summary>
+    /// Complément seulement : images (fichiers déposés dans la console) à retirer de la signature personnelle quand le
+    /// poste les y reconnaît, par exemple un ancien logo recopié par chaque personne.
+    /// </summary>
+    public Collection<string> RemoveImages { get; init; } = [];
+}
+
+/// <summary>Place de la signature gérée par l'outil dans Outlook.</summary>
+public enum TemplatePlacement
+{
+    /// <summary>La signature de l'outil remplace celle de la personne.</summary>
+    Replace,
+
+    /// <summary>Ajoutée sous la signature personnelle de la personne (écrite par elle dans Outlook, laissée intacte).</summary>
+    AppendToPersonal,
 }
 
 public sealed class TemplateStyle

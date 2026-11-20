@@ -36,6 +36,12 @@ public sealed class AgentState
     /// <summary>Mode strict demandé par la console (dernière valeur reçue, appliquée aussi hors ligne).</summary>
     public bool HideOtherSignatures { get; set; }
 
+    /// <summary>
+    /// Signature personnelle (écrite par l'utilisateur dans Outlook) sous laquelle un complément est ajouté : celle qui
+    /// était choisie par défaut avant l'agent. Jamais modifiée ni masquée.
+    /// </summary>
+    public string? PersonalSignature { get; set; }
+
     /// <summary>Dossiers où des signatures de l'utilisateur ont été mises de côté (à restaurer).</summary>
     public List<string> HiddenSignatures { get; set; } = [];
 

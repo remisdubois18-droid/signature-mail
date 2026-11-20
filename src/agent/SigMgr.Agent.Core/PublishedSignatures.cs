@@ -23,7 +23,16 @@ public sealed class PublishedSignatures
 
     public sealed record Period(DateTimeOffset From, DateTimeOffset? Until, string Action, string? VariantId);
 
-    public sealed record Variant(string Id, string Html, string Text);
+    public sealed record Variant(string Id, string Html, string Text)
+    {
+        /// <summary>« appendToPersonal » : complément ajouté sous la signature personnelle de la personne.</summary>
+        public string? Placement { get; init; }
+
+        /// <summary>Images du paquet à retirer de la signature personnelle quand on les y reconnaît.</summary>
+        public List<string>? RemoveImages { get; init; }
+
+        public bool IsComplement => string.Equals(Placement, "appendToPersonal", StringComparison.Ordinal);
+    }
 
     private sealed record AssignmentsFile(long Version, List<Assignment> Assignments);
 
@@ -68,6 +77,17 @@ public sealed class PublishedSignatures
 
     public Variant? VariantFor(Assignment assignment) =>
         assignment?.VariantId is { } id ? variants.GetValueOrDefault(id) : null;
+
+    /// <summary>Contenu des images à retirer de la signature personnelle (complément), lues dans le paquet vérifié.</summary>
+    public IReadOnlyList<byte[]> RemovedImagesFor(Variant variant)
+    {
+        ArgumentNullException.ThrowIfNull(variant);
+        return [.. (variant.RemoveImages ?? [])
+            .Where(SignatureAssets.IsValidName)
+            .Select(name => Path.Combine(packageDirectory, SignatureAssets.PackageDirectory, name))
+            .Where(File.Exists)
+            .Select(File.ReadAllBytes)];
+    }
 
     /// <summary>Images (choisies sur le PC dans la console) utilisées par une signature : nom → contenu du paquet vérifié.</summary>
     public IReadOnlyDictionary<string, byte[]> ImagesFor(Variant variant)

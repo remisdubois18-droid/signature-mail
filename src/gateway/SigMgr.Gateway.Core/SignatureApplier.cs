@@ -286,7 +286,7 @@ public sealed class SignatureApplier
         Decision htmlDecision = Decision.Valid;
         if (html is not null)
         {
-            (htmlDecision, string? newHtml) = DecideHtml(html.Text, variant, options.ReplaceHandwritten);
+            (htmlDecision, string? newHtml) = DecideHtml(html.Text, variant, options.ReplaceHandwritten && !variant.AppendOnly);
             if (newHtml is not null)
             {
                 modified[leaves.IndexOf(html)] = newHtml;
@@ -296,7 +296,7 @@ public sealed class SignatureApplier
         Decision textDecision = Decision.Valid;
         if (plain is not null)
         {
-            (textDecision, string? newText) = DecideText(plain.Text, variant, options.ReplaceHandwritten);
+            (textDecision, string? newText) = DecideText(plain.Text, variant, options.ReplaceHandwritten && !variant.AppendOnly);
             if (newText is not null)
             {
                 modified[leaves.IndexOf(plain)] = newText;
@@ -373,7 +373,9 @@ public sealed class SignatureApplier
             return (ApplyOutcome.AlreadyValid, null);
         }
 
-        (Decision decision, string? newBody) = html ? DecideHtml(body, variant, replacePersonal) : DecideText(body, variant, replacePersonal);
+        // Complément : jamais à la place de la signature personnelle, seulement ajouté s'il manque.
+        bool replace = replacePersonal && !variant.AppendOnly;
+        (Decision decision, string? newBody) = html ? DecideHtml(body, variant, replace) : DecideText(body, variant, replace);
         ApplyOutcome outcome = decision switch
         {
             Decision.Valid => ApplyOutcome.AlreadyValid,
