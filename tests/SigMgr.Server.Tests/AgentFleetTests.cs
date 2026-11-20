@@ -242,7 +242,7 @@ public sealed class AgentFleetTests
         AgentRecord late = store.GetAgentViews(now + WorkspaceStore.OutdatedGrace + TimeSpan.FromMinutes(1)).Single(a => a.AgentId == aliceView.AgentId);
         AgentAlert outdated = Assert.Single(late.Alerts!);
         Assert.Equal(AgentAlertKind.Outdated, outdated.Kind);
-        Assert.Contains("Version 1 appliquée alors que la version 2 est publiée", outdated.Message, StringComparison.Ordinal);
+        Assert.Contains("Envoi n° 1 appliqué alors que l'envoi n° 2 est parti", outdated.Message, StringComparison.Ordinal);
 
         // Poste silencieux au-delà du délai réglé (24 h par défaut, puis 72 h) : alerte grave, sans doublon « en retard ».
         AgentRecord silent = store.GetAgentViews(now + TimeSpan.FromHours(25)).Single(a => a.AgentId == aliceView.AgentId);

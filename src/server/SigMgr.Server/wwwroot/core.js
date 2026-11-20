@@ -696,9 +696,9 @@ export function momentText(iso) {
 
 // Ce que sait réellement le support d'un poste : « Dernier retour aujourd'hui à 10 h 42 » / « Aucun retour depuis mardi à 16 h 10 ».
 export function lastContactText(iso, { staleMinutes = 30 } = {}) {
-  if (!iso) return 'Aucun retour de ce poste pour l\'instant';
+  if (!iso) return 'Aucune nouvelle de ce PC pour l\'instant';
   const minutes = (Date.now() - new Date(iso).getTime()) / 60000;
-  return minutes > staleMinutes ? 'Aucun retour de ce poste depuis ' + momentText(iso) : 'Dernier retour ' + momentText(iso);
+  return minutes > staleMinutes ? 'Aucune nouvelle de ce PC depuis ' + momentText(iso) : 'Dernier retour ' + momentText(iso);
 }
 
 // Lecture impossible (réseau, console) : jamais présentée comme « aucun élément ». onRetry : relance la lecture.

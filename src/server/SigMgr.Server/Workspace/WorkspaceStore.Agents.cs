@@ -228,7 +228,7 @@ public sealed partial class WorkspaceStore
             {
                 if (agents.Count >= MaxAgents)
                 {
-                    throw new ArgumentException("Nombre maximal de postes atteint.");
+                    throw new ArgumentException("Nombre maximal de PC atteint.");
                 }
 
                 record = new AgentRecord { AgentId = checkIn.AgentId!, FirstSeenUtc = DateTimeOffset.UtcNow };
@@ -578,7 +578,7 @@ public sealed partial class WorkspaceStore
         if (record.OfficeVersion is null)
         {
             alerts.Add(new AgentAlert(AgentAlertKind.NoOutlook, AgentAlertKind.SeverityWarning,
-                "Outlook classique introuvable sur ce poste : aucune signature ne peut y être installée."));
+                "Outlook classique introuvable sur ce PC : aucune signature ne peut y être installée."));
         }
         else if (record.Accounts.Count == 0)
         {
@@ -598,12 +598,12 @@ public sealed partial class WorkspaceStore
         {
             alerts.Add(new AgentAlert(AgentAlertKind.UnknownAccount, AgentAlertKind.SeverityWarning,
                 (unknown.Count == 1 ? "Compte sans signature : " : "Comptes sans signature : ") + string.Join(", ", unknown)
-                + " — absent de l'annuaire : associez-le à une personne."));
+                + " — adresse inconnue de la console : associez-la à une personne."));
         }
 
         if (record.Refusal is { } refusal)
         {
-            alerts.Add(new AgentAlert(AgentAlertKind.Refused, AgentAlertKind.SeverityError, "Le poste refuse les publications de la console : " + refusal));
+            alerts.Add(new AgentAlert(AgentAlertKind.Refused, AgentAlertKind.SeverityError, "Ce PC refuse les envois de la console : " + refusal));
         }
 
         if (!stale && record.Refusal is null && context.LatestVersion > 0 && record.AppliedVersion < context.LatestVersion
@@ -611,8 +611,8 @@ public sealed partial class WorkspaceStore
             && record.OfficeVersion is not null && record.Accounts.Count > 0)
         {
             alerts.Add(new AgentAlert(AgentAlertKind.Outdated, AgentAlertKind.SeverityWarning,
-                (record.AppliedVersion == 0 ? "Aucune publication appliquée" : "Version " + VersionText(record.AppliedVersion) + " appliquée")
-                + " alors que la version " + VersionText(context.LatestVersion) + " est publiée"
+                (record.AppliedVersion == 0 ? "Aucun envoi appliqué" : "Envoi n° " + VersionText(record.AppliedVersion) + " appliqué")
+                + " alors que l'envoi n° " + VersionText(context.LatestVersion) + " est parti"
                 + (context.LatestPublishedUtc is { } at ? " depuis " + Duration(now - at) : string.Empty) + "."));
         }
 

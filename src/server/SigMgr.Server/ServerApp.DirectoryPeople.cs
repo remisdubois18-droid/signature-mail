@@ -159,6 +159,8 @@ public static partial class ServerApp
             issues = ex.Issues;
         }
 
+        // Bannières empilées et signature personnelle nommées dans « prévu » comme dans « envoyé ».
+        names.AddVariants(draft?.Variants ?? []);
         var addresses = new List<string> { record.Email };
         addresses.AddRange(record.Aliases.Where(a => !a.Equals(record.Email, StringComparison.OrdinalIgnoreCase)));
         IReadOnlyList<PublishedAssignment> published = last > 0 ? store.PublishedAssignments(last) ?? [] : [];

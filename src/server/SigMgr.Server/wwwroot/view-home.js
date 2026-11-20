@@ -201,7 +201,9 @@ function dernierEnvoiBlock(publications, fleet, assignments, status) {
       contextLink({ href: '#/agents', text: 'Équiper un PC', className: 'button-link' }));
   } else {
     const on = agents.filter((a) => a.appliedVersion >= last.version).length;
-    box.append(h('p', { class: 'home-confirm' }, contextLink({ href: '#/publications/' + last.version, text: 'Confirmé par ' + on + ' PC sur ' + agents.length, className: 'home-count-link', attrs: { id: 'home-confirmed' } })),
+    // Le lien ouvre directement la liste utile du suivi : les PC en attente s'il en reste, sinon ceux qui ont confirmé.
+    const liste = on < agents.length ? 'attente' : 'confirmes';
+    box.append(h('p', { class: 'home-confirm' }, contextLink({ href: '#/publications/' + last.version + '?liste=' + liste, text: 'Confirmé par ' + on + ' PC sur ' + agents.length, className: 'home-count-link', attrs: { id: 'home-confirmed' } })),
       h('div', { class: 'meter', role: 'img', 'aria-label': on + ' PC sur ' + agents.length + ' ont confirmé' }, h('div', { class: 'meter-bar', style: 'width:' + Math.round((on / agents.length) * 100) + '%' })));
   }
   const problems = [];
