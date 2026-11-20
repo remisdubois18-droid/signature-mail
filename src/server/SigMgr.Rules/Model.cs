@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace SigMgr.Rules;
 
@@ -34,8 +37,25 @@ public enum RuleAction
     /// <summary>Appliquer un modèle de signature.</summary>
     ApplyTemplate,
 
-    /// <summary>Aucune signature gérée (comptes techniques, exceptions).</summary>
+    /// <summary>Aucune signature gérée (comptes techniques, exceptions) : rien n'est ajouté, pas même une bannière.</summary>
     NoSignature,
+
+    /// <summary>
+    /// La personne garde la signature qu'elle a écrite dans Outlook. Rien n'est remplacé ; les ajouts (bannières, images
+    /// retirées) s'y appliquent. Dans le paquet signé : « NoSignature » s'il n'y a aucun ajout, sinon un complément.
+    /// </summary>
+    KeepPersonal,
+}
+
+/// <summary>
+/// Couche d'une règle. <see cref="Signature"/> : la signature de chacun (une seule, la première règle qui correspond).
+/// <see cref="Addition"/> : un ajout sous cette signature (bannière, image retirée ou remplacée) ; tous les ajouts qui
+/// correspondent s'empilent, dans l'ordre de priorité.
+/// </summary>
+public enum RuleLayer
+{
+    Signature,
+    Addition,
 }
 
 /// <summary>Niveau de verrouillage (ADR-013).</summary>
@@ -79,8 +99,21 @@ public sealed class SignatureRule
     /// <summary>Dernier jour d'application (inclus) d'une règle temporaire ; <c>null</c> : sans fin.</summary>
     public DateOnly? ValidUntil { get; set; }
 
+    /// <summary>Couche : signature (par défaut) ou ajout sous la signature (bannière, image retirée).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public RuleLayer Layer { get; set; }
+
+    /// <summary>
+    /// Brouillon gardé pour plus tard : jamais évalué, jamais envoyé aux postes, tant qu'il n'est pas marqué prêt.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Draft { get; set; }
+
     /// <summary>Vrai si la règle a une période (salon, congés, campagne…).</summary>
     public bool IsTemporary => ValidFrom is not null || ValidUntil is not null;
+
+    /// <summary>Vraie si la règle compte pour l'envoi : active et pas en brouillon.</summary>
+    public static bool IsLive(SignatureRule rule) => rule is not null && rule.Enabled && !rule.Draft;
 
     public bool IsActiveOn(DateOnly date) => (ValidFrom is null || date >= ValidFrom) && (ValidUntil is null || date <= ValidUntil);
 }
@@ -113,7 +146,26 @@ public sealed class DirectoryPerson
 /// <param name="Action">Modèle ou aucune signature.</param>
 /// <param name="TemplateId">Modèle appliqué (si <see cref="RuleAction.ApplyTemplate"/>).</param>
 /// <param name="Lock">Niveau de verrouillage.</param>
-public sealed record RuleDecision(string RuleId, RuleAction Action, string? TemplateId, LockLevel Lock);
+public sealed record RuleDecision(string RuleId, RuleAction Action, string? TemplateId, LockLevel Lock)
+{
+    /// <summary>Ajouts sous la signature (bannières…), dans l'ordre de priorité. Vide pour « aucune signature ».</summary>
+    public IReadOnlyList<RuleAddition> Additions { get; init; } = [];
+
+    public bool Equals(RuleDecision? other) =>
+        other is not null
+        && string.Equals(RuleId, other.RuleId, StringComparison.Ordinal)
+        && Action == other.Action
+        && string.Equals(TemplateId, other.TemplateId, StringComparison.Ordinal)
+        && Lock == other.Lock
+        && Additions.SequenceEqual(other.Additions);
+
+    public override int GetHashCode() => HashCode.Combine(RuleId, Action, TemplateId, Lock, Additions.Count);
+}
+
+/// <summary>Un ajout appliqué sous la signature d'une personne.</summary>
+/// <param name="RuleId">Règle d'ajout.</param>
+/// <param name="TemplateId">Bannière (modèle « sous la signature de chacun »).</param>
+public sealed record RuleAddition(string RuleId, string TemplateId);
 
 /// <summary>Affectation compilée pour une adresse d'envoi.</summary>
 public sealed record AddressAssignment(string Address, string PersonId, bool IsPrimaryAddress, RuleDecision Decision);

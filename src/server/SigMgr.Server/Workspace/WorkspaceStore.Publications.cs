@@ -185,7 +185,8 @@ public sealed partial class WorkspaceStore
     /// Modifications enregistrées dans la console mais pas encore publiées (modèles, règles, personnes), par rapport à
     /// la dernière publication. <c>null</c> si rien n'a encore été publié.
     /// </summary>
-    public PublicationChanges? GetPendingChanges()
+    /// <param name="ready">Brouillons comptés comme prêts ; les autres brouillons ne sont pas des changements à envoyer.</param>
+    public PublicationChanges? GetPendingChanges(IReadOnlyCollection<string>? ready = null)
     {
         long last = Info.LastPublishedVersion;
         if (last <= 0)
@@ -193,16 +194,16 @@ public sealed partial class WorkspaceStore
             return null;
         }
 
-        return CompareConfiguration(last, GetTemplates(), GetRules(), GetDirectory());
+        return CompareConfiguration(last, GetTemplates(), GetRules(ready), GetDirectory());
     }
 
     /// <summary>
     /// Vrai si la configuration actuelle diffère de la dernière publication (ou si rien n'est publié). Inconnu (faux)
     /// si la dernière publication est antérieure à l'enregistrement des sources.
     /// </summary>
-    public bool HasUnpublishedChanges()
+    public bool HasUnpublishedChanges(IReadOnlyCollection<string>? ready = null)
     {
-        PublicationChanges? pending = GetPendingChanges();
+        PublicationChanges? pending = GetPendingChanges(ready);
         return pending is null || (pending.HasBaseline && !pending.ConfigurationUnchanged);
     }
 
@@ -225,7 +226,7 @@ public sealed partial class WorkspaceStore
             }
 
             (Dictionary<string, SignatureTemplate> templates, List<SignatureRule> restoredRules) = RestoredConfiguration(version);
-            return PublishLocked(templates, restoredRules, version);
+            return PublishLocked(templates, restoredRules, version, keepRules: true);
         }
         finally
         {
@@ -238,7 +239,8 @@ public sealed partial class WorkspaceStore
     /// à toute version existante. Avec <paramref name="restoredFrom"/>, les modèles et règles fournis remplacent ceux de
     /// l'espace de travail une fois la publication réussie.
     /// </summary>
-    private PublicationSummary PublishLocked(Dictionary<string, SignatureTemplate>? templatesOverride, List<SignatureRule>? rulesOverride, long? restoredFrom)
+    /// <param name="keepRules">Enregistre <paramref name="rulesOverride"/> comme règles de l'espace (brouillons compris).</param>
+    private PublicationSummary PublishLocked(Dictionary<string, SignatureTemplate>? templatesOverride, List<SignatureRule>? rulesOverride, long? restoredFrom, bool keepRules = false)
     {
         WorkspaceInfo info = Info;
         long version = Math.Max(info.LastPublishedVersion, HighestVersionOnDisk()) + 1;
@@ -285,7 +287,8 @@ public sealed partial class WorkspaceStore
         string sourceDir = Path.Combine(staging, SourceDirectory);
         Directory.CreateDirectory(sourceDir);
         File.WriteAllText(Path.Combine(sourceDir, "templates.json"), JsonSerializer.Serialize(templates, Json));
-        File.WriteAllText(Path.Combine(sourceDir, "rules.json"), JsonSerializer.Serialize(rules, Json));
+        // Les brouillons ne font pas partie d'une version : seules les règles envoyées sont conservées.
+        File.WriteAllText(Path.Combine(sourceDir, "rules.json"), JsonSerializer.Serialize(LiveRules(rules), Json));
         File.WriteAllText(Path.Combine(sourceDir, "directory.json"), JsonSerializer.Serialize(directory, Json));
 
         PublicationChanges? changes = null;
@@ -302,7 +305,7 @@ public sealed partial class WorkspaceStore
 
         File.WriteAllText(Path.Combine(staging, HistoryFile), JsonSerializer.Serialize(new PublicationHistoryRecord { RestoredFromVersion = restoredFrom, Changes = changes }, Json));
 
-        if (templatesOverride is not null || rulesOverride is not null)
+        if (restoredFrom is not null)
         {
             string backup = Path.Combine(staging, PreviousDraftDirectory);
             Directory.CreateDirectory(backup);
@@ -317,7 +320,7 @@ public sealed partial class WorkspaceStore
             Write("templates.json", templatesOverride);
         }
 
-        if (rulesOverride is not null)
+        if (rulesOverride is not null && keepRules)
         {
             Write("rules.json", rulesOverride);
         }
@@ -389,8 +392,13 @@ public sealed partial class WorkspaceStore
         List<SignatureRule> oldRules = ReadJson<List<SignatureRule>>(Path.Combine(source, "rules.json")) ?? [];
         List<DirectoryRecord> oldDirectory = ReadJson<List<DirectoryRecord>>(Path.Combine(source, "directory.json")) ?? [];
 
+        // Seuls comptent les modèles utilisés par des règles envoyées (avant ou après) ; brouillons exclus des deux côtés.
+        oldRules = LiveRules(oldRules);
+        rules = LiveRules(rules);
+        HashSet<string> used = UsedTemplateIds(oldRules);
+        used.UnionWith(UsedTemplateIds(rules));
         changes.Templates = CompareById(
-            oldTemplates.Values, templates.Values, t => t.Id, t => string.IsNullOrWhiteSpace(t.Name) ? t.Id : t.Name, TemplateLabels, "contenu", []);
+            oldTemplates.Values.Where(t => used.Contains(t.Id)), templates.Values.Where(t => used.Contains(t.Id)), t => t.Id, t => string.IsNullOrWhiteSpace(t.Name) ? t.Id : t.Name, TemplateLabels, "contenu", []);
         // L'ordre compte en relatif : insérer une affectation renumérote les autres sans changer leur place entre elles.
         var common = new HashSet<string>(oldRules.Select(r => r.Id).Intersect(rules.Select(r => r.Id), StringComparer.Ordinal), StringComparer.Ordinal);
         changes.Rules = CompareById(

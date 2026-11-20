@@ -135,7 +135,8 @@ public sealed partial class WorkspaceStore : IDisposable
     }
 
     /// <param name="today">Jour de référence (aperçu « à la date du ») ; aujourd'hui par défaut.</param>
-    public PublicationInput BuildInput(long version, DateOnly? today = null)
+    /// <param name="ready">Brouillons à compter comme prêts (bilan d'un envoi qui les nomme) ; les autres sont ignorés.</param>
+    public PublicationInput BuildInput(long version, DateOnly? today = null, IReadOnlyCollection<string>? ready = null)
     {
         // Paramètres de l'organisation (WorkspaceStore.Settings.cs) : informations par défaut et fuseau horaire.
         OrganizationSettings settings = GetSettings();
@@ -145,7 +146,7 @@ public sealed partial class WorkspaceStore : IDisposable
             InstallationId = Info.InstallationId,
             Version = version,
             Templates = GetTemplates(),
-            Rules = GetRules(),
+            Rules = GetRules(ready),
             Directory = GetDirectory().Select(r => WithDefaults(r, settings).ToEntry()).ToList(),
             Today = today ?? TodayIn(zone),
             TimeZone = zone,
@@ -161,17 +162,27 @@ public sealed partial class WorkspaceStore : IDisposable
     /// Jeton de la revue d'impact vérifiée par l'administrateur (<see cref="ReviewToken"/>) : si la configuration a changé
     /// depuis, rien n'est publié (<see cref="PublicationOutdatedException"/>). Null : publication sans revue (scripts, tests).
     /// </param>
-    public async Task<PublicationSummary> PublishAsync(string? expectedToken = null)
+    /// <param name="ready">
+    /// Brouillons que cet envoi marque prêts (assistant : « Confirmer l'envoi aux PC ») ; les autres brouillons restent
+    /// hors de l'envoi. Le jeton attendu est celui du bilan calculé avec ces mêmes brouillons.
+    /// </param>
+    public async Task<PublicationSummary> PublishAsync(string? expectedToken = null, IReadOnlyCollection<string>? ready = null)
     {
         await gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (expectedToken is not null && !string.Equals(expectedToken, ReviewToken(), StringComparison.Ordinal))
+            if (expectedToken is not null && !string.Equals(expectedToken, ReviewToken(ready), StringComparison.Ordinal))
             {
                 throw new PublicationOutdatedException();
             }
 
-            return PublishLocked(null, null, null);
+            List<SignatureRule>? marked = null;
+            if (ready is { Count: > 0 })
+            {
+                marked = MarkReady(GetRules(), ready);
+            }
+
+            return PublishLocked(null, marked, null, keepRules: marked is not null);
         }
         finally
         {
@@ -283,6 +294,7 @@ public sealed partial class WorkspaceStore : IDisposable
 
     private void Write<T>(string file, T value)
     {
+        RecordAuthors(file, value);
         string path = Path.Combine(Root, file);
         string temp = path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(value, Json));

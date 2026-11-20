@@ -196,6 +196,7 @@ public static partial class ServerApp
         MapDirectoryApi(api);
         MapTemplatesApi(api);
         MapRulesApi(api);
+        MapTravauxApi(api);
         MapPublicationsApi(api);
         MapReviewApi(api);
         MapAgentsApi(api);
@@ -208,11 +209,11 @@ public static partial class ServerApp
     private static DateOnly? ParseDate(string? value) =>
         DateOnly.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateOnly date) ? date : null;
 
-    private static bool TryCompileDraft(WorkspaceStore store, DateOnly? on, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues)
+    private static bool TryCompileDraft(WorkspaceStore store, DateOnly? on, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues, IReadOnlyCollection<string>? ready = null)
     {
         try
         {
-            result = PublicationCompiler.Compile(store.BuildInput(store.Info.LastPublishedVersion + 1, on));
+            result = PublicationCompiler.Compile(store.BuildInput(store.Info.LastPublishedVersion + 1, on, ready));
             issues = result.Warnings;
             return true;
         }

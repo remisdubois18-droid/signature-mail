@@ -89,7 +89,11 @@ public static class NetworkSecurity
                 }
             }
 
-            await next(context).ConfigureAwait(false);
+            // Auteur des modifications enregistrées pendant cette requête (bilan d'envoi : « préparé par … »).
+            using (WorkspaceStore.AuthorScope(session?.AdminId, session?.DisplayName))
+            {
+                await next(context).ConfigureAwait(false);
+            }
         });
     }
 

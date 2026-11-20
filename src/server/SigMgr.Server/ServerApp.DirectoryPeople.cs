@@ -13,7 +13,14 @@ using SigMgr.Server.Workspace;
 namespace SigMgr.Server;
 
 /// <summary>Signature prévue aujourd'hui pour une personne (colonne de la liste de l'annuaire).</summary>
-public sealed record PlannedSignature(string PersonId, string? TemplateId, string? TemplateName, string? RuleId, string? RuleName, bool None, string? Reason);
+public sealed record PlannedSignature(string PersonId, string? TemplateId, string? TemplateName, string? RuleId, string? RuleName, bool None, string? Reason)
+{
+    /// <summary>Bannières ajoutées dessous (noms), dans l'ordre d'empilement.</summary>
+    public IReadOnlyList<string> Additions { get; init; } = [];
+
+    /// <summary>Vrai si la personne garde la signature écrite dans Outlook.</summary>
+    public bool Personal { get; init; }
+}
 
 /// <summary>Affectation qui décide (ou qui aurait pu décider) pour une personne.</summary>
 public sealed record ExplainedRule(string Id, string Name, int Position, string TargetKind, string? TargetValue, string Action, string? TemplateId, string? TemplateName, DateOnly? ValidFrom, DateOnly? ValidUntil);
@@ -21,7 +28,17 @@ public sealed record ExplainedRule(string Id, string Name, int Position, string 
 /// <summary>Pourquoi une personne reçoit cette signature : affectation retenue, prioritaires écartées, moins prioritaires sans effet.</summary>
 public sealed record SignatureExplanation(
     string Status, string PersonName, string? GivenName, ExplainedRule? Rule, string? Group,
-    IReadOnlyList<ExplainedRule> Overridden, IReadOnlyList<ExplainedRule> ExcludedBy, IReadOnlyList<ExplainedRule> NotInPeriod);
+    IReadOnlyList<ExplainedRule> Overridden, IReadOnlyList<ExplainedRule> ExcludedBy, IReadOnlyList<ExplainedRule> NotInPeriod)
+{
+    /// <summary>Bannières ajoutées sous la signature à cette date (règle et nom de la bannière).</summary>
+    public IReadOnlyList<ExplainedRule> Additions { get; init; } = [];
+
+    /// <summary>Bannières qui la concernent mais pas à cette date (programmées ou terminées).</summary>
+    public IReadOnlyList<ExplainedRule> AdditionsNotInPeriod { get; init; } = [];
+
+    /// <summary>Bannières qui la viseraient mais dont une exception l'exclut.</summary>
+    public IReadOnlyList<ExplainedRule> AdditionsExcludedBy { get; init; } = [];
+}
 
 /// <summary>Une adresse de la personne : prévu aujourd'hui, dernière version publiée, et ce qui changera à la prochaine publication.</summary>
 public sealed record PersonAddressState(string Address, bool Primary, ReviewSignature? Planned, ReviewSignature? Published, string Publication, string PublicationDetail);
@@ -97,9 +114,17 @@ public static partial class ServerApp
                 continue;
             }
 
-            bool none = rule.Action == RuleAction.NoSignature || rule.TemplateId is null;
-            string? templateName = rule.TemplateId is not null && templates.TryGetValue(rule.TemplateId, out SignatureTemplate? t) ? Label(t) : rule.TemplateId;
-            list.Add(new PlannedSignature(record.Id, none ? null : rule.TemplateId, none ? null : templateName, rule.Id, RuleName(rule), none, none ? "affectation « " + RuleName(rule) + " »" : null));
+            bool personal = rule.Action == RuleAction.KeepPersonal;
+            bool none = rule.Action == RuleAction.NoSignature || (!personal && rule.TemplateId is null);
+            string? templateName = personal ? "Signature personnelle" : rule.TemplateId is not null && templates.TryGetValue(rule.TemplateId, out SignatureTemplate? t) ? Label(t) : rule.TemplateId;
+            List<string> additions = none ? [] : [.. RulesExplainer.ExplainAdditions(rules, record.ToEntry().Person, on, rule.Action)
+                .Where(a => a.Status == RuleTraceStatus.Applied && byId.ContainsKey(a.RuleId))
+                .Select(a => byId[a.RuleId].TemplateId is { } bid && templates.TryGetValue(bid, out SignatureTemplate? b) ? Label(b) : RuleName(byId[a.RuleId]))];
+            list.Add(new PlannedSignature(record.Id, none || personal ? null : rule.TemplateId, none ? null : templateName, rule.Id, RuleName(rule), none, none ? "affectation « " + RuleName(rule) + " »" : null)
+            {
+                Additions = additions,
+                Personal = personal,
+            });
         }
 
         return list;
@@ -247,12 +272,19 @@ public static partial class ServerApp
         RuleTraceStep? applied = trace.FirstOrDefault(s => s.Status == RuleTraceStatus.Applied);
         ExplainedRule? decided = applied is null ? null : Describe(applied);
         string? group = applied is not null && byId.TryGetValue(applied.RuleId, out SignatureRule? won) && won.Target.Kind == TargetKind.Group ? won.Target.Value : null;
+        IReadOnlyList<RuleTraceStep> additions = RulesExplainer.ExplainAdditions(rules, record.ToEntry().Person, on,
+            applied is not null && byId.TryGetValue(applied.RuleId, out SignatureRule? baseRule) ? baseRule.Action : null);
         return new SignatureExplanation(
-            decided is null ? "none" : decided.Action == nameof(RuleAction.NoSignature) ? "nosignature" : "applied",
+            decided is null ? "none" : decided.Action == nameof(RuleAction.NoSignature) ? "nosignature" : decided.Action == nameof(RuleAction.KeepPersonal) ? "personal" : "applied",
             record.DisplayName, given, decided, group,
             [.. trace.Where(s => s.Status == RuleTraceStatus.NotReached && s.Targets).Select(Describe)],
             [.. trace.Where(s => s.Status == RuleTraceStatus.Excluded).Select(Describe)],
-            [.. trace.Where(s => s.Status == RuleTraceStatus.OutsidePeriod && s.Targets).Select(Describe)]);
+            [.. trace.Where(s => s.Status == RuleTraceStatus.OutsidePeriod && s.Targets).Select(Describe)])
+        {
+            Additions = [.. additions.Where(s => s.Status == RuleTraceStatus.Applied).Select(Describe)],
+            AdditionsNotInPeriod = [.. additions.Where(s => s.Status == RuleTraceStatus.OutsidePeriod && s.Targets && s.MatchedExclusion is null).Select(Describe)],
+            AdditionsExcludedBy = [.. additions.Where(s => s.Status == RuleTraceStatus.Excluded).Select(Describe)],
+        };
     }
 
     private static string Label(SignatureTemplate template) => string.IsNullOrWhiteSpace(template.Name) ? template.Id : template.Name;

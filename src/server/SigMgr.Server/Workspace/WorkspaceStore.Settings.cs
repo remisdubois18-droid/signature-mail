@@ -40,6 +40,9 @@ public sealed class PublishedFingerprint
 {
     public long Version { get; set; }
 
+    /// <summary>2 : modèles et règles comptés hors brouillons (WorkspaceStore.Drafts.cs). Absent (0) : fichiers entiers.</summary>
+    public int Format { get; set; }
+
     public Dictionary<string, string> Parts { get; set; } = new(StringComparer.Ordinal);
 }
 
@@ -51,6 +54,8 @@ public sealed partial class WorkspaceStore
         ProfileFields.Company, ProfileFields.Telephone, ProfileFields.Website, ProfileFields.Street,
         ProfileFields.PostalCode, ProfileFields.City, ProfileFields.Country, ProfileFields.Office,
     ];
+
+    private static readonly string[] PeopleAndSettingsParts = ["directory", "settings"];
 
     /// <summary>Parties de la configuration qui changent les signatures publiées.</summary>
     public static readonly IReadOnlyList<string> ConfigurationParts = ["templates", "rules", "directory", "settings"];
@@ -115,16 +120,21 @@ public sealed partial class WorkspaceStore
         };
     }
 
-    /// <summary>Empreinte de chaque partie de la configuration qui influe sur les signatures.</summary>
-    public Dictionary<string, string> ConfigurationFingerprint()
+    /// <summary>
+    /// Empreinte de chaque partie de la configuration qui influe sur les signatures envoyées : règles hors brouillons
+    /// et modèles qu'elles utilisent, annuaire, informations par défaut. Un brouillon enregistré ne la change pas.
+    /// </summary>
+    /// <param name="ready">Brouillons à compter comme prêts (envoi qui les nomme).</param>
+    public Dictionary<string, string> ConfigurationFingerprint(IReadOnlyCollection<string>? ready = null)
     {
         OrganizationSettings settings = GetSettings();
         string signatureSettings = JsonSerializer.Serialize(
             new { Defaults = settings.Defaults.OrderBy(d => d.Key, StringComparer.Ordinal).ToList(), settings.TimeZone }, Json);
+        (string templates, string rules) = LiveFingerprint(ready);
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["templates"] = Hash(FileText("templates.json")),
-            ["rules"] = Hash(FileText("rules.json")),
+            ["templates"] = templates,
+            ["rules"] = rules,
             ["directory"] = Hash(FileText("directory.json")),
             ["settings"] = Hash(signatureSettings),
         };
@@ -149,12 +159,31 @@ public sealed partial class WorkspaceStore
         }
 
         Dictionary<string, string> current = ConfigurationFingerprint();
+        if (published.Format < 2)
+        {
+            // Empreinte d'une version antérieure (fichiers entiers) : modèles et règles comparés aux sources publiées.
+            PublicationChanges? pending = GetPendingChanges();
+            var parts = new List<string>();
+            if (pending is null || !pending.HasBaseline || !pending.Templates.IsEmpty)
+            {
+                parts.Add("templates");
+            }
+
+            if (pending is null || !pending.HasBaseline || !pending.Rules.IsEmpty)
+            {
+                parts.Add("rules");
+            }
+
+            parts.AddRange(PeopleAndSettingsParts.Where(p => !published.Parts.TryGetValue(p, out string? hash) || !string.Equals(hash, current[p], StringComparison.Ordinal)));
+            return parts;
+        }
+
         return [.. ConfigurationParts.Where(p => !published.Parts.TryGetValue(p, out string? hash) || !string.Equals(hash, current[p], StringComparison.Ordinal))];
     }
 
     /// <summary>Appelé par la publication (sous le verrou) : retient l'état de la configuration publiée.</summary>
     private void RecordPublishedFingerprint(long version) =>
-        Write(FingerprintFile, new PublishedFingerprint { Version = version, Parts = ConfigurationFingerprint() });
+        Write(FingerprintFile, new PublishedFingerprint { Version = version, Format = 2, Parts = ConfigurationFingerprint() });
 
     /// <summary>Date de la dernière publication (lue dans son résumé), ou <c>null</c>.</summary>
     public DateTimeOffset? LastPublishedAtUtc()

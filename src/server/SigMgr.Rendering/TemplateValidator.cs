@@ -138,7 +138,8 @@ public static class TemplateValidator
 
         int total = 0;
         ValidateBlocks(template.Blocks, string.Empty, allowColumns: true, issues, ref total);
-        if (total == 0)
+        // Un complément peut seulement retirer des images (ancien logo) sans rien ajouter.
+        if (total == 0 && !(template.Placement == TemplatePlacement.AppendToPersonal && template.RemoveImages is { Count: > 0 }))
         {
             issues.Add(Error("Modèle", "Le modèle ne contient aucun bloc."));
         }

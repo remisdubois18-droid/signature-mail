@@ -96,6 +96,36 @@ public static class SignatureRenderer
             context.Warnings);
     }
 
+    /// <summary>
+    /// Signatures rendues mises bout à bout (signature puis ajouts : bannière…) : HTML concaténé, texte réuni sous un
+    /// seul séparateur « -- », empreintes recalculées. Déterministe.
+    /// </summary>
+    public static RenderedSignature Concat(IReadOnlyList<RenderedSignature> parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        if (parts.Count == 0)
+        {
+            throw new ArgumentException("Au moins une signature est nécessaire.", nameof(parts));
+        }
+
+        if (parts.Count == 1)
+        {
+            return parts[0];
+        }
+
+        string html = string.Concat(parts.Select(p => p.Html));
+        bool separator = parts[0].Text.StartsWith("-- \n", StringComparison.Ordinal) || parts[0].Text == "-- ";
+        IEnumerable<string> texts = parts.Select(p => p.Text.StartsWith("-- \n", StringComparison.Ordinal) ? p.Text[4..] : p.Text == "-- " ? string.Empty : p.Text)
+            .Where(t => t.Length > 0);
+        string text = (separator ? "-- \n" : string.Empty) + string.Join("\n\n", texts);
+        return new RenderedSignature(
+            html,
+            text,
+            SignatureFingerprint.FromHtml(html),
+            SignatureFingerprint.FromPlainText(text),
+            parts.SelectMany(p => p.Warnings).ToList());
+    }
+
     private static string WrapTable(string rowsHtml, string baseStyle)
     {
         return "<table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" role=\"presentation\" style=\"border-collapse:collapse;" + baseStyle + "\">"

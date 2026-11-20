@@ -27,7 +27,8 @@ namespace SigMgr.Server;
 /// <summary>API : Publication signée, historique, kit passerelle.</summary>
 public static partial class ServerApp
 {
-    public sealed record PublishRequest(string? ReviewToken);
+    /// <param name="Ready">Brouillons que cet envoi marque prêts (« Confirmer l'envoi aux PC » d'un assistant).</param>
+    public sealed record PublishRequest(string? ReviewToken, List<string>? Ready = null);
 
     private static void MapPublicationsApi(RouteGroupBuilder api)
     {
@@ -36,7 +37,8 @@ public static partial class ServerApp
         {
             try
             {
-                return Results.Ok(await store.PublishAsync(string.IsNullOrWhiteSpace(request?.ReviewToken) ? null : request.ReviewToken).ConfigureAwait(false));
+                List<string>? ready = request?.Ready is { Count: > 0 } r ? [.. r.Where(id => !string.IsNullOrWhiteSpace(id)).Take(MaxRules)] : null;
+                return Results.Ok(await store.PublishAsync(string.IsNullOrWhiteSpace(request?.ReviewToken) ? null : request.ReviewToken, ready).ConfigureAwait(false));
             }
             catch (PublicationOutdatedException ex)
             {

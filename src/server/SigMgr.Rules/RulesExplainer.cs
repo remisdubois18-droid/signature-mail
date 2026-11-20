@@ -24,6 +24,9 @@ public enum RuleTraceStatus
 
     /// <summary>Règle évaluée après celle qui a décidé : sans effet pour cette personne.</summary>
     NotReached,
+
+    /// <summary>Brouillon gardé pour plus tard : ignoré tant qu'il n'est pas marqué prêt.</summary>
+    Draft,
 }
 
 /// <summary>Une étape de l'explication : la règle, son rang dans l'ordre d'évaluation et son sort.</summary>
@@ -53,14 +56,92 @@ public sealed record RuleCoverage(string RuleId, bool Active, IReadOnlyList<stri
 /// </summary>
 public static class RulesExplainer
 {
-    /// <summary>Ordre d'évaluation de toutes les règles (actives ou non) : priorité croissante puis identifiant.</summary>
+    /// <summary>
+    /// Ordre d'évaluation des règles de signature (actives ou non, brouillons compris) : priorité croissante puis
+    /// identifiant. Les ajouts (bannières) ont leur propre ordre : <see cref="AdditionOrder"/>.
+    /// </summary>
     public static IReadOnlyList<SignatureRule> EvaluationOrder(IEnumerable<SignatureRule> rules)
     {
         ArgumentNullException.ThrowIfNull(rules);
-        return rules.Where(r => r is not null)
+        return rules.Where(r => r is not null && r.Layer == RuleLayer.Signature)
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id ?? string.Empty, StringComparer.Ordinal)
             .ToList();
+    }
+
+    /// <summary>Ajouts (bannières, images retirées), dans leur ordre d'empilement.</summary>
+    public static IReadOnlyList<SignatureRule> AdditionOrder(IEnumerable<SignatureRule> rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        return rules.Where(r => r is not null && r.Layer == RuleLayer.Addition)
+            .OrderBy(r => r.Priority)
+            .ThenBy(r => r.Id ?? string.Empty, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Ajouts pour une personne : chacun s'applique s'il est actif à cette date, vise la personne sans l'exclure, et si
+    /// la signature décidée n'est pas « aucune signature » (<paramref name="baseAction"/>).
+    /// </summary>
+    public static IReadOnlyList<RuleTraceStep> ExplainAdditions(IEnumerable<SignatureRule> rules, DirectoryPerson person, DateOnly on, RuleAction? baseAction)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        var steps = new List<RuleTraceStep>();
+        int position = 0;
+        foreach (SignatureRule rule in AdditionOrder(rules))
+        {
+            position++;
+            bool targets = Targets(rule, person);
+            RuleTarget? exclusion = targets ? MatchingExclusion(rule, person) : null;
+            RuleTraceStatus status = rule.Draft ? RuleTraceStatus.Draft
+                : !rule.Enabled ? RuleTraceStatus.Disabled
+                : !rule.IsActiveOn(on) ? RuleTraceStatus.OutsidePeriod
+                : !targets ? RuleTraceStatus.NotTargeted
+                : exclusion is not null ? RuleTraceStatus.Excluded
+                : baseAction is null or RuleAction.NoSignature ? RuleTraceStatus.NotReached
+                : RuleTraceStatus.Applied;
+            steps.Add(new RuleTraceStep(rule.Id ?? string.Empty, position, status, targets, exclusion));
+        }
+
+        return steps;
+    }
+
+    /// <summary>
+    /// Pour chaque ajout : qui le reçoit, qui est visé mais n'a aucune signature (« aucune signature »), qui est exclu.
+    /// </summary>
+    public static IReadOnlyList<RuleCoverage> AdditionCoverage(IEnumerable<SignatureRule> rules, IEnumerable<DirectoryPerson> persons, DateOnly on)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(persons);
+        List<SignatureRule> all = rules.Where(r => r is not null).ToList();
+        IReadOnlyList<SignatureRule> ordered = AdditionOrder(all);
+        var applied = ordered.Select(_ => new List<string>()).ToArray();
+        var shadowed = ordered.Select(_ => new List<ShadowedPerson>()).ToArray();
+        var excluded = ordered.Select(_ => new List<string>()).ToArray();
+        foreach (DirectoryPerson person in persons.Where(p => p is not null && p.Enabled && !string.IsNullOrWhiteSpace(p.PrimaryAddress)).OrderBy(p => p.Id, StringComparer.Ordinal))
+        {
+            RuleTraceStep? decided = Explain(all, person, on).FirstOrDefault(s => s.Status == RuleTraceStatus.Applied);
+            RuleAction? baseAction = decided is null ? null : all.First(r => r.Id == decided.RuleId).Action;
+            IReadOnlyList<RuleTraceStep> trace = ExplainAdditions(ordered, person, on, baseAction);
+            for (int i = 0; i < trace.Count; i++)
+            {
+                RuleTraceStep step = trace[i];
+                if (step.Status == RuleTraceStatus.Applied)
+                {
+                    applied[i].Add(person.Id);
+                }
+                else if (step.Targets && step.MatchedExclusion is not null)
+                {
+                    excluded[i].Add(person.Id);
+                }
+                else if (step.Targets && step.Status == RuleTraceStatus.NotReached)
+                {
+                    shadowed[i].Add(new ShadowedPerson(person.Id, decided?.RuleId));
+                }
+            }
+        }
+
+        return ordered.Select((rule, i) => new RuleCoverage(rule.Id ?? string.Empty, SignatureRule.IsLive(rule) && rule.IsActiveOn(on), applied[i], shadowed[i], excluded[i])).ToList();
     }
 
     /// <summary>Parcours des règles pour une personne, dans l'ordre d'évaluation, avec le sort de chacune.</summary>
@@ -76,7 +157,11 @@ public static class RulesExplainer
             bool targets = Targets(rule, person);
             RuleTarget? exclusion = targets ? MatchingExclusion(rule, person) : null;
             RuleTraceStatus status;
-            if (!rule.Enabled)
+            if (rule.Draft)
+            {
+                status = RuleTraceStatus.Draft;
+            }
+            else if (!rule.Enabled)
             {
                 status = RuleTraceStatus.Disabled;
             }
@@ -135,14 +220,14 @@ public static class RulesExplainer
                 {
                     excluded[i].Add(person.Id);
                 }
-                else if (step.Targets && step.Status is RuleTraceStatus.NotReached or RuleTraceStatus.Disabled or RuleTraceStatus.OutsidePeriod)
+                else if (step.Targets && step.Status is RuleTraceStatus.NotReached or RuleTraceStatus.Disabled or RuleTraceStatus.OutsidePeriod or RuleTraceStatus.Draft)
                 {
                     shadowed[i].Add(new ShadowedPerson(person.Id, decider));
                 }
             }
         }
 
-        return ordered.Select((rule, i) => new RuleCoverage(rule.Id ?? string.Empty, rule.Enabled && rule.IsActiveOn(on), applied[i], shadowed[i], excluded[i])).ToList();
+        return ordered.Select((rule, i) => new RuleCoverage(rule.Id ?? string.Empty, SignatureRule.IsLive(rule) && rule.IsActiveOn(on), applied[i], shadowed[i], excluded[i])).ToList();
     }
 
     /// <summary>Vrai si la cible de la règle concerne la personne (exceptions non comprises).</summary>

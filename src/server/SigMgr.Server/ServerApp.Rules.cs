@@ -29,13 +29,23 @@ public static partial class ServerApp
 {
     private static void MapRulesApi(RouteGroupBuilder api)
     {
+        // États par rapport au dernier envoi (brouillon, prête, envoyée, modifiée), auteurs, révision de la liste.
         api.MapGet("/rules", (WorkspaceStore store) =>
         {
             List<SignatureRule> rules = store.GetRules();
-            return Results.Ok(new { Rules = rules.OrderBy(r => r.Priority), Issues = RulesEngine.Validate(rules, store.GetTemplates().Keys.ToHashSet(StringComparer.Ordinal)) });
+            Dictionary<string, ChangeStamp> stamps = store.GetStamps();
+            return Results.Ok(new
+            {
+                Rules = rules.OrderBy(r => r.Layer).ThenBy(r => r.Priority),
+                Issues = RulesEngine.Validate(rules, store.GetTemplates().Keys.ToHashSet(StringComparer.Ordinal)),
+                States = store.RuleStates(),
+                Stamps = rules.Where(r => stamps.ContainsKey("rule:" + r.Id)).ToDictionary(r => r.Id, r => stamps["rule:" + r.Id], StringComparer.Ordinal),
+                Revision = store.RulesRevision(),
+            });
         });
 
-        api.MapPut("/rules", async (List<SignatureRule>? rules, WorkspaceStore store) =>
+        // Liste complète : avec « revision » (lue par GET), refusée si un collègue a enregistré entre-temps.
+        api.MapPut("/rules", async (List<SignatureRule>? rules, string? revision, WorkspaceStore store) =>
         {
             if (CheckRules(rules) is { } problem)
             {
@@ -55,8 +65,18 @@ public static partial class ServerApp
                 rule.Name = rule.Name.Trim();
             }
 
-            await store.SaveRulesAsync(rules).ConfigureAwait(false);
-            return Results.Ok(new { Rules = rules.OrderBy(r => r.Priority), Issues = RulesEngine.Validate(rules, store.GetTemplates().Keys.ToHashSet(StringComparer.Ordinal)) });
+            if (!await store.SaveRulesAsync(rules, string.IsNullOrWhiteSpace(revision) ? null : revision).ConfigureAwait(false))
+            {
+                return Results.Conflict(new { Message = "Un collègue a modifié les affectations entre-temps : la liste a été actualisée, refaites votre modification.", Outdated = true });
+            }
+
+            return Results.Ok(new
+            {
+                Rules = rules.OrderBy(r => r.Layer).ThenBy(r => r.Priority),
+                Issues = RulesEngine.Validate(rules, store.GetTemplates().Keys.ToHashSet(StringComparer.Ordinal)),
+                States = store.RuleStates(),
+                Revision = store.RulesRevision(),
+            });
         });
 
         MapRulesExplanationApi(api);
@@ -84,6 +104,10 @@ public static partial class ServerApp
                 a.Action,
                 a.Lock,
                 a.VariantId,
+                Personal = result.Decisions.TryGetValue(a.Address, out RuleDecision? d) && d.Action == RuleAction.KeepPersonal,
+                Additions = result.Decisions.TryGetValue(a.Address, out RuleDecision? da)
+                    ? da.Additions.Select(x => new { x.RuleId, x.TemplateId, Name = TemplateLabel(RuleAction.ApplyTemplate, x.TemplateId, templates) }).ToList()
+                    : [],
             });
             return Results.Ok(new { Ok = true, Rows = rows, result.Warnings, result.Conflicts, result.SkippedPersons, result.ScheduledChanges });
         });
@@ -214,13 +238,40 @@ public static partial class ServerApp
                 string reason = TargetReason(rule.Target, name);
                 summary = rule.Action == RuleAction.NoSignature
                     ? name + " ne reçoit aucune signature à cause de l'affectation « " + RuleLabel(rule) + " » (priorité " + applied.Position + ") : " + reason + "."
+                    : rule.Action == RuleAction.KeepPersonal
+                    ? name + " garde sa signature personnelle (celle écrite dans Outlook) grâce à l'affectation « " + RuleLabel(rule) + " » : " + reason + "."
                     : name + " reçoit la signature « " + SignatureLabel(rule, templates) + " » grâce à l'affectation « " + RuleLabel(rule) + " » (priorité " + applied.Position + ") : " + reason
                         + (applied.Position > 1 ? ", et aucune affectation prioritaire ne la concerne." : ".");
             }
 
             SignatureRule? decided = applied is null ? null : byId[applied.RuleId];
+            // Bannières ajoutées sous la signature (empilées) : chacune avec son sort pour cette personne.
+            IReadOnlyList<RuleTraceStep> additionTrace = RulesExplainer.ExplainAdditions(rules, person, on, record.Enabled ? decided?.Action : null);
+            var additions = additionTrace.Where(s => s.Status != RuleTraceStatus.Draft).Select(step =>
+            {
+                SignatureRule rule = byId[step.RuleId];
+                return new
+                {
+                    step.RuleId,
+                    RuleName = RuleLabel(rule),
+                    step.Status,
+                    TemplateId = rule.TemplateId,
+                    Banner = TemplateLabel(RuleAction.ApplyTemplate, rule.TemplateId, templates),
+                    Text = AdditionText(step, rule, name),
+                };
+            }).ToList();
+            List<string> applying = [.. additions.Where(a => a.Status == RuleTraceStatus.Applied).Select(a => a.Banner)];
+            if (applying.Count > 0 && decided is not null)
+            {
+                summary += applying.Count == 1
+                    ? " La bannière « " + applying[0] + " » est ajoutée dessous."
+                    : " Les bannières « " + string.Join(" », « ", applying) + " » sont ajoutées dessous.";
+            }
+
             return Results.Ok(new
             {
+                Additions = additions,
+                Personal = decided?.Action == RuleAction.KeepPersonal,
                 Person = new { record.Id, Name = name, record.Email, record.Groups, record.Enabled },
                 Date = on,
                 RuleId = applied?.RuleId,
@@ -323,7 +374,7 @@ public static partial class ServerApp
                 return "Valeur trop longue dans la règle « " + rule.Name + " ».";
             }
 
-            if (!Enum.IsDefined(rule.Target.Kind) || !Enum.IsDefined(rule.Action) || !Enum.IsDefined(rule.Lock))
+            if (!Enum.IsDefined(rule.Target.Kind) || !Enum.IsDefined(rule.Action) || !Enum.IsDefined(rule.Lock) || !Enum.IsDefined(rule.Layer))
             {
                 return "Valeur inconnue dans la règle « " + rule.Name + " ».";
             }
@@ -351,6 +402,7 @@ public static partial class ServerApp
         {
             Id = id, Name = rule.Name, Priority = rule.Priority, Enabled = rule.Enabled, Target = rule.Target, Action = rule.Action,
             TemplateId = rule.TemplateId, Lock = rule.Lock, ValidFrom = rule.ValidFrom, ValidUntil = rule.ValidUntil,
+            Layer = rule.Layer, Draft = rule.Draft,
         };
         foreach (RuleTarget exclusion in rule.Exclusions)
         {
@@ -367,8 +419,25 @@ public static partial class ServerApp
 
     private static string SignatureLabel(SignatureRule rule, Dictionary<string, SignatureTemplate> templates) => TemplateLabel(rule.Action, rule.TemplateId, templates);
 
+    private static string AdditionText(RuleTraceStep step, SignatureRule rule, string name)
+    {
+        string period = (rule.ValidFrom is { } f ? "du " + f.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : "sans début")
+            + (rule.ValidUntil is { } u ? " au " + u.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : ", sans fin");
+        return step.Status switch
+        {
+            RuleTraceStatus.Disabled => "Arrêtée : n'est plus ajoutée.",
+            RuleTraceStatus.OutsidePeriod => "Programmée " + period + " : pas ajoutée à cette date.",
+            RuleTraceStatus.NotTargeted => "Ne concerne pas " + name + " (elle vise " + TargetText(rule.Target) + ").",
+            RuleTraceStatus.Excluded => "Concerne " + name + ", mais une exception l'exclut (" + TargetText(step.MatchedExclusion) + ").",
+            RuleTraceStatus.NotReached => name + " n'a aucune signature (compte technique) : rien n'est ajouté.",
+            RuleTraceStatus.Applied => "Ajoutée sous la signature : " + TargetReason(rule.Target, name) + ".",
+            _ => string.Empty,
+        };
+    }
+
     private static string TemplateLabel(RuleAction action, string? templateId, Dictionary<string, SignatureTemplate> templates) =>
-        action == RuleAction.NoSignature ? "Aucune signature"
+        action == RuleAction.KeepPersonal ? "Signature personnelle"
+        : action == RuleAction.NoSignature ? "Aucune signature"
         : templateId is not null && templates.TryGetValue(templateId, out SignatureTemplate? t) && !string.IsNullOrWhiteSpace(t.Name) ? t.Name
         : templateId ?? "—";
 

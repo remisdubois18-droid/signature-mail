@@ -12,7 +12,14 @@ using SigMgr.Server.Workspace;
 namespace SigMgr.Server;
 
 /// <summary>Signature d'une adresse dans la revue d'impact (avant ou après).</summary>
-public sealed record ReviewSignature(string? TemplateId, string? TemplateName, string? RuleId, string? RuleName, bool None, bool Scheduled);
+public sealed record ReviewSignature(string? TemplateId, string? TemplateName, string? RuleId, string? RuleName, bool None, bool Scheduled)
+{
+    /// <summary>Bannières ajoutées sous la signature (noms), dans l'ordre d'empilement.</summary>
+    public IReadOnlyList<string> Additions { get; init; } = [];
+
+    /// <summary>Vrai si la signature du dessus est celle que la personne écrit dans Outlook (complément).</summary>
+    public bool Personal { get; init; }
+}
 
 /// <summary>Adresse dont la signature change avec la prochaine publication, et pourquoi.</summary>
 public sealed record ReviewAddress(string Address, string Name, string? PersonId, ReviewSignature? Before, ReviewSignature? After, string Change, string Detail);
@@ -25,7 +32,23 @@ public sealed record ReviewAddresses(
 /// <summary>Revue d'impact de la prochaine publication (calculée sur ce qui est enregistré).</summary>
 public sealed record PublicationReview(
     string Token, long LastPublishedVersion, DateTimeOffset? LastPublishedAtUtc, long NextVersion, bool HasUnpublishedChanges,
-    IReadOnlyList<string>? UnpublishedParts, bool CanPublish, IReadOnlyList<PublicationIssue> Issues, PublicationChanges? Changes, ReviewAddresses? Addresses);
+    IReadOnlyList<string>? UnpublishedParts, bool CanPublish, IReadOnlyList<PublicationIssue> Issues, PublicationChanges? Changes, ReviewAddresses? Addresses)
+{
+    /// <summary>Brouillons comptés comme prêts dans ce bilan (ceux que l'envoi marquera prêts).</summary>
+    public IReadOnlyList<string> Ready { get; init; } = [];
+
+    /// <summary>Brouillons gardés pour plus tard : listés, jamais envoyés.</summary>
+    public IReadOnlyList<ReviewDraft> Drafts { get; init; } = [];
+
+    /// <summary>Auteurs des modifications listées : « rule:id », « template:id », « person:id », « settings ».</summary>
+    public IReadOnlyDictionary<string, ChangeStamp> Stamps { get; init; } = new Dictionary<string, ChangeStamp>();
+
+    /// <summary>Compte qui consulte le bilan (console partagée) ; <c>null</c> en mode poste.</summary>
+    public string? CurrentUserId { get; init; }
+}
+
+/// <summary>Brouillon gardé pour plus tard, cité dans le bilan d'envoi (il ne part pas).</summary>
+public sealed record ReviewDraft(string Id, string Name, string Layer, string? By, DateTimeOffset? AtUtc);
 
 /// <summary>Personne arrivée dans l'annuaire depuis la version rétablie : ce qu'elle recevra après le retour arrière.</summary>
 public sealed record RestoreNewcomer(string Address, string Name, string? PersonId, ReviewSignature Signature);
@@ -54,7 +77,9 @@ public static partial class ServerApp
 
     private static void MapReviewApi(RouteGroupBuilder api)
     {
-        api.MapGet("/publications/review", (WorkspaceStore store) => Results.Ok(BuildReview(store)));
+        // « pret » : brouillons à compter comme prêts (bilan d'un assistant avant « Confirmer l'envoi aux PC »).
+        api.MapGet("/publications/review", (string? pret, HttpContext context, WorkspaceStore store) =>
+            Results.Ok(BuildReview(store, ReadyList(pret)) with { CurrentUserId = CurrentSession(context)?.AdminId }));
         MapRestorePreviewApi(api);
 
         api.MapGet("/publications/review/example", (string address, WorkspaceStore store) =>
@@ -106,6 +131,7 @@ public static partial class ServerApp
             Names names = Names.For(store, last);
             names.Add(store.PublishedSourcesOf(version));
             names.Add(new PublishedSources(store.GetTemplates(), store.GetRules(), store.GetDirectory()));
+            names.AddVariants(result?.Variants ?? []);
             ReviewAddresses? addresses = result is null ? null : CompareAddresses(store.PublishedAssignments(last) ?? [], result.Assignments, names);
 
             // Personnes présentes aujourd'hui mais absentes de l'annuaire de la version rétablie.
@@ -139,21 +165,50 @@ public static partial class ServerApp
     }
 
     /// <summary>Revue d'impact : compile la configuration enregistrée et la compare à la dernière publication.</summary>
-    internal static PublicationReview BuildReview(WorkspaceStore store)
+    internal static PublicationReview BuildReview(WorkspaceStore store, IReadOnlyCollection<string>? ready = null)
     {
-        string token = store.ReviewToken();
+        // Seuls les brouillons existants comptent ; un identifiant inconnu ou déjà prêt est ignoré.
+        var drafts = store.GetDrafts();
+        List<string> readyIds = ready is null ? [] : [.. ready.Where(id => drafts.Any(d => d.Id == id)).Distinct(StringComparer.Ordinal)];
+        string token = store.ReviewToken(readyIds);
         long last = store.Info.LastPublishedVersion;
-        bool ok = TryCompileDraft(store, null, out PublicationResult? draft, out IReadOnlyList<PublicationIssue> issues);
+        bool ok = TryCompileDraft(store, null, out PublicationResult? draft, out IReadOnlyList<PublicationIssue> issues, readyIds);
         ReviewAddresses? addresses = null;
         if (ok)
         {
             IReadOnlyList<PublishedAssignment> previous = last > 0 ? store.PublishedAssignments(last) ?? [] : [];
-            addresses = CompareAddresses(previous, draft!.Assignments, Names.For(store, last));
+            Names names = Names.For(store, last);
+            names.AddVariants(draft!.Variants);
+            addresses = CompareAddresses(previous, draft.Assignments, names);
         }
 
-        return new PublicationReview(token, last, store.LastPublishedAtUtc(), last + 1, store.HasUnpublishedChanges(), store.UnpublishedParts(),
-            ok, issues, last > 0 ? store.GetPendingChanges() : null, addresses);
+        PublicationChanges? changes = last > 0 ? store.GetPendingChanges(readyIds) : null;
+        Dictionary<string, ChangeStamp> stamps = store.GetStamps();
+        var cited = new HashSet<string>(StringComparer.Ordinal) { "settings" };
+        if (changes is not null)
+        {
+            cited.UnionWith(changes.Rules.Items.Select(i => "rule:" + i.Id));
+            cited.UnionWith(changes.Templates.Items.Select(i => "template:" + i.Id));
+            cited.UnionWith(changes.Persons.Items.Select(i => "person:" + i.Id));
+        }
+
+        cited.UnionWith(readyIds.Select(id => "rule:" + id));
+        bool pending = readyIds.Count > 0 || store.HasUnpublishedChanges();
+        return new PublicationReview(token, last, store.LastPublishedAtUtc(), last + 1, pending, store.UnpublishedParts(),
+            ok, issues, changes, addresses)
+        {
+            Ready = readyIds,
+            Drafts = [.. drafts.Where(d => !readyIds.Contains(d.Id)).Select(d =>
+            {
+                ChangeStamp? stamp = stamps.GetValueOrDefault("rule:" + d.Id);
+                return new ReviewDraft(d.Id, RuleLabel(d), d.Layer == RuleLayer.Addition ? "ajout" : "signature", stamp?.By, stamp?.AtUtc);
+            })],
+            Stamps = stamps.Where(s => cited.Contains(s.Key)).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal),
+        };
     }
+
+    private static List<string>? ReadyList(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null : [.. text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(IsSafeId).Take(MaxRules)];
 
     internal static ReviewAddresses CompareAddresses(IReadOnlyList<PublishedAssignment> previous, IReadOnlyList<PublishedAssignment> current, Names names)
     {
@@ -204,6 +259,24 @@ public static partial class ServerApp
 
     private static (string Kind, string Detail) Describe(PublishedAssignment old, PublishedAssignment now, Names names)
     {
+        ReviewSignature before = names.Signature(old);
+        ReviewSignature after = names.Signature(now);
+        if (before.Personal == after.Personal && string.Equals(before.TemplateName, after.TemplateName, StringComparison.Ordinal) || (before.Personal && after.Personal))
+        {
+            List<string> added = [.. after.Additions.Except(before.Additions, StringComparer.Ordinal)];
+            List<string> removed = [.. before.Additions.Except(after.Additions, StringComparer.Ordinal)];
+            if (added.Count + removed.Count > 0)
+            {
+                string under = after.Personal ? "sous sa signature personnelle" : "sous « " + after.TemplateName + " »";
+                string text = string.Join(" ", new[]
+                {
+                    added.Count > 0 ? (added.Count == 1 ? "Bannière « " + added[0] + " » ajoutée " : "Bannières « " + string.Join(" », « ", added) + " » ajoutées ") + under + "." : null,
+                    removed.Count > 0 ? (removed.Count == 1 ? "Bannière « " + removed[0] + " » retirée." : "Bannières « " + string.Join(" », « ", removed) + " » retirées.") : null,
+                }.Where(t => t is not null));
+                return ("addition", text);
+            }
+        }
+
         if (!string.Equals(old.TemplateId, now.TemplateId, StringComparison.Ordinal) || old.Action != now.Action)
         {
             return ("template", "Passe de « " + names.Template(old.TemplateId) + " » à « " + names.Template(now.TemplateId) + " » (affectation « " + names.Rule(now.RuleId) + " »).");
@@ -239,6 +312,7 @@ public static partial class ServerApp
         private readonly Dictionary<string, string> persons = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> templates = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> rules = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, PublishedVariant> variants = new(StringComparer.Ordinal);
 
         public static Names For(WorkspaceStore store, long publishedVersion)
         {
@@ -246,6 +320,7 @@ public static partial class ServerApp
             if (publishedVersion > 0)
             {
                 names.Add(store.PublishedSourcesOf(publishedVersion));
+                names.AddVariants(store.PublishedVariants(publishedVersion) ?? []);
             }
 
             names.Add(new PublishedSources(store.GetTemplates(), store.GetRules(), store.GetDirectory()));
@@ -270,15 +345,39 @@ public static partial class ServerApp
             }
         }
 
+        /// <summary>Variantes connues (publiées et prévues) : bannières empilées et signature personnelle.</summary>
+        public void AddVariants(IEnumerable<PublishedVariant> list)
+        {
+            foreach (PublishedVariant variant in list)
+            {
+                variants[variant.Id] = variant;
+            }
+        }
+
         public string Person(string? id, string address) => id is not null && persons.TryGetValue(id, out string? name) ? name : address;
 
         public string Template(string? id) => id is null ? "aucune" : templates.GetValueOrDefault(id, id);
 
         public string Rule(string? id) => id is null ? "?" : rules.GetValueOrDefault(id, id);
 
-        public ReviewSignature Signature(PublishedAssignment? a) => a is null
-            ? new ReviewSignature(null, null, null, null, true, false)
-            : new ReviewSignature(a.TemplateId, a.TemplateId is null ? null : Template(a.TemplateId), a.RuleId, Rule(a.RuleId),
-                a.Action == RuleAction.NoSignature, (a.Periods ?? []).Count > 0);
+        public ReviewSignature Signature(PublishedAssignment? a)
+        {
+            if (a is null)
+            {
+                return new ReviewSignature(null, null, null, null, true, false);
+            }
+
+            PublishedVariant? variant = a.VariantId is { } v ? variants.GetValueOrDefault(v) : null;
+            IReadOnlyList<string> additions = variant?.Additions ?? [];
+            bool personal = variant is not null && string.Equals(variant.Placement, PublishedVariant.AppendToPersonal, StringComparison.Ordinal)
+                && (additions.Count > 0 && string.Equals(variant.TemplateId, additions[0], StringComparison.Ordinal));
+            string? baseId = personal ? null : a.TemplateId;
+            return new ReviewSignature(baseId, baseId is null ? (personal ? "Signature personnelle" : null) : Template(baseId), a.RuleId, Rule(a.RuleId),
+                a.Action == RuleAction.NoSignature, (a.Periods ?? []).Count > 0)
+            {
+                Additions = [.. additions.Select(Template)],
+                Personal = personal,
+            };
+        }
     }
 }

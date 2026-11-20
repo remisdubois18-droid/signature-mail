@@ -42,9 +42,15 @@ public sealed partial class WorkspaceStore
     /// Jeton de la configuration telle qu'elle est vérifiée dans la revue d'impact : il change dès qu'un modèle, une
     /// affectation, l'annuaire ou les informations par défaut sont enregistrés, ou qu'une publication a lieu.
     /// </summary>
-    public string ReviewToken()
+    /// <param name="ready">Brouillons comptés comme prêts : ceux que l'envoi nommera.</param>
+    public string ReviewToken(IReadOnlyCollection<string>? ready = null)
     {
-        Dictionary<string, string> parts = ConfigurationFingerprint();
+        Dictionary<string, string> parts = ConfigurationFingerprint(ready);
+        if (ready is { Count: > 0 })
+        {
+            parts["ready"] = string.Join(",", ready.Order(StringComparer.Ordinal));
+        }
+
         string text = Info.LastPublishedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|"
             + string.Join("|", parts.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..32].ToLowerInvariant();
@@ -97,7 +103,7 @@ public sealed partial class WorkspaceStore
             templates[id] = template;
         }
 
-        return (templates, sources.Rules);
+        return (templates, WithCurrentDrafts(sources.Rules));
     }
 
     /// <summary>Compile, sans rien enregistrer, ce que publierait un retour à <paramref name="version"/> (annuaire actuel).</summary>

@@ -16,13 +16,19 @@ public static class RulesEngine
         ArgumentNullException.ThrowIfNull(knownTemplateIds);
         var issues = new List<RuleIssue>();
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        var priorities = new Dictionary<int, string>();
+        var priorities = new Dictionary<(RuleLayer, int), string>();
 
         foreach (SignatureRule rule in rules)
         {
             if (string.IsNullOrWhiteSpace(rule.Id) || !ids.Add(rule.Id))
             {
                 issues.Add(Error(rule.Id, "Identifiant de règle manquant ou en double."));
+            }
+
+            // Brouillon gardé pour plus tard : ni évalué ni envoyé ; il est vérifié quand il est marqué prêt.
+            if (rule.Draft)
+            {
+                continue;
             }
 
             if (rule.Target is null)
@@ -42,6 +48,11 @@ public static class RulesEngine
                 {
                     issues.Add(Error(rule.Id, "Une exclusion doit viser un groupe ou un utilisateur précis."));
                 }
+            }
+
+            if (rule.Layer == RuleLayer.Addition && rule.Action != RuleAction.ApplyTemplate)
+            {
+                issues.Add(Error(rule.Id, "Un ajout doit indiquer la bannière ou l'image à ajouter."));
             }
 
             if (rule.Action == RuleAction.ApplyTemplate)
@@ -70,18 +81,18 @@ public static class RulesEngine
             {
                 issues.Add(Error(rule.Id, "La priorité doit être un entier positif (1 = évaluée en premier)."));
             }
-            else if (priorities.TryGetValue(rule.Priority, out string? other))
+            else if (priorities.TryGetValue((rule.Layer, rule.Priority), out string? other))
             {
                 issues.Add(Error(rule.Id, "Priorité " + rule.Priority + " déjà utilisée par la règle " + other + "."));
             }
             else
             {
-                priorities[rule.Priority] = rule.Id;
+                priorities[(rule.Layer, rule.Priority)] = rule.Id;
             }
         }
 
         // La règle par défaut doit être permanente : une règle temporaire ne couvre pas toutes les dates.
-        List<SignatureRule> defaults = rules.Where(r => r.Enabled && r.Target?.Kind == TargetKind.All && r.Exclusions.Count == 0 && !r.IsTemporary).ToList();
+        List<SignatureRule> defaults = rules.Where(r => SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.Target?.Kind == TargetKind.All && r.Exclusions.Count == 0 && !r.IsTemporary).ToList();
         if (defaults.Count == 0)
         {
             issues.Add(Error(string.Empty, "Une règle par défaut « Tous les utilisateurs », active, sans exclusion et sans période, est obligatoire."));
@@ -89,7 +100,7 @@ public static class RulesEngine
         else
         {
             int lowestDefault = defaults.Min(r => r.Priority);
-            foreach (SignatureRule shadowed in rules.Where(r => r.Enabled && r.Priority > lowestDefault))
+            foreach (SignatureRule shadowed in rules.Where(r => SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.Priority > lowestDefault))
             {
                 issues.Add(new RuleIssue(RuleIssueSeverity.Warning, shadowed.Id, "Cette règle ne s'appliquera jamais : la règle par défaut est évaluée avant elle."));
             }
@@ -114,7 +125,7 @@ public static class RulesEngine
     {
         ArgumentNullException.ThrowIfNull(rules);
         var dates = new SortedSet<DateOnly>();
-        foreach (SignatureRule rule in rules.Where(r => r.Enabled && r.IsTemporary))
+        foreach (SignatureRule rule in rules.Where(r => SignatureRule.IsLive(r) && r.IsTemporary))
         {
             if (rule.ValidFrom is { } start && start > from)
             {
@@ -192,29 +203,42 @@ public static class RulesEngine
     private static DateOnly Today() => DateOnly.FromDateTime(DateTime.Now);
 
     private static List<SignatureRule> Order(IEnumerable<SignatureRule> rules, DateOnly on) =>
-        rules.Where(r => r.Enabled && r.IsActiveOn(on))
+        rules.Where(r => SignatureRule.IsLive(r) && r.IsActiveOn(on))
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id, StringComparer.Ordinal)
             .ToList();
 
     private static RuleDecision? Evaluate(IReadOnlyList<SignatureRule> ordered, DirectoryPerson person)
     {
-        foreach (SignatureRule rule in ordered)
+        foreach (SignatureRule rule in ordered.Where(r => r.Layer == RuleLayer.Signature))
         {
-            if (!Matches(rule.Target, person) || rule.Exclusions.Any(e => Matches(e, person)))
+            if (!Applies(rule, person))
             {
                 continue;
             }
 
+            // Ajouts (bannières, images retirées) : tous ceux qui concernent la personne, empilés par priorité ;
+            // aucun pour « aucune signature » (comptes techniques).
+            IReadOnlyList<RuleAddition> additions = rule.Action == RuleAction.NoSignature
+                ? []
+                : ordered.Where(a => a.Layer == RuleLayer.Addition && a.Action == RuleAction.ApplyTemplate && !string.IsNullOrEmpty(a.TemplateId) && Applies(a, person))
+                    .Select(a => new RuleAddition(a.Id, a.TemplateId!))
+                    .ToList();
             return new RuleDecision(
                 rule.Id,
                 rule.Action,
                 rule.Action == RuleAction.ApplyTemplate ? rule.TemplateId : null,
-                rule.Lock);
+                rule.Lock)
+            {
+                Additions = additions,
+            };
         }
 
         return null;
     }
+
+    private static bool Applies(SignatureRule rule, DirectoryPerson person) =>
+        Matches(rule.Target, person) && !rule.Exclusions.Any(e => Matches(e, person));
 
     internal static bool Matches(RuleTarget target, DirectoryPerson person)
     {

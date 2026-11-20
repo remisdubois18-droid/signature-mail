@@ -445,12 +445,22 @@ internal sealed class TemplateUsageIndex
             .ToDictionary(g => g.Key, g => g.First().DisplayName, StringComparer.OrdinalIgnoreCase);
         foreach (DirectoryEntry entry in people)
         {
-            if (RulesEngine.Evaluate(index.rules, entry.Person, index.day) is { Action: RuleAction.ApplyTemplate, TemplateId: { } id } decision)
+            RuleDecision? decision = RulesEngine.Evaluate(index.rules, entry.Person, index.day);
+            if (decision is { Action: RuleAction.ApplyTemplate, TemplateId: { } id })
             {
                 index.today[id] = index.today.GetValueOrDefault(id) + 1;
                 index.perRule[decision.RuleId] = index.perRule.GetValueOrDefault(decision.RuleId) + 1;
                 index.samples.TryAdd(id, entry.Profile);
                 index.sampleIds.TryAdd(id, entry.Person.Id);
+            }
+
+            // Bannières ajoutées sous la signature : comptées pour leur modèle et leur règle d'ajout.
+            foreach (RuleAddition addition in decision?.Additions ?? [])
+            {
+                index.today[addition.TemplateId] = index.today.GetValueOrDefault(addition.TemplateId) + 1;
+                index.perRule[addition.RuleId] = index.perRule.GetValueOrDefault(addition.RuleId) + 1;
+                index.samples.TryAdd(addition.TemplateId, entry.Profile);
+                index.sampleIds.TryAdd(addition.TemplateId, entry.Person.Id);
             }
         }
 
@@ -459,7 +469,10 @@ internal sealed class TemplateUsageIndex
             var counts = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (DirectoryEntry entry in people)
             {
-                if (RulesEngine.Evaluate(index.rules, entry.Person, date) is { Action: RuleAction.ApplyTemplate, TemplateId: { } id })
+                RuleDecision? later = RulesEngine.Evaluate(index.rules, entry.Person, date);
+                IEnumerable<string> used = later is null ? []
+                    : (later is { Action: RuleAction.ApplyTemplate, TemplateId: { } baseId } ? new[] { baseId } : []).Concat(later.Additions.Select(a => a.TemplateId));
+                foreach (string id in used)
                 {
                     counts[id] = counts.GetValueOrDefault(id) + 1;
                     index.samples.TryAdd(id, entry.Profile);

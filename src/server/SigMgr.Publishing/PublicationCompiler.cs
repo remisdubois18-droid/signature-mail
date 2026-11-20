@@ -59,6 +59,14 @@ public sealed record PublishedVariant(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? RemoveImages { get; init; }
 
+    /// <summary>
+    /// Ajouts empilés sous la signature (modèles des bannières), pour l'affichage dans la console. Absent sans ajout
+    /// (format des paquets antérieurs inchangé) ; ignoré par les postes et la passerelle.
+    /// </summary>
+    [JsonPropertyName("additions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Additions { get; init; }
+
     public const string AppendToPersonal = "appendToPersonal";
 }
 
@@ -173,6 +181,12 @@ public sealed class PublicationResult
     /// <summary>Images utilisées par les signatures (nom → octets), embarquées dans le paquet signé.</summary>
     public IReadOnlyDictionary<string, byte[]> Assets { get; }
 
+    /// <summary>
+    /// Décision du moteur par adresse au jour de la compilation (règle de signature, ajouts) : pour l'affichage dans la
+    /// console. Le paquet signé n'en garde que la traduction (action, modèle, variante).
+    /// </summary>
+    public IReadOnlyDictionary<string, RuleDecision> Decisions { get; init; } = new Dictionary<string, RuleDecision>(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Variante de base (jour de la publication) d'une adresse.</summary>
     public PublishedVariant? VariantFor(string address)
     {
@@ -228,6 +242,16 @@ public static class PublicationCompiler
                 issue.Message));
         }
 
+        // Un ajout (bannière, image retirée) utilise un modèle « sous la signature de chacun ».
+        foreach (SignatureRule addition in input.Rules.Where(r => SignatureRule.IsLive(r) && r.Layer == RuleLayer.Addition))
+        {
+            if (addition.TemplateId is { } id && input.Templates.TryGetValue(id, out SignatureTemplate? banner) && banner.Placement != TemplatePlacement.AppendToPersonal)
+            {
+                errors.Add(new PublicationIssue(PublicationIssueSeverity.Error, "Ajout « " + (string.IsNullOrWhiteSpace(addition.Name) ? addition.Id : addition.Name) + " »",
+                    "Un ajout sous la signature doit utiliser une bannière (« sous la signature de chacun »), pas une signature complète."));
+            }
+        }
+
         if (errors.Count > 0)
         {
             throw new PublicationException(errors);
@@ -249,20 +273,23 @@ public static class PublicationCompiler
         }
 
         var variants = new Dictionary<string, PublishedVariant>(StringComparer.Ordinal);
-        var variantByPersonAndTemplate = new Dictionary<(string PersonId, string TemplateId), string>();
+        var variantByPersonAndTemplate = new Dictionary<(string PersonId, string Templates), string>();
         var assignments = new List<PublishedAssignment>();
 
+        // Signature de l'organisation ou signature personnelle, puis ajouts (bannières) empilés : une variante.
         string? Variant(string personId, RuleDecision decision)
         {
-            if (decision.Action != RuleAction.ApplyTemplate || decision.TemplateId is null)
+            string? baseTemplate = decision.Action == RuleAction.ApplyTemplate ? decision.TemplateId : null;
+            List<string> additions = decision.Action == RuleAction.NoSignature ? [] : [.. decision.Additions.Select(a => a.TemplateId)];
+            if (decision.Action == RuleAction.NoSignature || (baseTemplate is null && additions.Count == 0))
             {
                 return null;
             }
 
-            var key = (personId, decision.TemplateId);
+            var key = (personId, (baseTemplate ?? string.Empty) + "\n" + string.Join("\n", additions));
             if (!variantByPersonAndTemplate.TryGetValue(key, out string? id))
             {
-                id = RenderVariant(input, decision.TemplateId, personId, profiles, variants, warnings);
+                id = RenderVariant(input, baseTemplate, additions, personId, profiles, variants, warnings);
                 variantByPersonAndTemplate[key] = id;
             }
 
@@ -286,8 +313,9 @@ public static class PublicationCompiler
                 }
 
                 DateTimeOffset? until = i + 1 < segments.Count ? LocalMidnight(segments[i + 1].Start, zone) : null;
-                periods.Add(new PublishedPeriod(LocalMidnight(segments[i].Start, zone), until, later.Decision.RuleId, later.Decision.Action,
-                    later.Decision.Lock, later.Decision.TemplateId, Variant(later.PersonId, later.Decision)));
+                string? laterVariant = Variant(later.PersonId, later.Decision);
+                periods.Add(new PublishedPeriod(LocalMidnight(segments[i].Start, zone), until, later.Decision.RuleId, PackageAction(later.Decision, laterVariant),
+                    later.Decision.Lock, PackageTemplate(later.Decision, laterVariant), laterVariant));
                 scheduled.Add(segments[i].Start);
                 if (i + 1 < segments.Count)
                 {
@@ -295,14 +323,15 @@ public static class PublicationCompiler
                 }
             }
 
+            string? variant = Variant(assignment.PersonId, decision);
             assignments.Add(new PublishedAssignment(
                 assignment.Address,
                 assignment.PersonId,
                 decision.RuleId,
-                decision.Action,
+                PackageAction(decision, variant),
                 decision.Lock,
-                decision.TemplateId,
-                Variant(assignment.PersonId, decision))
+                PackageTemplate(decision, variant),
+                variant)
             {
                 Periods = periods.Count > 0 ? periods : null,
             });
@@ -329,8 +358,21 @@ public static class PublicationCompiler
             warnings,
             compiled.SkippedPersons,
             [.. scheduled],
-            assets);
+            assets)
+        {
+            Decisions = compiled.Assignments.ToDictionary(a => a.Address, a => a.Decision, StringComparer.OrdinalIgnoreCase),
+        };
     }
+
+    // Format du paquet inchangé pour les postes et la passerelle : « garder sa signature » devient « aucune signature »
+    // sans ajout, ou un complément (signature personnelle + ajouts) avec.
+    private static RuleAction PackageAction(RuleDecision decision, string? variant) =>
+        decision.Action == RuleAction.KeepPersonal ? (variant is null ? RuleAction.NoSignature : RuleAction.ApplyTemplate) : decision.Action;
+
+    private static string? PackageTemplate(RuleDecision decision, string? variant) =>
+        variant is null ? (decision.Action == RuleAction.ApplyTemplate ? decision.TemplateId : null)
+        : decision.Action == RuleAction.ApplyTemplate ? decision.TemplateId
+        : decision.Additions.Count > 0 ? decision.Additions[0].TemplateId : null;
 
     private static DateTimeOffset LocalMidnight(DateOnly date, TimeZoneInfo zone)
     {
@@ -364,23 +406,32 @@ public static class PublicationCompiler
 
     private static string RenderVariant(
         PublicationInput input,
-        string templateId,
+        string? baseTemplateId,
+        List<string> additionIds,
         string personId,
         Dictionary<string, SignatureProfile> profiles,
         Dictionary<string, PublishedVariant> variants,
         List<PublicationIssue> warnings)
     {
         SignatureProfile profile = profiles.TryGetValue(personId, out SignatureProfile? found) ? found : new SignatureProfile();
-        RenderedSignature rendered = SignatureRenderer.Render(input.Templates[templateId], profile);
+        List<string> templateIds = [.. (baseTemplateId is null ? [] : new[] { baseTemplateId }), .. additionIds];
+        List<SignatureTemplate> templates = [.. templateIds.Select(t => input.Templates[t])];
+        var parts = templates.Select(t => SignatureRenderer.Render(t, profile)).ToList();
+        RenderedSignature rendered = SignatureRenderer.Concat(parts);
         foreach (RenderIssue warning in rendered.Warnings)
         {
             warnings.Add(new PublicationIssue(PublicationIssueSeverity.Warning, "Personne " + personId, warning.Location + " : " + warning.Message));
         }
 
-        SignatureTemplate template = input.Templates[templateId];
-        bool complement = template.Placement == TemplatePlacement.AppendToPersonal;
-        List<string>? removed = complement && template.RemoveImages is { Count: > 0 } r ? [.. r.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)] : null;
-        string id = VariantId(templateId, rendered, complement, removed);
+        // Complément : sous la signature personnelle (aucune signature de l'organisation, ou modèle « sous la signature
+        // de chacun ») ; images à retirer de toutes les couches. Sous une signature de l'organisation : signature complète.
+        bool complement = baseTemplateId is null || templates[0].Placement == TemplatePlacement.AppendToPersonal;
+        List<string> removedAll = complement
+            ? [.. templates.Where(t => t.Placement == TemplatePlacement.AppendToPersonal).SelectMany(t => t.RemoveImages ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]
+            : [];
+        List<string>? removed = removedAll.Count > 0 ? removedAll : null;
+        string templateId = templateIds[0];
+        string id = VariantId(string.Join("+", templateIds), rendered, complement, removed);
         if (!variants.ContainsKey(id))
         {
             variants[id] = new PublishedVariant(
@@ -393,6 +444,7 @@ public static class PublicationCompiler
             {
                 Placement = complement ? PublishedVariant.AppendToPersonal : null,
                 RemoveImages = removed,
+                Additions = additionIds.Count > 0 ? [.. additionIds] : null,
             };
         }
 
