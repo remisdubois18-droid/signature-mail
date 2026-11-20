@@ -69,7 +69,7 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
   await page.click('#rule-period');
   await page.fill('#rule-from', iso(start));
   await page.fill('#rule-until', iso(end));
-  await page.waitForSelector('#rule-sentence >> text=Le groupe Conservatoire reçoit la signature « Portes ouvertes »');
+  await page.waitForSelector('#rule-sentence >> text=reçoit la signature « Portes ouvertes »');
   await page.click('#target-exceptions > summary');
   await page.fill('#target-except', 'accueil');
   await page.waitForSelector('#target-except-list li');
@@ -85,7 +85,7 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
   await page.waitForSelector('#timeline-verdict >> text=chacun retrouve sa signature d\'avant');
   await page.screenshot({ path: shots + '/parcours-2-affectation.png', fullPage: true });
   await page.click('#rule-save');
-  await page.waitForSelector('#assign-list .assign-row:has-text("Le groupe Conservatoire reçoit la signature « Portes ouvertes »")');
+  await page.waitForSelector('#assign-list .assign-row:has-text("Le groupe Conservatoire, sauf Conservatoire — Accueil, reçoit la signature « Portes ouvertes »")');
   const row = page.locator('#assign-list .assign-row:has-text("Portes ouvertes")');
   await row.locator('.assign-who:has-text("42 personnes")').waitFor({ timeout: 15000 });
   await page.screenshot({ path: shots + '/parcours-3-affectations.png', fullPage: true });

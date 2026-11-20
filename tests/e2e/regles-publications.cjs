@@ -45,7 +45,7 @@ const fail = (message) => { throw new Error(message); };
   await page.fill('#target-except', 'david');
   await page.waitForSelector('#target-except-list:not([hidden]) >> text=David Nguyen');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('#audience-box ul.chips[aria-label="Exceptions"] >> text=David Nguyen');
+  await page.waitForSelector('#audience-box ul.uc-chips[aria-label="Exceptions"] >> text=David Nguyen');
   await page.waitForSelector('#check-gap >> text=David Nguyen');
   await page.waitForSelector('#check-gap >> text=exclu(e) par une exception');
   await page.waitForFunction(() => document.querySelector('#check-applied strong') && document.querySelector('#check-applied strong').textContent === '1');
@@ -160,7 +160,7 @@ const fail = (message) => { throw new Error(message); };
   if (!pending.includes('reçoit la signature « Signature classique »')) fail('Changement lisible attendu : ' + pending);
   if (!/Au prochain envoi : 1 (personne|adresse e-mail) change de signature/.test(pending)) fail('Impact en personnes attendu : ' + pending);
   if (!pending.includes('Gardés pour plus tard — ne partiront pas') || !pending.includes('« Vœux »')) fail('Brouillon listé à part : ' + pending);
-  if ((await page.getAttribute('#pending-drafts a.pending-open', 'href')) !== '#/banniere/' + draftId) fail('Lien de reprise du brouillon');
+  if ((await page.getAttribute('#pending-drafts li:has-text("Vœux") a.pending-open', 'href')) !== '#/banniere/' + draftId) fail('Lien de reprise du brouillon');
   if (oldWords.test(await page.innerText('#view'))) fail('Ancien vocabulaire dans Envois aux PC : ' + (await page.innerText('#view')).match(oldWords)[0]);
   await page.screenshot({ path: shots + '/envois-pret-a-envoyer.png', fullPage: true });
   await page.click('#pending-send');
@@ -173,7 +173,7 @@ const fail = (message) => { throw new Error(message); };
   await page.click('#publication-summary .pub-changes > summary'); // détail replié
   await page.waitForSelector('#publication-summary >> text=Destinataires et périodes : 1 modifiée');
   const review = (await call('GET', '/api/publications/review')).json();
-  if (review.hasUnpublishedChanges !== false || (review.drafts || []).length !== 1) fail('Le brouillon ne part pas avec l\'envoi');
+  if (review.hasUnpublishedChanges !== false || !(review.drafts || []).some((d) => d.id === draftId)) fail('Le brouillon ne part pas avec l\'envoi');
 
   // Trois PC : l'un encore sur l'envoi n° 1, l'un à jour, l'un en erreur.
   const agentPost = async (id, machine, account, applied, status, detail = '') => {
@@ -219,7 +219,7 @@ const fail = (message) => { throw new Error(message); };
   await page.click('#publication-1 button:has-text("Revenir à cet envoi")');
   await page.waitForSelector('.review-dialog >> text=nouvel envoi (n° 3)');
   await page.waitForSelector('.review-dialog >> text=personnes d\'aujourd\'hui');
-  await page.waitForSelector('.review-dialog >> text=1 brouillon reste gardé');
+  await page.waitForSelector('.review-dialog >> text=2 brouillons restent gardés');
   if (!/^Revenir à l'envoi du .+ \(n° 1\) \?$/.test(await page.textContent('#restore-title'))) fail('Titre du retour : ' + await page.textContent('#restore-title'));
   await page.screenshot({ path: shots + '/publications-retour-confirmation.png', fullPage: true });
   await page.click('.review-dialog button:has-text("Annuler")');

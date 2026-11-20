@@ -148,8 +148,10 @@ const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 // « Tout le personnel garde sa propre signature. »  « Le groupe Comptes techniques ne reçoit aucune signature. »
 export function ruleSentence(rule, { tag = 'p', className = 'rule-sentence', id } = {}) {
   const period = periodText(rule.validFrom, rule.validUntil);
-  const tail = period ? ' ' + period + '.' : '.';
-  const who = audienceText(rule);
+  // « …, sauf Conservatoire — Accueil, reçoit… » : l'exception est encadrée de virgules.
+  const except = (rule.exclusions || []).length > 0;
+  const tail = period ? (except && rule.layer === 'Addition' ? ', ' : ' ') + period + '.' : '.';
+  const who = audienceText(rule) + (except && rule.layer !== 'Addition' ? ',' : '');
   if (rule.layer === 'Addition') {
     const t = templateOf(rule.templateId);
     const blocks = t ? (typeof t.blocks === 'number' ? t.blocks : (t.blocks || []).length) : 0;

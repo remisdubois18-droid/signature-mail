@@ -185,7 +185,7 @@ const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() +
   if (await page.locator('#draft-list .assign-row:has-text("Le groupe Conservatoire")').count()) fail('Le brouillon repris ne doit plus être dans « Brouillons »');
   const row = page.locator('#assign-list .assign-row.recent');
   const sentence = await row.locator('.assign-sentence').innerText();
-  if (!/^Le groupe Conservatoire, sauf Accueil du conservatoire reçoit la signature « Portes ouvertes » du .+ inclus\.$/.test(sentence)) fail('Phrase inattendue : ' + sentence);
+  if (!/^Le groupe Conservatoire, sauf Accueil du conservatoire, reçoit la signature « Portes ouvertes » du .+ inclus\.$/.test(sentence)) fail('Phrase inattendue : ' + sentence);
   await row.locator('.assign-who:has-text("42 personnes pendant la campagne")').waitFor();
   const meta = await row.locator('.assign-sub').innerText();
   if (!meta.includes('1 exception') || !meta.includes('Prête à envoyer')) fail('Ligne de détail inattendue : ' + meta);
