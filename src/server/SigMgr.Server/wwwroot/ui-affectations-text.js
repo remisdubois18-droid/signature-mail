@@ -23,11 +23,10 @@ export function autoName(rule) {
   let who;
   if (!targets.length || targets.some((t) => t.kind === 'All')) who = 'tout le personnel';
   else if (!targets.some((t) => t.value)) who = '';
-  else if (targets.length === 1) {
-    const t = targets[0];
-    if (t.kind === 'Group') who = t.value || '';
-    else { const p = personByKey(t.value); who = p ? personName(p) : (t.value || ''); }
-  } else who = plural(targets.length, 'destinataire', 'destinataires');
+  else {
+    const names = targets.filter((t) => t.value).map((t) => { if (t.kind === 'Group') return t.value; const p = personByKey(t.value); return p ? personName(p) : t.value; });
+    who = names.length > 3 ? plural(names.length, 'destinataire', 'destinataires') : names.length > 1 ? names.slice(0, -1).join(', ') + ' et ' + names[names.length - 1] : names[0];
+  }
   return [sig, who].filter(Boolean).join(' — ');
 }
 

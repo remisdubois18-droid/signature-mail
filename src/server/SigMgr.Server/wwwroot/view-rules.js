@@ -218,11 +218,16 @@ async function renderList(main, params) {
   }
 
   // Ligne secondaire : état, nom (s'il n'est pas déjà dans la phrase), exceptions, « modifiable par la personne ».
-  function subLine(rule, st, { isDefault, sentenceText, stamp } = {}) {
+  // Le nom n'est montré que s'il apporte quelque chose : « Direction » sous « Le groupe Direction reçoit… » serait un doublon.
+  function nameAdds(rule, sentenceText) {
     const fold = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     const words = (t) => fold(t).split(/[^a-z0-9]+/).filter(Boolean);
     const said = new Set(words(sentenceText));
-    const nameShown = !words(ruleLabel(rule)).every((w) => said.has(w));
+    return !words(ruleLabel(rule)).every((w) => said.has(w));
+  }
+
+  function subLine(rule, st, { isDefault, sentenceText, stamp } = {}) {
+    const nameShown = nameAdds(rule, sentenceText);
     const items = [];
     if (nameShown) items.push(h('span', { class: 'assign-name', text: ruleLabel(rule) }));
     const exceptions = (rule.exclusions || []).length;
@@ -352,8 +357,9 @@ async function renderList(main, params) {
     return rowShell(rule, 'draft-row state-brouillon', [
       h('span', { class: 'assign-rank banner-icon', 'aria-hidden': 'true' }, icon('draft')),
       h('div', { class: 'assign-main' }, phrase,
-        h('p', { class: 'assign-sub' }, stateBadge('brouillon'), h('span', { class: 'draft-kind', text: what }), stamp ? [h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }), h('span', { class: 'assign-stamp', text: stamp.charAt(0).toUpperCase() + stamp.slice(1) })] : null,
-          h('span', { class: 'assign-name', hidden: true, text: ruleLabel(rule) }))),
+        h('p', { class: 'assign-sub' }, stateBadge('brouillon'), h('span', { class: 'draft-kind', text: what }),
+          nameAdds(rule, phrase.textContent) ? [h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }), h('span', { class: 'assign-name', text: ruleLabel(rule) })] : h('span', { class: 'assign-name', hidden: true, text: ruleLabel(rule) }),
+          stamp ? [h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }), h('span', { class: 'assign-stamp', text: stamp.charAt(0).toUpperCase() + stamp.slice(1) })] : null)),
       travauxWho(rule, { draft: true }),
       h('div', { class: 'assign-actions' },
         contextLink({ href: editHref(rule, kind), text: 'Reprendre', className: 'btn-link', attrs: { 'aria-label': 'Reprendre le brouillon « ' + ruleLabel(rule) + ' »' } }),
@@ -610,7 +616,6 @@ async function renderForm(main, params) {
         input.addEventListener('change', () => { draft.lock = value; changed(); });
         return h('label', { class: 'sig-choice', for: input.id }, input, h('span', { class: 'choice-text' }, h('strong', { text: label }), h('span', { class: 'muted small-text', text: hint })));
       }));
-    lockBox.hidden = draft.action !== 'ApplyTemplate';
   }
   const advancedSummary = h('span', { class: 'advanced-values' });
   const drawAdvancedSummary = () => {
@@ -706,7 +711,7 @@ async function renderForm(main, params) {
     sentenceBox.replaceChildren(ruleSentence(draft, { className: 'assign-sentence rule-sentence big' }));
     drawTemplateLink();
     drawAdvancedSummary();
-    drawLock();
+    lockBox.hidden = draft.action !== 'ApplyTemplate';
     main.querySelectorAll('.sig-choice').forEach((label) => { const input = label.querySelector('input'); if (input) label.classList.toggle('checked', input.checked); });
     if (problemsBox.childElementCount) showProblems(validate(true), false);
     if (dirty()) document.body.dataset.unsaved = '1'; else delete document.body.dataset.unsaved;

@@ -233,7 +233,7 @@ export async function renderCampagne(main, detail, params) {
   main.replaceChildren(h('div', { class: 'dest-screen stack campagne' },
     h('div', { class: 'page-head' },
       h('div', { class: 'page-head-text' }, back,
-        h('p', { class: 'campagne-kind small-text muted' }, icon(isImage ? 'image' : banner ? 'banner' : 'calendar'), h('span', { text: banner ? (isImage ? 'Image retirée de la signature' : 'Bannière ajoutée sous la signature') : 'Signature avec des dates' })),
+        h('p', { class: 'campagne-kind small-text muted' }, icon(isImage ? 'image' : banner ? 'banner' : 'calendar'), h('span', { text: banner ? (isImage ? 'Image retirée de la signature' : 'Bannière ajoutée sous la signature') : rule.validFrom || rule.validUntil ? 'Signature avec des dates' : 'Signature de chacun' })),
         h('h1', {}, h('span', { text: ruleLabel(rule) }), ' ', stateBadge(st)),
         ruleSentence(rule, { className: 'rule-sentence big', id: 'campagne-sentence' })),
       h('div', { class: 'row page-actions' }, primary)),
