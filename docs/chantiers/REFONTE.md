@@ -67,9 +67,9 @@ En-tête : pastille « 3 changements prêts » / « Tout est envoyé » (cliquab
 | `#/home` | Accueil : « Que souhaitez-vous faire ? », recherche d'une personne, « En cours », « Dernier envoi » | principal |
 | `#/banniere`, `#/banniere/<id>` | Assistant « Ajouter une bannière » (création, reprise d'un brouillon, modification) | principal |
 | `#/image`, `#/image/<id>` | Assistant « Retirer ou remplacer une image » | principal |
-| `#/campagne/<id>` | Fiche d'une campagne (bannière ou signature à dates) : résumé, avant / pendant / après, Reprendre, Dupliquer, Prolonger, Arrêter | principal |
+| `#/campagne/<id>` | Fiche d'une campagne (bannière ou signature à dates) : résumé, avant / pendant / après, Reprendre, Dupliquer, Prolonger, Arrêter | **R2** |
 | `#/templates`, `#/templates/<id>` | Signatures et bannières (catalogue, création, éditeur) | **R1** |
-| `#/rules` (+ `?regle=<id>`, formulaire) , `#/result` | Destinataires et périodes ; « Signature de chacun » (tableau) | **R2** |
+| `#/rules` (+ `?regle=<id>`, `?nouvelle=1&modele=<id>` formulaire prérempli), `#/result` | Destinataires et périodes ; « Signature de chacun » (tableau) | **R2** |
 | `#/directory` (+ `?personne=`) | Personnes et services | **R3** |
 | `#/publications(/<n>)` | Envois aux PC (prêt à envoyer, historique, suivi) | **R3** |
 | `#/agents(/<id>)` | PC équipés | **R3** |
@@ -107,9 +107,9 @@ Besoin d'une brique commune nouvelle : la noter dans le rapport (le principal l'
 
 | Chantier | Fichiers (seul à les modifier) | Parcours à garder ou réécrire |
 |---|---|---|
-| Principal | `core.js`, `app.js`, `index.html`, `app.css`, `ui-commun.js`, `view-home.*`, `view-publish.js`, `view-banniere.*`, `view-campagne.*`, `view-settings.*`, `view-login.*`, `view-admins.*`, `view-simulator.*`, serveur C# | `admin-ux`, `console-smoke`, `console-partagee`, `ux-parcours-complet`, nouveaux `refonte-*.cjs` |
+| Principal | `core.js`, `app.js`, `index.html`, `app.css`, `ui-commun.js`, `view-home.*`, `view-publish.js`, `view-banniere.*`, `view-settings.*`, `view-login.*`, `view-admins.*`, `view-simulator.*`, serveur C# | `admin-ux`, `console-smoke`, `console-partagee`, `ux-parcours-complet`, nouveaux `refonte-*.cjs` |
 | R1 Signatures et bannières | `view-templates.*`, `ui-modeles-*.js` | `ux-modeles`, `editeur`, `ux-complement` |
-| R2 Destinataires et périodes | `view-rules.*`, `view-result.*`, `ui-affectations-*.js` | `ux-affectations`, `regles-publications` (partie destinataires) |
+| R2 Destinataires et périodes | `view-rules.*`, `view-result.*`, `ui-affectations-*.js`, `view-campagne.*` (nouveau) | `ux-affectations`, `regles-publications` (partie destinataires) |
 | R3 Personnes, envois, PC | `view-directory.*`, `ui-annuaire-*.js`, `view-publications.*`, `view-agents.*` | `ux-annuaire`, `annuaire-ad`, `postes`, `regles-publications` (partie envois) |
 
 Une modification serveur nécessaire à un chantier : la décrire dans le rapport (le principal la fait), sauf petite
@@ -120,3 +120,7 @@ Conventions : JavaScript natif, `h()` (jamais `innerHTML` avec des données), ap
 ports libres (`E2E_PORT`). Commits en français dans la branche du chantier, terminés par les deux lignes d'attribution
 habituelles ; pas de push. Rapport `docs/chantiers/refonte-<chantier>.md` : avant / après par écran, sélecteurs changés,
 besoins hors périmètre, captures (bloc-notes, dossier du chantier).
+
+Inscription d'un écran nouveau (ex. `view-campagne.js`) : le chantier exporte `renderCampagne(main, detail, params)` et
+le note dans son rapport ; le principal l'ajoute dans `app.js` et `index.html` à la fusion (dans la copie du chantier,
+l'ajouter localement pour tester est permis — ces deux lignes seront reprises telles quelles).
