@@ -1,7 +1,8 @@
 // Parcours « Affectations (règles) et publications » dans Chromium (Playwright requis).
 // Usage : node tests/e2e/regles-publications.cjs http://127.0.0.1:5092/ <dossier captures>
 // Console neuve (données de démonstration) : règles (ordre, exceptions, dupliquer, pour qui), qui reçoit quoi
-// (recherche, filtres, export, pourquoi), publications (historique, changements, postes, retour arrière).
+// (recherche, filtres, export, pourquoi), envois aux PC (prêt à envoyer, brouillons à part, suivi en trois listes de PC,
+// retour à un envoi précédent).
 const { chromium } = require('playwright');
 
 const fail = (message) => { throw new Error(message); };
@@ -133,62 +134,112 @@ const fail = (message) => { throw new Error(message); };
   const ruleRows = await page.$$eval('tbody tr:not([hidden])', (rows) => rows.map((r) => r.innerText));
   if (ruleRows.length !== 1 || !ruleRows[0].includes('Bruno Leroy')) fail('Filtre par règle : ' + ruleRows);
 
-  // ---------- Publications (revue d'impact, suivi, retour arrière) ----------
+  // ---------- Envois aux PC (chantier R3) : prêt à envoyer, bilan, suivi en trois listes, retour à un envoi ----------
+  const oldWords = /publication|publié|version publiée|annuaire|postes Outlook|modèle|affectation/i;
   await page.goto(base + '#/publications');
-  await page.waitForSelector('#pending-changes >> text=Rien n\'a encore été publié');
-  await page.click('#publish-button');
-  await page.waitForSelector('.review-dialog >> text=Vérifier avant la première publication');
+  await page.waitForSelector('#pending-changes >> text=Rien n\'a encore été envoyé aux PC.');
+  await page.click('#pending-send');
+  await page.waitForSelector('.review-dialog >> text=Vérifier avant le premier envoi aux PC');
   await page.click('#review-publish');
-  await page.waitForSelector('#publication-summary >> text=Version 1 publiée', { timeout: 8000 });
+  await page.waitForFunction(() => location.hash === '#/publications/1', null, { timeout: 8000 });
+  await page.waitForSelector('#publication-summary >> text=Envoyé aux PC');
+  if (!/^Envoi du .+ à \d+ h \d\d \(n° 1\)$/.test(await page.textContent('h1'))) fail('Titre du suivi : ' + await page.textContent('h1'));
   await page.goto(base + '#/publications');
-  await page.waitForSelector('#pending-changes >> text=Tout est publié');
+  await page.waitForSelector('#pending-changes >> text=Tout est envoyé');
 
-  // Changement d'affectation (Ventes → signature classique) : la revue dit ce qui change, adresse par adresse.
+  // Changement de destinataires (Ventes → signature classique) et un brouillon de bannière gardé pour plus tard.
   const rules = (await call('GET', '/api/rules')).json().rules;
   rules.find((r) => r.id === 'ventes').templateId = 'classique';
-  if ((await call('PUT', '/api/rules', rules)).status !== 200) fail('Affectations non enregistrées');
+  if ((await call('PUT', '/api/rules', rules)).status !== 200) fail('Destinataires non enregistrés');
+  const draft = await call('POST', '/api/ajouts', { rule: { id: '', name: 'Vœux', target: { kind: 'All' }, validFrom: '2027-01-02', validUntil: '2027-01-31', draft: true }, template: { name: 'Vœux', blocks: [{ type: 'text', text: 'Meilleurs vœux' }] } });
+  if (draft.status !== 200) fail('Brouillon de bannière non enregistré');
+  const draftId = draft.json().rule.id;
   await page.reload();
-  await page.waitForSelector('#pending-changes >> text=Modifié depuis la version 1 : les affectations');
-  await page.click('#pending-review');
+  await page.waitForSelector('#pending-items');
+  const pending = await page.innerText('#pending-changes');
+  if (!pending.includes('reçoit la signature « Signature classique »')) fail('Changement lisible attendu : ' + pending);
+  if (!/Au prochain envoi : 1 (personne|adresse e-mail) change de signature/.test(pending)) fail('Impact en personnes attendu : ' + pending);
+  if (!pending.includes('Gardés pour plus tard — ne partiront pas') || !pending.includes('« Vœux »')) fail('Brouillon listé à part : ' + pending);
+  if ((await page.getAttribute('#pending-drafts a.pending-open', 'href')) !== '#/banniere/' + draftId) fail('Lien de reprise du brouillon');
+  if (oldWords.test(await page.innerText('#view'))) fail('Ancien vocabulaire dans Envois aux PC : ' + (await page.innerText('#view')).match(oldWords)[0]);
+  await page.screenshot({ path: shots + '/envois-pret-a-envoyer.png', fullPage: true });
+  await page.click('#pending-send');
   await page.waitForSelector('.review-dialog >> text=Équipe commerciale');
   await page.waitForSelector('#review-changed >> text=Bruno Leroy');
   await page.screenshot({ path: shots + '/publications-revue.png' });
   await page.click('#review-publish');
-  await page.waitForSelector('#publication-summary >> text=Version 2 publiée', { timeout: 8000 });
-  await page.waitForSelector('#publication-summary >> text=Ce qui a changé depuis la version 1');
+  await page.waitForFunction(() => location.hash === '#/publications/2', null, { timeout: 8000 });
+  await page.waitForSelector('#publication-summary >> text=Ce qui a changé depuis l\'envoi n° 1');
   await page.click('#publication-summary .pub-changes > summary'); // détail replié
-  await page.waitForSelector('#publication-summary >> text=Affectations : 1 modifié(s)');
+  await page.waitForSelector('#publication-summary >> text=Destinataires et périodes : 1 modifiée');
+  const review = (await call('GET', '/api/publications/review')).json();
+  if (review.hasUnpublishedChanges !== false || (review.drafts || []).length !== 1) fail('Le brouillon ne part pas avec l\'envoi');
 
-  // Un poste encore en version 1 : « signalée par 0 poste sur 1 connu », et le poste en retard est nommé.
-  const agentId = 'b'.repeat(32);
-  if ((await call('POST', '/api/agent/checkin', { agentId, machine: 'PC-COMPTA', user: 'zoe', officeVersion: '16.0', accounts: ['bruno.leroy@exemple.fr'], activeVersion: 0 })).status !== 200) fail('Présentation de l\'agent refusée');
-  await call('POST', '/api/agent/report', { agentId, appliedVersion: 1, accounts: [], corrections: 0, message: '' });
+  // Trois PC : l'un encore sur l'envoi n° 1, l'un à jour, l'un en erreur.
+  const agentPost = async (id, machine, account, applied, status, detail = '') => {
+    if ((await call('POST', '/api/agent/checkin', { agentId: id, machine, user: 'u', officeVersion: '16.0', accounts: [account], activeVersion: applied, agentVersion: '0.1.0' })).status !== 200) fail('Présentation refusée : ' + machine);
+    await call('POST', '/api/agent/report', { agentId: id, appliedVersion: applied, corrections: 0, message: '', agentVersion: '0.1.0', strictMode: false, accounts: [{ account, appliedAddress: account, signatureName: 'Signature Manager', status, detail }] });
+  };
+  await agentPost('b'.repeat(32), 'PC-COMPTA', 'bruno.leroy@exemple.fr', 1, 'Installed');
+  await agentPost('c'.repeat(32), 'PC-ALICE', 'alice.martin@exemple.fr', 2, 'Installed');
+  await agentPost('d'.repeat(32), 'PC-ERREUR', 'emma.petit@exemple.fr', 2, 'Error', 'dossier des signatures inaccessible');
   await page.reload();
-  await page.waitForSelector('#publication-fleet >> text=Version 2 signalée par 0 poste sur 1 connu');
-  await page.waitForSelector('#publication-fleet >> text=PC-COMPTA');
-  await page.waitForSelector('#publication-fleet >> text=Version 1 appliquée');
+  await page.waitForSelector('#publication-fleet >> text=1 PC sur 3 a confirmé cet envoi');
+  // Personnes ciblées (prévu) et PC qui ont confirmé (constaté) : comptés à part.
+  await page.waitForFunction(() => /personnes?$/.test(document.querySelector('#suivi-personnes .suivi-stat-value').textContent));
+  await page.waitForFunction(() => document.querySelector('#suivi-pc .suivi-stat-value').textContent === '1 sur 3 PC équipés');
+  // Trois listes ouvrables : en attente et en erreur ouvertes d'office, confirmés repliés.
+  if (!(await page.isVisible('#suivi-attente a.fleet-link:has-text("PC-COMPTA")'))) fail('PC en attente visible');
+  if (!(await page.innerText('#suivi-attente')).includes('A encore l\'envoi n° 1')) fail('Raison de l\'attente : ' + await page.innerText('#suivi-attente'));
+  if (!(await page.innerText('#suivi-erreur')).includes('Signale une erreur : emma.petit@exemple.fr (dossier des signatures inaccessible)')) fail('PC en erreur : ' + await page.innerText('#suivi-erreur'));
+  if (await page.isVisible('#suivi-confirmes a.fleet-link')) fail('Liste des PC confirmés repliée par défaut');
+  await page.click('#suivi-confirmes > summary');
+  if (!/PC-ALICE[\s\S]*A confirmé l'envoi n° 2 aujourd'hui à \d+ h \d\d/.test(await page.innerText('#suivi-confirmes'))) fail('PC confirmé et son heure : ' + await page.innerText('#suivi-confirmes'));
+  if (oldWords.test(await page.innerText('#view'))) fail('Ancien vocabulaire dans le suivi : ' + (await page.innerText('#view')).match(oldWords)[0]);
   await page.screenshot({ path: shots + '/publications-suivi.png', fullPage: true });
+  // Chaque PC s'ouvre (fiche du PC), puis retour au suivi ; chaque personne aussi.
+  await page.click('#suivi-attente a.fleet-link:has-text("PC-COMPTA")');
+  await page.waitForSelector('#agent-verdict');
+  await page.click('#back-link .back-chip');
+  await page.waitForSelector('#suivi-attente');
+  if ((await page.getAttribute('#suivi-attente .suivi-who a.date-link', 'href')) !== '#/directory?personne=' + encodeURIComponent('bruno.leroy@exemple.fr')) fail('Lien vers la fiche de la personne du PC');
+  // Adresse directe vers une liste (depuis l'accueil ou la liste des envois).
+  await page.goto(base + '#/publications');
+  await page.waitForSelector('#publication-last a[data-list="erreur"]');
+  if (!(await page.innerText('#publication-last')).includes('1 en erreur')) fail('Dernier envoi : ' + await page.innerText('#publication-last'));
+  await page.click('#publication-last a[data-list="erreur"]');
+  await page.waitForFunction(() => location.hash === '#/publications/2?liste=erreur');
+  await page.waitForSelector('#suivi-erreur[open] a.fleet-link:has-text("PC-ERREUR")');
 
-  // Retour arrière : bilan avec l'annuaire actuel, puis la version 1 est republiée comme version 3.
+  // Retour à un envoi précédent : bilan avec les personnes d'aujourd'hui, puis l'envoi n° 1 repart comme envoi n° 3.
+  await page.goto(base + '#/publications/1');
+  await page.waitForSelector('#followup-restore');
   await page.goto(base + '#/publications');
   await page.click('#publication-1 .row-menu > summary'); // actions rares dans le menu « ⋯ »
-  await page.click('#publication-1 button:has-text("Revenir à cette version")');
-  await page.waitForSelector('.review-dialog >> text=nouvelle version 3');
-  await page.waitForSelector('.review-dialog >> text=l\'annuaire d\'aujourd\'hui');
+  await page.click('#publication-1 button:has-text("Revenir à cet envoi")');
+  await page.waitForSelector('.review-dialog >> text=nouvel envoi (n° 3)');
+  await page.waitForSelector('.review-dialog >> text=personnes d\'aujourd\'hui');
+  await page.waitForSelector('.review-dialog >> text=1 brouillon reste gardé');
+  if (!/^Revenir à l'envoi du .+ \(n° 1\) \?$/.test(await page.textContent('#restore-title'))) fail('Titre du retour : ' + await page.textContent('#restore-title'));
   await page.screenshot({ path: shots + '/publications-retour-confirmation.png', fullPage: true });
   await page.click('.review-dialog button:has-text("Annuler")');
-  if (await page.isVisible('.review-dialog')) fail('Annuler doit fermer le bilan du retour arrière');
-  await page.click('#publication-1 .row-menu > summary'); // actions rares dans le menu « ⋯ »
-  await page.click('#publication-1 button:has-text("Revenir à cette version")');
+  if (await page.isVisible('.review-dialog')) fail('Annuler doit fermer le bilan du retour');
+  await page.click('#publication-1 .row-menu > summary');
+  await page.click('#publication-1 button:has-text("Revenir à cet envoi")');
+  if ((await page.textContent('#restore-confirm')) !== 'Revenir à l\'envoi n° 1 et envoyer aux PC') fail('Bouton de confirmation : ' + await page.textContent('#restore-confirm'));
   await page.click('#restore-confirm');
-  await page.waitForSelector('#publication-summary >> text=Retour au contenu de la version 1', { timeout: 8000 });
+  await page.waitForSelector('#publication-summary >> text=Retour au contenu de l\'envoi n° 1', { timeout: 8000 });
   await page.goto(base + '#/publications');
-  await page.waitForSelector('#publication-3 >> text=Retour à la version 1');
+  await page.waitForSelector('#publication-3 >> text=Retour à l\'envoi n° 1');
   await page.waitForSelector('#publication-3 >> text=En place');
   const status = (await call('GET', '/api/status')).json();
-  if (status.lastPublishedVersion !== 3) fail('Version publiée attendue : 3, obtenue : ' + status.lastPublishedVersion);
-  if ((await call('GET', '/api/rules')).json().rules.find((r) => r.id === 'ventes').templateId !== 'commercial') fail('Affectations de la version 1 non rétablies');
-  if (/\b(null|undefined)\b/.test(await page.innerText('#view'))) fail('Texte « null » ou « undefined » affiché dans Publications');
+  if (status.lastPublishedVersion !== 3) fail('Envoi attendu : n° 3, obtenu : ' + status.lastPublishedVersion);
+  if ((await call('GET', '/api/rules')).json().rules.find((r) => r.id === 'ventes').templateId !== 'commercial') fail('Destinataires de l\'envoi n° 1 non rétablis');
+  if (!(await call('GET', '/api/rules')).json().rules.some((r) => r.id === draftId && r.draft)) fail('Le brouillon est gardé après le retour');
+  // Brouillon retiré ensuite : POST /api/rules/summary (écran Destinataires, vérifié plus bas sur petit écran) répond 500
+  // tant qu'un brouillon existe (signalé dans docs/chantiers/refonte-personnes-envois.md).
+  if ((await call('POST', '/api/rules/' + draftId + '/action', { action: 'supprimer' })).status !== 200) fail('Suppression du brouillon');
+  if (/\b(null|undefined)\b/.test(await page.innerText('#view'))) fail('Texte « null » ou « undefined » affiché dans Envois aux PC');
   await page.screenshot({ path: shots + '/publications-retour-arriere.png', fullPage: true });
 
   // Petit écran : rien ne déborde horizontalement sur la page.

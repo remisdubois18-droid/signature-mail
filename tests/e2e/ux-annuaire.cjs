@@ -1,8 +1,10 @@
-// Parcours UX de l'annuaire (chantiers UX Annuaire puis « Simple d'abord ») : annuaire de 3 000 personnes, recherche et
-// filtres reflétés dans l'adresse, menu « Plus » (importer, Active Directory, exporter) au clavier, fiche de consultation
-// (explication, aperçu, diffusion résumée en une ligne, détails prévu / publié / postes dépliés d'office en cas d'écart),
-// « Suivi indisponible », retour contextuel, formulaire (champs courants, « Plus d'informations » déplié par une erreur,
-// groupes, saisie conservée, enregistrement proposé avant de publier), aperçu d'import avec 80 désactivations
+// Parcours UX de « Personnes et services » (chantiers UX Annuaire, « Simple d'abord », puis refonte R3) : 3 000 personnes,
+// recherche par nom, adresse ou service (service proposé, Entrée ouvre la fiche), filtres reflétés dans l'adresse, menu
+// « Plus » (importer, Active Directory, exporter) au clavier, fiche de consultation (signature prévue avec sa bannière,
+// pourquoi en une phrase, coordonnées utilisées avec « Corriger » qui ouvre le champ, ce que dit son PC et ce qu'il faut
+// faire, détails prévu / envoyé / PC dépliés d'office en cas d'écart), « Suivi indisponible », retour contextuel,
+// adresse directe vers un champ du formulaire, formulaire (champs courants, « Plus d'informations » déplié par une erreur,
+// groupes, saisie conservée, enregistrement proposé avant d'envoyer aux PC), aperçu d'import avec 80 désactivations
 // consultables, tablette.
 // Usage : node tests/e2e/ux-annuaire.cjs <url-console> <dossier-captures>
 const { chromium } = require('playwright');
@@ -44,8 +46,11 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   const rules = (await call('GET', '/api/rules')).data.rules;
   rules.splice(rules.length - 1, 0, { id: '', name: 'Conservatoire', priority: 0, enabled: true, target: { kind: 'Group', value: 'Conservatoire' }, exclusions: [], action: 'ApplyTemplate', templateId: template.id, lock: 'Enforced' });
   rules.forEach((x, i) => { x.priority = i + 1; });
-  expect((await call('PUT', '/api/rules', rules)).status === 200, 'Affectation Conservatoire');
-  expect((await call('POST', '/api/publish')).status === 200, 'Publication');
+  expect((await call('PUT', '/api/rules', rules)).status === 200, 'Destinataires Conservatoire');
+  // Une bannière ajoutée sous la signature de tout le personnel, en place dès aujourd'hui.
+  const today = new Date().toISOString().slice(0, 10);
+  expect((await call('POST', '/api/ajouts', { rule: { id: '', name: 'Semaine de la mobilité', target: { kind: 'All' }, validFrom: today, draft: false }, template: { name: 'Semaine de la mobilité', blocks: [{ type: 'text', text: 'Venez à vélo !' }] } })).status === 200, 'Bannière');
+  expect((await call('POST', '/api/publish')).status === 200, 'Envoi aux PC');
   // Un poste qui a signalé le compte de Camille sans avoir encore appliqué de version.
   const agentId = 'c'.repeat(32);
   expect((await call('POST', '/api/agent/checkin', { agentId, machine: 'PC-CONSERVATOIRE-07', user: 'cmartin', officeVersion: '16.0', accounts: ['camille.martin@ville.example'], activeVersion: 0, agentVersion: '0.1.0' })).status === 200, 'Présentation du poste');
@@ -113,6 +118,26 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   expect(/45 personnes sur 3\s007/.test(await page.textContent('#dir-count')), 'Groupe Conservatoire : 45 personnes');
   expect((await page.textContent('#dir-filters')).includes('1'), 'Nombre de filtres actifs sur le bouton');
 
+  // Recherche par service : le service est proposé, un clic l'affiche en entier.
+  await page.click('.dir-chip');
+  await page.fill('#dir-search', 'conserv');
+  await page.waitForSelector('#dir-suggest button[data-kind="service"]:has-text("Service Conservatoire")');
+  await page.screenshot({ path: shots + '/ux-annuaire-recherche-service.png' });
+  await page.click('#dir-suggest button[data-kind="service"]');
+  await page.waitForFunction(() => location.hash.includes('service=Conservatoire'));
+  expect(/45 personnes sur 3\s007/.test(await page.textContent('#dir-count')), 'Service Conservatoire : 45 personnes');
+  expect(await page.inputValue('#dir-search') === '', 'La recherche laisse place au filtre du service');
+  // Va droit au but : une seule personne correspond → Entrée ouvre sa fiche.
+  await page.click('.dir-chip');
+  await page.fill('#dir-search', 'camille.martin@ville');
+  await page.waitForFunction(() => /^1 personne/.test(document.querySelector('#dir-count').textContent));
+  expect((await page.textContent('#dir-count')).includes('Entrée pour ouvrir sa fiche'), 'Indication « Entrée »');
+  await page.press('#dir-search', 'Enter');
+  await page.waitForSelector('#dir-explain');
+  expect((await page.textContent('h1')) === 'Camille Martin', 'Entrée : fiche de la seule personne trouvée');
+  await page.goto(base + '#/directory?groupe=Conservatoire');
+  await page.waitForSelector('.dir-table tbody tr');
+
   // Clavier : de la recherche jusqu'à la fiche, sans souris.
   await page.focus('#dir-search');
   await page.keyboard.press('Tab');
@@ -123,28 +148,55 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   await page.waitForSelector('#dir-explain');
   expect((await page.textContent('h1')).includes(focused), 'Entrée sur un nom ouvre sa fiche');
 
-  // Fiche de Camille : explication, aperçu, diffusion côte à côte.
+  // Fiche de Camille : signature prévue (avec sa bannière), pourquoi, coordonnées utilisées, ce que dit son PC.
   await page.goto(base + '#/directory?groupe=Conservatoire');
   await page.waitForSelector('.dir-table tbody tr');
   await page.click('.dir-table a.dir-name:has-text("Camille Martin")');
   await page.waitForSelector('#dir-explain .dir-explain-link');
+  expect((await page.textContent('#dir-sig-title')) === 'Signature prévue', 'Titre « Signature prévue »');
+  await page.waitForSelector('.dir-sheet-signature .dir-preview iframe');
   const explain = await page.textContent('#dir-explain');
-  expect(explain.includes('Camille Martin reçoit la signature « Conservatoire » car Camille fait partie du groupe « Conservatoire »'), 'Explication : ' + explain);
-  expect(explain.includes('est prioritaire sur « Tous les utilisateurs »'), 'Priorité expliquée');
-  // Poste en retard : la ligne « Diffusion » le dit et les détails s'ouvrent d'office.
+  expect(explain.includes('Pourquoi : Camille Martin reçoit la signature « Conservatoire » parce que Camille fait partie du groupe Conservatoire.'), 'Explication : ' + explain);
+  expect(explain.includes('la ligne « Conservatoire » est la première qui concerne Camille : elle passe avant « Tous les utilisateurs »'), 'Ordre expliqué : ' + explain);
+  expect((await page.textContent('#dir-banners')).includes('La bannière « Semaine de la mobilité » est ajoutée dessous'), 'Bannière ajoutée sous la signature');
+  // Coordonnées utilisées dans la signature, chacune avec « Corriger » ou « Ajouter » (champ ciblé du formulaire).
+  await page.waitForSelector('#dir-coordonnees .dir-coord[data-field="telephone"]');
+  expect((await page.textContent('#dir-coordonnees .dir-coord[data-field="telephone"]')).includes('+33 1 00 00 10 00'), 'Téléphone utilisé dans la signature');
+  expect((await page.getAttribute('#dir-coordonnees .dir-coord[data-field="telephone"] a.dir-fix', 'href')).includes('champ=telephone'), 'Corriger le téléphone : lien direct vers le champ');
+  expect((await page.textContent('#dir-coordonnees .dir-coord[data-field="mobile"]')).includes('vide : n\'apparaît pas dans sa signature'), 'Mobile vide expliqué');
+  // PC en retard : la ligne d'état le dit, la carte « Sur son PC » explique et dit quoi faire ; détails ouverts d'office.
   await page.waitForSelector('.dir-postes-table');
-  expect((await page.textContent('#dir-diffusion-line')).includes('Son poste Outlook n\'a pas encore la version 1 publiée'), 'Ligne de diffusion : ' + await page.textContent('#dir-diffusion-line'));
+  expect((await page.textContent('#dir-diffusion-line')).includes('Son PC n\'a pas encore confirmé l\'envoi n° 1.'), 'Ligne d\'état : ' + await page.textContent('#dir-diffusion-line'));
+  const pc = await page.textContent('#dir-pc');
+  expect(pc.includes('Dernier envoi aux PC : envoi du') && pc.includes('(n° 1)'), 'Envoi nommé par sa date : ' + pc);
+  expect(pc.includes('PC-CONSERVATOIRE-07 n\'a encore reçu aucun envoi') && pc.includes('Ce qu\'il faut faire'), 'Son PC et ce qu\'il faut faire : ' + pc);
   expect(await page.getAttribute('#dir-diffusion-toggle', 'aria-expanded') === 'true', 'Détails ouverts d\'office en cas d\'écart');
   expect(await page.locator('.dir-sheet-sub .pill').count() === 0, 'Pas d\'étiquette « Active / Utilisateur » sur une fiche ordinaire');
-  expect((await page.textContent('.dir-postes-table')).includes('Aucune version signalée (la version 1 est publiée)'), 'Version 0 : jamais « à jour »');
-  expect((await page.textContent('#dir-diag')).includes('Version publiée n° 1'), 'Tuile « version publiée »');
-  expect((await page.textContent('#dir-diag')).includes('Version 1 signalée par 0 sur 1'), 'Tuile « postes »');
+  expect((await page.textContent('.dir-postes-table')).includes('Aucun envoi reçu (le n° 1 est parti)'), 'Aucun envoi : jamais « à jour »');
+  // Personnes ciblées (prévu) et PC confirmés (constaté) : deux tuiles distinctes.
+  expect((await page.textContent('#dir-diag')).includes('Prévu par la console'), 'Tuile « prévu »');
+  expect((await page.textContent('#dir-diag')).includes('Dernier envoi (n° 1)'), 'Tuile « dernier envoi »');
+  expect((await page.textContent('#dir-diag')).includes('Envoi n° 1 confirmé par 0 PC sur 1'), 'Tuile « son PC »');
+  // « Voir « Sur son PC » » amène à la carte du PC.
+  await page.click('#dir-diffusion-line .dir-see-pc');
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'dir-diff-title');
   await page.waitForTimeout(300);
   await page.screenshot({ path: shots + '/ux-annuaire-fiche.png', fullPage: true });
-  // Identité compacte : société, adresse, origine… dans « Plus d'informations ».
+  // Coordonnées compactes : société, adresse, origine… dans « Plus d'informations ».
   expect(await page.isHidden('#dir-more-info dd'), 'Informations secondaires repliées');
   await page.click('#dir-more-info summary');
   expect((await page.textContent('#dir-more-info')).includes('Importée d\'un fichier'), 'Origine des données dans « Plus d\'informations »');
+  // « Corriger » le téléphone : le formulaire s'ouvre, curseur dans le champ.
+  await page.click('#dir-coordonnees .dir-coord[data-field="telephone"] a.dir-fix');
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'dir-f-telephone');
+  expect(await page.locator('.dir-field-target #dir-f-telephone').count() === 1, 'Champ ciblé mis en évidence');
+  await page.screenshot({ path: shots + '/ux-annuaire-champ-cible.png' });
+  // Adresse directe vers un champ replié (« Plus d'informations ») : la section s'ouvre.
+  await page.goto(base + '#/directory?personne=' + encodeURIComponent('camille.martin@ville.example') + '&modifier=1&champ=ville');
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'dir-f-city');
+  expect(await page.evaluate(() => document.getElementById('dir-form-more').open), '« Plus d\'informations » ouvert pour le champ demandé');
+  await page.click('a.btn-link:has-text("Annuler")');
+  await page.waitForSelector('#dir-explain');
 
   // Lien vers l'affectation, puis retour à la fiche (contexte conservé).
   await page.click('#dir-explain a:has-text("Tous les utilisateurs")');
@@ -154,22 +206,23 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   await page.click('#back-link a');
   await page.waitForSelector('#dir-explain');
   expect((await page.textContent('h1')).includes('Camille Martin'), 'Retour à la fiche');
-  // Retour à la liste filtrée par le lien « Annuaire » de la fiche.
+  // Retour à la liste filtrée par le lien « Personnes et services » de la fiche.
   await page.click('#dir-back-list');
   await page.waitForFunction(() => location.hash.includes('groupe=Conservatoire'));
 
-  // Poste à jour : une ligne verte, détails repliés (consultables d'un clic).
+  // PC à jour : une ligne verte, l'heure de confirmation, détails repliés (consultables d'un clic).
   await page.waitForSelector('.dir-table tbody tr');
   await page.goto(base + '#/directory?personne=' + encodeURIComponent(upToDate));
   await page.waitForSelector('#dir-diffusion-line .dir-line.ok');
-  expect((await page.textContent('#dir-diffusion-line')).includes('À jour sur son poste Outlook (version 1)'), 'Ligne verte : ' + await page.textContent('#dir-diffusion-line'));
+  expect((await page.textContent('#dir-diffusion-line')).includes('À jour sur son PC : l\'envoi n° 1 est confirmé.'), 'Ligne verte : ' + await page.textContent('#dir-diffusion-line'));
+  expect(/PC-CONSERVATOIRE-02 a confirmé l'envoi n° 1 aujourd'hui à \d+ h \d\d\./.test(await page.textContent('#dir-pc')), 'Heure de confirmation : ' + await page.textContent('#dir-pc'));
   expect(await page.isHidden('#dir-diag'), 'Détails repliés quand tout va bien');
   await page.click('#dir-diffusion-toggle');
   await page.waitForSelector('#dir-postes .dir-postes-table');
-  expect((await page.textContent('#dir-diag')).includes('Version 1 signalée par 1 sur 1'), 'Détails : version signalée');
+  expect((await page.textContent('#dir-diag')).includes('Envoi n° 1 confirmé par 1 PC sur 1'), 'Détails : envoi confirmé');
   await page.goto(base + '#/directory?groupe=Conservatoire');
 
-  // Lecture des postes en échec : « Suivi indisponible » visible dans la ligne, jamais « aucun poste » ; « Réessayer » relit.
+  // Lecture des PC en échec : « Suivi indisponible » visible dans la ligne, jamais « aucun PC » ; « Réessayer » relit.
   await page.waitForSelector('.dir-table a.dir-name:has-text("Camille Martin")');
   await page.route('**/api/agents', (route) => route.fulfill({ status: 500, body: 'panne' }));
   await page.click('.dir-table a.dir-name:has-text("Camille Martin")');
@@ -177,15 +230,17 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
     throw new Error('Suivi indisponible non affiché (' + await page.evaluate(() => location.hash) + ') : ' + await page.textContent('main'));
   });
   const unavailable = await page.textContent('#dir-diffusion');
-  expect(unavailable.includes('Suivi indisponible') && !unavailable.includes('Aucun poste'), 'Panne de lecture des postes : ' + unavailable);
+  expect(unavailable.includes('Suivi indisponible') && !unavailable.includes('Aucun PC'), 'Panne de lecture des PC : ' + unavailable);
   expect((await page.textContent('#dir-diag')).includes('Suivi indisponible'), 'Tuile postes : suivi indisponible');
   expect((await page.textContent('#dir-explain')).includes('Camille Martin reçoit la signature'), 'La fiche reste lisible pendant la panne');
+  await page.waitForSelector('#dir-coordonnees .dir-coord[data-field="telephone"]');
+  expect((await page.textContent('#dir-coordonnees')).includes('Téléphone'), 'Les coordonnées restent lisibles pendant la panne');
   await page.screenshot({ path: shots + '/ux-annuaire-suivi-indisponible.png' });
   await page.unroute('**/api/agents');
   await page.click('#dir-diffusion-line button:has-text("Réessayer")');
   await page.waitForSelector('.dir-postes-table');
 
-  // Formulaire : erreur à côté du champ, saisie conservée ; « Publier » propose d'enregistrer d'abord.
+  // Formulaire : erreur à côté du champ, saisie conservée ; « Envoyer aux PC » propose d'enregistrer d'abord.
   await page.click('#dir-edit');
   await page.waitForSelector('#dir-f-jobTitle');
   await page.fill('#dir-f-jobTitle', 'Professeure de piano et de solfège');
@@ -209,8 +264,8 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   await page.click('dialog button[data-choice="save"]');
   await page.waitForSelector('.review-dialog');
   const saved = (await call('GET', '/api/directory')).data.find((p) => p.email === 'camille.martin@ville.example');
-  expect(saved.fields.jobTitle === 'Professeure de piano et de solfège' && saved.aliases.includes('c.martin@ville.example') && saved.groups.includes('Orch'), 'Enregistré avant la revue de publication');
-  expect((await page.textContent('.review-dialog')).includes('Camille Martin'), 'La revue montre Camille (signature modifiée)');
+  expect(saved.fields.jobTitle === 'Professeure de piano et de solfège' && saved.aliases.includes('c.martin@ville.example') && saved.groups.includes('Orch'), 'Enregistré avant le bilan d\'envoi');
+  expect((await page.textContent('.review-dialog')).includes('Camille Martin'), 'Le bilan d\'envoi montre Camille (signature modifiée)');
   await page.click('.review-dialog button:has-text("Annuler")');
 
   // Import : 80 désactivations, toutes consultables avant de valider ; lignes en erreur isolées.
@@ -218,7 +273,7 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   const disabled = lines.slice(3, 83).map((l) => l.split(';')[0]);
   for (const email of disabled) update.push(email + ';non');
   update.push('pas-une-adresse;oui', 'autre erreur;oui');
-  // Importer : depuis le menu « Plus » de l'annuaire.
+  // Importer : depuis le menu « Plus » de Personnes et services.
   await page.goto(base + '#/directory');
   await page.waitForSelector('.dir-table tbody tr');
   await page.click('#dir-actions');
@@ -269,5 +324,5 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
 
   await browser.close();
   if (errors.length) throw new Error('Erreurs dans la console du navigateur : ' + errors.join(' | '));
-  console.log('Parcours annuaire : OK (liste de 3 007 personnes affichée en ' + listMs + ' ms, recherche en ' + searchMs + ' ms)');
+  console.log('Parcours Personnes et services : OK (liste de 3 007 personnes affichée en ' + listMs + ' ms, recherche en ' + searchMs + ' ms)');
 })().catch((e) => { console.error(e); process.exit(1); });

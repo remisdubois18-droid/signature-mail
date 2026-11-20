@@ -1,15 +1,21 @@
 import {
   state, h, api, toast, notify, issuesList, personName, refreshStatus, navigate, FIELDS, icon, badge, previewFrame,
-  contextLink, rememberReturn, routeHref, setLeaveGuard, confirmDialog, sidePanel, loading, frDateTime, pageHeader,
+  contextLink, rememberReturn, routeHref, setLeaveGuard, confirmDialog, sidePanel, loading, frDateTime, pageHeader, publishNow,
 } from './core.js';
 import { groupPicker } from './ui-annuaire-groups.js';
 import { moreMenu } from './ui-annuaire-menu.js';
+import { bannerPreview, personalExampleHtml, periodText } from './ui-commun.js';
+import { envoiName, envoiHref, readFleet, readSuivi, pcState, pcsFor } from './ui-annuaire-suivi.js';
 
-// ---------- vue : annuaire (chantiers annuaire-ad, UX Annuaire, puis « Simple d'abord ») ----------
-// Liste (recherche + filtres dans un panneau, reflétés dans l'adresse) ; importer, Active Directory et exporter sont
-// rangés dans le menu « ⋯ Plus » de l'en-tête. Fiche d'une personne (#/directory?personne=<id>) : identité, signature
-// et sa raison, diffusion résumée en une ligne (détails dépliés d'office quand un poste est en retard ou signale un
-// problème). Formulaire « Modifier » (&modifier=1, ?nouvelle=1) : champs courants d'abord, le reste replié.
+// ---------- écran « Personnes et services » (refonte, chantier R3) ----------
+// Liste (#/directory) : recherche par nom, adresse ou service (Entrée ouvre la fiche quand une seule personne
+// correspond), services et groupes proposés, filtres dans un panneau reflétés dans l'adresse ; importer, Active Directory
+// et exporter dans le menu « ⋯ Plus ».
+// Fiche (#/directory?personne=<id>) : signature prévue (aperçu avec les bannières ajoutées dessous), pourquoi en une
+// phrase, coordonnées utilisées dans la signature (avec leur source : la fiche, les informations par défaut de
+// l'organisation, ou l'Active Directory « à corriger là-bas »), et ce que dit son PC (dernier envoi confirmé ou non,
+// pourquoi, ce qu'il faut faire). Les personnes ciblées (prévu) ne sont jamais confondues avec les PC confirmés.
+// Formulaire (&modifier=1[&champ=telephone], ?nouvelle=1) : le champ demandé reçoit le curseur.
 // Import de fichier (#/directory/import) et Active Directory (#/directory/ad) : aperçu filtrable avant validation.
 // Aucune donnée n'est insérée par innerHTML.
 
@@ -22,7 +28,16 @@ const EDIT_FIELDS = FIELDS.filter(([key]) => key !== 'email');
 const FIELD_LABELS = Object.fromEntries(FIELDS);
 // Champs du formulaire visibles d'emblée (les plus modifiés) ; les autres sont dans « Plus d'informations ».
 const MAIN_FIELDS = ['displayName', 'givenName', 'surname', 'jobTitle', 'department', 'telephone', 'mobile'];
+// Coordonnées montrées quand on ne sait pas lesquelles la signature utilise (lecture impossible).
+const USUAL_FIELDS = ['displayName', 'jobTitle', 'department', 'telephone', 'mobile', 'email'];
 const PAGE = 100;
+// Adresse directe vers un champ du formulaire : &champ=telephone (clés de la fiche ou mots français courants).
+const FIELD_PARAM = {
+  tel: 'telephone', telephone: 'telephone', mobile: 'mobile', portable: 'mobile', fonction: 'jobTitle', service: 'department',
+  societe: 'company', nom: 'surname', prenom: 'givenName', 'nom-affiche': 'displayName', bureau: 'office', adresse: 'street',
+  'code-postal': 'postalCode', ville: 'city', pays: 'country', site: 'website', 'e-mail': 'email', email: 'email', groupes: 'groups',
+  alias: 'aliases', aliases: 'aliases', groups: 'groups', type: 'kind', kind: 'kind', etat: 'enabled', enabled: 'enabled',
+};
 
 // replaceChildren qui ignore les éléments absents (null / undefined / false), comme h().
 function fill(el, ...children) {
@@ -33,10 +48,23 @@ const fold = (t) => String(t === undefined || t === null ? '' : t).normalize('NF
 const plural = (n, one, many) => n.toLocaleString('fr-FR') + ' ' + (n > 1 ? many : one);
 const kindLabel = (kind) => KINDS[kind] || KINDS.User;
 const field = (p, key) => (p.fields && p.fields[key]) || '';
+const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function isManaged(person, key) {
   return Boolean(person) && person.source === 'ActiveDirectory' && (person.managedFields || []).some((f) => f.toLowerCase() === key.toLowerCase());
 }
+
+function fieldFromParam(value) {
+  if (!value) return null;
+  const v = String(value).trim();
+  const known = FIELD_PARAM[fold(v)];
+  if (known) return known;
+  const direct = FIELDS.find(([key]) => key.toLowerCase() === v.toLowerCase());
+  if (direct) return direct[0];
+  return /^ext\./i.test(v) ? v : null;
+}
+
+const editHref = (p, champ) => routeHref('directory', undefined, { personne: p.id, modifier: 1, champ });
 
 function download(path) {
   const link = h('a', { href: path, download: '' });
@@ -51,7 +79,7 @@ function downloadCsvTemplate() {
     'marie.durand@exemple.fr;Marie;Durand;Comptable;Finance;Exemple SA;+33 1 00 00 00 01;;Finance|Siège;Utilisateur;oui',
   ];
   const blob = new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
-  const link = h('a', { href: URL.createObjectURL(blob), download: 'modele-annuaire.csv' });
+  const link = h('a', { href: URL.createObjectURL(blob), download: 'exemple-personnes.csv' });
   document.body.append(link);
   link.click();
   link.remove();
@@ -61,12 +89,16 @@ function groupsInDirectory() {
   return [...new Set(state.directory.flatMap((p) => p.groups || []))].sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
+function servicesInDirectory() {
+  return [...new Set(state.directory.map((p) => field(p, 'department')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+}
+
 // Étiquettes d'exception d'une personne : seulement ce qui sort de l'ordinaire (désactivée, type particulier, AD).
 function flags(p) {
   return [
     p.enabled === false ? badge('Désactivée', 'neutral') : null,
     p.kind && p.kind !== 'User' ? badge(kindLabel(p.kind), 'info') : null,
-    p.source === 'ActiveDirectory' ? h('span', { class: 'pill dir-ad', title: 'Synchronisée depuis l\'Active Directory', text: 'AD' }) : null,
+    p.source === 'ActiveDirectory' ? h('span', { class: 'pill dir-ad', title: 'Synchronisée depuis l\'Active Directory (annuaire de l\'organisation)', text: 'AD' }) : null,
   ].filter(Boolean);
 }
 
@@ -84,27 +116,21 @@ export function whenText(iso) {
   return 'le ' + d.toLocaleDateString('fr-FR') + ' à ' + time;
 }
 
-function frDay(iso) {
-  if (!iso) return '';
-  const [y, m, d] = String(iso).split('-');
-  return d + '/' + m + '/' + y;
-}
-
 // ---------- écran ----------
 
 export async function renderDirectory(main, arg, params = new URLSearchParams()) {
   if (arg === 'import') { renderImport(main); return; }
   if (arg === 'ad') { await renderAd(main); return; }
-  if (params.get('nouvelle')) { renderForm(main, null); return; }
+  if (params.get('nouvelle')) { renderForm(main, null, params); return; }
   const id = params.get('personne');
   if (id) {
-    const person = state.directory.find((p) => p.id === id);
+    const person = state.directory.find((p) => p.id === id) || state.directory.find((p) => p.email.toLowerCase() === id.toLowerCase());
     if (!person) {
-      fill(main, pageHeader({ title: 'Personne introuvable', description: 'Cette fiche n\'existe plus dans l\'annuaire (supprimée ou adresse modifiée).' }),
-        h('p', {}, h('a', { class: 'btn-link', href: '#/directory', text: 'Revenir à l\'annuaire' })));
+      fill(main, pageHeader({ title: 'Personne introuvable', description: 'Cette fiche n\'existe plus (supprimée, ou adresse modifiée).' }),
+        h('p', {}, h('a', { class: 'btn-link', href: '#/directory', text: 'Revenir à Personnes et services' })));
       return;
     }
-    if (params.get('modifier')) await renderForm(main, person);
+    if (params.get('modifier')) await renderForm(main, person, params);
     else await renderFiche(main, person);
     return;
   }
@@ -115,12 +141,12 @@ export async function renderDirectory(main, arg, params = new URLSearchParams())
 function listHeader() {
   const ads = state.directory.filter((p) => p.source === 'ActiveDirectory').length;
   const help = [
-    'Les informations des signatures (nom, fonction, téléphones, groupes) viennent de l\'annuaire : saisies ici, importées d\'un fichier Excel ou synchronisées depuis l\'Active Directory (menu « Plus »).',
-    'Cliquez sur un nom pour ouvrir sa fiche : sa signature, pourquoi cette personne la reçoit, et où en sont ses postes Outlook.',
+    'Les informations des signatures (nom, fonction, téléphones, groupes) viennent d\'ici : saisies dans la console, importées d\'un fichier Excel ou synchronisées depuis l\'Active Directory (menu « Plus »).',
+    'Cherchez une personne par son nom, son adresse ou son service : sa fiche montre sa signature, pourquoi elle la reçoit, les coordonnées utilisées et ce que dit son PC.',
   ];
-  if (ads) help.push(plural(ads, 'personne est synchronisée', 'personnes sont synchronisées') + ' depuis l\'Active Directory (étiquette « AD »).');
+  if (ads) help.push(plural(ads, 'personne est synchronisée', 'personnes sont synchronisées') + ' depuis l\'Active Directory (étiquette « AD ») : leurs informations se corrigent là-bas.');
   return pageHeader({
-    title: 'Annuaire',
+    title: 'Personnes et services',
     help,
     actions: [
       h('a', { class: 'btn-link primary', id: 'dir-add', href: '#/directory?nouvelle=1' }, icon('plus'), h('span', { text: 'Ajouter une personne' })),
@@ -128,7 +154,7 @@ function listHeader() {
         id: 'dir-actions', label: 'Plus d\'actions : importer un fichier, Active Directory, exporter',
         items: [
           { id: 'dir-menu-import', label: 'Importer un fichier', href: '#/directory/import' },
-          { id: 'dir-menu-ad', label: 'Active Directory', href: '#/directory/ad' },
+          { id: 'dir-menu-ad', label: 'Synchroniser avec l\'Active Directory', href: '#/directory/ad' },
           { id: 'dir-menu-export', label: 'Exporter (Excel)', onSelect: () => download('/api/directory/export') },
         ],
       }),
@@ -138,8 +164,8 @@ function listHeader() {
 
 // ---------- liste ----------
 
-const FILTER_KEYS = ['type', 'etat', 'origine', 'groupe', 'signature'];
-// Dernière liste affichée (recherche et filtres compris) : le lien « Annuaire » de la fiche y ramène.
+const FILTER_KEYS = ['type', 'etat', 'origine', 'service', 'groupe', 'signature'];
+// Dernière liste affichée (recherche et filtres compris) : le lien « Personnes et services » de la fiche y ramène.
 let lastListHash = '#/directory';
 
 function readFilters(params) {
@@ -151,10 +177,11 @@ function readFilters(params) {
 function renderPeople(main, params) {
   const f = readFilters(params);
   lastListHash = location.hash || '#/directory';
-  let planned = null; // id → signature prévue (chargée à part : calcul des affectations)
+  let planned = null; // id → signature prévue (chargée à part : calcul des destinataires)
   let plannedFailed = false;
   let shown = PAGE;
   let sort = { key: 'name', dir: 1 };
+  let current = []; // personnes affichées (après recherche et filtres)
 
   const writeUrl = () => {
     const p = {};
@@ -180,6 +207,7 @@ function renderPeople(main, params) {
     if (f.etat === 'actives' && p.enabled === false) return false;
     if (f.etat === 'desactivees' && p.enabled !== false) return false;
     if (f.origine && (p.source || 'Manual') !== SOURCE_FILTER[f.origine]) return false;
+    if (f.service && fold(field(p, 'department')) !== fold(f.service)) return false;
     if (f.groupe && !(p.groups || []).includes(f.groupe)) return false;
     if (f.signature) {
       const s = plannedOf(p);
@@ -194,8 +222,9 @@ function renderPeople(main, params) {
     signature: (p) => fold(signatureText(p)),
   };
 
-  const search = h('input', { type: 'search', class: 'dir-search', id: 'dir-search', placeholder: 'Rechercher un nom, une adresse, un service, un groupe…', 'aria-label': 'Rechercher dans l\'annuaire', value: f.q });
+  const search = h('input', { type: 'search', class: 'dir-search', id: 'dir-search', placeholder: 'Rechercher une personne : nom, adresse e-mail ou service…', 'aria-label': 'Rechercher une personne par nom, adresse e-mail ou service', 'aria-describedby': 'dir-count', value: f.q });
   const filterButton = h('button', { type: 'button', id: 'dir-filters', 'aria-haspopup': 'dialog' });
+  const suggest = h('div', { class: 'dir-suggest', id: 'dir-suggest', 'aria-label': 'Services et groupes correspondants', hidden: true });
   const chips = h('div', { class: 'dir-active-filters', 'aria-label': 'Filtres actifs' });
   const count = h('p', { class: 'muted small-text dir-count', id: 'dir-count', 'aria-live': 'polite' });
   const tbody = h('tbody');
@@ -207,6 +236,7 @@ function renderPeople(main, params) {
     if (k === 'type') return 'Type : ' + kindLabel(f.type);
     if (k === 'etat') return f.etat === 'actives' ? 'Actives seulement' : 'Désactivées seulement';
     if (k === 'origine') return 'Origine : ' + SOURCES[SOURCE_FILTER[f.origine]];
+    if (k === 'service') return 'Service : ' + f.service;
     if (k === 'groupe') return 'Groupe : ' + f.groupe;
     if (k === 'signature') {
       if (f.signature === 'aucune') return 'Sans signature';
@@ -217,6 +247,7 @@ function renderPeople(main, params) {
   };
   const clearFilters = () => { for (const k of FILTER_KEYS) f[k] = ''; shown = PAGE; writeUrl(); draw(); };
   const clearAll = () => { f.q = ''; search.value = ''; clearFilters(); search.focus(); };
+  const openFiche = (p) => { const href = routeHref('directory', undefined, { personne: p.id }); rememberReturn(href); location.hash = href; };
 
   function drawHead() {
     const col = (key, label) => {
@@ -231,9 +262,13 @@ function renderPeople(main, params) {
   function signatureCell(p) {
     const s = plannedOf(p);
     if (planned === null) return h('span', { class: 'muted', text: plannedFailed ? 'indisponible' : '…' });
-    if (s && !s.none) return h('span', { text: s.templateName || s.templateId });
+    if (s && !s.none) {
+      const banners = s.additions || [];
+      return [h('span', { text: s.templateName || s.templateId }),
+        banners.length ? h('div', { class: 'muted small-text', text: '+ bannière' + (banners.length > 1 ? 's' : '') + ' « ' + banners.join(' », « ') + ' »' }) : null];
+    }
     // « désactivée » est déjà dit par l'étiquette à côté du nom : la raison n'est montrée que si elle apprend quelque chose.
-    const reason = s && s.reason && s.reason !== 'désactivée' ? s.reason : '';
+    const reason = s && s.reason && s.reason !== 'désactivée' ? s.reason.replace(/^affectation /, 'ligne ').replace(/^aucune affectation$/, 'aucune ligne ne la concerne') : '';
     return [h('span', { class: 'muted', text: 'Aucune' }), reason ? h('div', { class: 'muted small-text', text: reason }) : null];
   }
 
@@ -241,31 +276,52 @@ function renderPeople(main, params) {
     const href = routeHref('directory', undefined, { personne: p.id });
     const link = contextLink({ href, text: personName(p), className: 'dir-name' });
     const at = p.email.indexOf('@');
+    const service = field(p, 'department');
     const tr = h('tr', { class: 'selectable' + (p.enabled === false ? ' dir-disabled' : '') },
       h('td', { class: 'dir-person' },
         h('div', { class: 'dir-name-line' }, link, ...flags(p)),
         h('div', { class: 'muted small-text dir-address' }, ...(at > 0 ? [p.email.slice(0, at), h('wbr'), p.email.slice(at)] : [p.email]))),
-      h('td', {}, field(p, 'department') || h('span', { class: 'muted', text: '—' }),
+      h('td', {}, service || h('span', { class: 'muted', text: '—' }),
         field(p, 'jobTitle') ? h('div', { class: 'muted small-text', text: field(p, 'jobTitle') }) : null),
       h('td', { class: 'dir-signature' }, signatureCell(p)));
     tr.addEventListener('click', (e) => { if (!e.target.closest('a, button')) link.click(); });
     return tr;
   }
 
+  // Services et groupes dont le nom correspond à la recherche : un clic les affiche en entier.
+  function drawSuggest() {
+    const q = fold(f.q.trim());
+    if (q.length < 2) { fill(suggest); suggest.hidden = true; return; }
+    const services = f.service ? [] : servicesInDirectory().filter((s) => fold(s).includes(q)).slice(0, 4);
+    const groups = f.groupe ? [] : groupsInDirectory().filter((g) => fold(g).includes(q) && !services.some((s) => fold(s) === fold(g))).slice(0, 4);
+    const button = (kind, value, n) => h('button', {
+      type: 'button', class: 'chip dir-suggest-item', 'data-kind': kind,
+      onclick: () => { f[kind] = value; f.q = ''; search.value = ''; shown = PAGE; writeUrl(); draw(); search.focus(); },
+    }, h('span', { text: (kind === 'service' ? 'Service ' : 'Groupe ') + value }), h('span', { class: 'muted', text: ' · ' + plural(n, 'personne', 'personnes') }));
+    const items = [
+      ...services.map((s) => button('service', s, state.directory.filter((p) => fold(field(p, 'department')) === fold(s)).length)),
+      ...groups.map((g) => button('groupe', g, state.directory.filter((p) => (p.groups || []).includes(g)).length)),
+    ];
+    fill(suggest, items.length ? h('span', { class: 'muted small-text', text: 'Tout un service ?' }) : null, ...items);
+    suggest.hidden = items.length === 0;
+  }
+
   function draw() {
     const list = state.directory.filter(matches);
+    current = list;
     const value = sortValue[sort.key];
     list.sort((a, b) => {
       const order = String(value(a)).localeCompare(String(value(b)), 'fr', { numeric: true });
       return order !== 0 ? order * sort.dir : fold(personName(a)).localeCompare(fold(personName(b)), 'fr');
     });
     const total = state.directory.length;
-    count.textContent = list.length === total ? plural(total, 'personne', 'personnes') : plural(list.length, 'personne', 'personnes') + ' sur ' + total.toLocaleString('fr-FR');
+    count.textContent = (list.length === total ? plural(total, 'personne', 'personnes') : plural(list.length, 'personne', 'personnes') + ' sur ' + total.toLocaleString('fr-FR'))
+      + (list.length === 1 && f.q.trim() ? ' — Entrée pour ouvrir sa fiche' : '');
     fill(tbody, ...list.slice(0, shown).map(row));
     if (list.length === 0) {
       tbody.append(h('tr', {}, h('td', { colspan: 3, class: 'dir-empty' }, total
         ? [h('p', { text: 'Aucune personne ne correspond à la recherche ou aux filtres.' }), h('button', { type: 'button', class: 'small', text: 'Tout afficher', onclick: clearAll })]
-        : [h('p', { text: 'L\'annuaire est vide : ajoutez une personne ou importez un fichier.' }), h('a', { class: 'btn-link', href: '#/directory/import', text: 'Importer un fichier' })])));
+        : [h('p', { text: 'Aucune personne pour l\'instant : ajoutez-en une ou importez un fichier.' }), h('a', { class: 'btn-link', href: '#/directory/import', text: 'Importer un fichier' })])));
     }
     more.hidden = list.length <= shown;
     more.textContent = 'Afficher ' + Math.min(PAGE, list.length - shown) + ' de plus (' + Math.min(shown, list.length) + ' affichées sur ' + list.length.toLocaleString('fr-FR') + ')';
@@ -278,12 +334,20 @@ function renderPeople(main, params) {
     }, h('span', { text: filterLabel(k) }), icon('close'))),
     n > 1 ? h('button', { type: 'button', class: 'link-button small-text', text: 'Effacer les filtres', onclick: clearFilters }) : null);
     chips.hidden = n === 0;
+    drawSuggest();
   }
 
   let timer;
   search.addEventListener('input', () => {
     clearTimeout(timer);
     timer = setTimeout(() => { f.q = search.value; shown = PAGE; writeUrl(); draw(); }, 120);
+  });
+  // Entrée : une seule personne correspond → sa fiche s'ouvre (« va droit au but »).
+  search.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    clearTimeout(timer);
+    f.q = search.value; shown = PAGE; writeUrl(); draw();
+    if (current.length === 1 && f.q.trim()) { e.preventDefault(); openFiche(current[0]); }
   });
   more.addEventListener('click', () => { shown += PAGE; draw(); });
   filterButton.addEventListener('click', () => openFilters());
@@ -303,12 +367,13 @@ function renderPeople(main, params) {
     const panel = sidePanel({
       title: 'Filtres',
       body: [
-        select('type', 'Type', Object.entries(KINDS), 'Tous les types'),
-        select('etat', 'État', [['actives', 'Actives (reçoivent une signature)'], ['desactivees', 'Désactivées']], 'Actives et désactivées'),
-        select('origine', 'Origine des données', Object.entries(SOURCE_FILTER).map(([k, v]) => [k, SOURCES[v]]), 'Toutes les origines'),
+        select('service', 'Service', servicesInDirectory().map((s) => [s, s]), 'Tous les services'),
         select('groupe', 'Groupe', groupsInDirectory().map((g) => [g, g]), 'Tous les groupes'),
         select('signature', 'Signature prévue aujourd\'hui', [...[...templates].sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'fr')), ...(hasNone ? [['aucune', 'Aucune signature']] : [])],
           planned ? 'Toutes les signatures' : 'Toutes (calcul en cours…)'),
+        select('type', 'Type', Object.entries(KINDS), 'Tous les types'),
+        select('etat', 'État', [['actives', 'Actives (reçoivent une signature)'], ['desactivees', 'Désactivées']], 'Actives et désactivées'),
+        select('origine', 'Origine des données', Object.entries(SOURCE_FILTER).map(([k, v]) => [k, SOURCES[v]]), 'Toutes les origines'),
         result,
       ],
       footer: [
@@ -321,13 +386,14 @@ function renderPeople(main, params) {
   drawHead();
   const panel = h('div', { class: 'dir-panel' },
     h('div', { class: 'dir-toolbar' }, h('div', { class: 'search-box dir-search-box' }, icon('search'), search), filterButton),
+    suggest,
     h('div', { class: 'dir-list-status' }, count, chips),
     h('div', { class: 'table-wrap' }, h('table', { class: 'dir-table' }, h('thead', {}, headRow), tbody)),
     more);
   fill(main, listHeader(), panel);
   draw();
 
-  // Signature prévue de chaque personne : calcul des affectations du jour, chargé après l'affichage de la liste.
+  // Signature prévue de chaque personne : calcul des destinataires du jour, chargé après l'affichage de la liste.
   api('GET', '/api/directory/signatures').then((r) => {
     if (!panel.isConnected) return;
     if (!r.ok || !Array.isArray(r.data)) { plannedFailed = true; planned = null; draw(); return; }
@@ -340,44 +406,51 @@ function renderPeople(main, params) {
 
 // Libellé du point de retour quand on quitte la fiche par un lien (« Retour : fiche de Camille Martin »).
 let returnLabel = null;
-function ficheLink({ href, text, className = 'date-link' }) {
-  return h('a', { href, class: className, onclick: () => rememberReturn(href, returnLabel || undefined) }, h('span', { text }));
+function ficheLink({ href, text, className = 'date-link', title }) {
+  return h('a', { href, class: className, title, onclick: () => rememberReturn(href, returnLabel || undefined) }, h('span', { text }));
 }
+
+// Ligne de « Destinataires et périodes » : bannière → fiche de la campagne, signature → la ligne dans la liste.
+const ruleHref = (rule, banner) => (banner ? '#/campagne/' + encodeURIComponent(rule.id) : routeHref('rules', undefined, { regle: rule.id }));
 
 async function renderFiche(main, person) {
   const p = person;
   const name = personName(p);
   returnLabel = 'fiche de ' + name;
-  const editHref = routeHref('directory', undefined, { personne: p.id, modifier: 1 });
   const items = [];
   if (!isManaged(p, 'enabled')) items.push({ id: 'dir-toggle', label: p.enabled === false ? 'Réactiver' : 'Désactiver…', onSelect: () => toggleEnabled(p) });
   if (p.source !== 'ActiveDirectory') items.push({ id: 'dir-delete', label: 'Supprimer…', danger: true, onSelect: () => removePerson(p) });
-  const actions = [h('a', { class: 'btn-link primary', id: 'dir-edit', href: editHref }, h('span', { text: 'Modifier' }))];
+  const actions = [h('a', { class: 'btn-link primary', id: 'dir-edit', href: editHref(p) }, icon('pen'), h('span', { text: 'Modifier' }))];
   if (items.length) actions.push(moreMenu({ id: 'dir-person-actions', label: 'Plus d\'actions pour ' + name, items }));
 
   const signatureCard = h('section', { class: 'card stack dir-sheet-signature', 'aria-labelledby': 'dir-sig-title' },
-    h('h2', { id: 'dir-sig-title', text: 'Sa signature aujourd\'hui' }), loading('Calcul de sa signature…'));
+    h('h2', { id: 'dir-sig-title', text: 'Signature prévue' }), loading('Calcul de sa signature…'));
+  const coordCard = h('section', { class: 'card stack dir-sheet-identity', id: 'dir-coordonnees', 'aria-labelledby': 'dir-id-title' },
+    h('h2', { id: 'dir-id-title', text: 'Coordonnées utilisées' }), loading('Lecture de ses coordonnées…'));
 
-  // Diffusion : une ligne de conclusion ; « Détails » déplie prévu / publié / postes (ouverts d'office en cas d'écart).
+  // Sur son PC : ce que dit chaque PC (phrase et « ce qu'il faut faire ») ; « Détails techniques » déplie prévu / envoyé /
+  // confirmé et le tableau des PC (ouverts d'office quand un PC n'a pas confirmé ou signale un problème).
   const diag = h('div', { class: 'dir-diag', id: 'dir-diag' });
   const postes = h('div', { class: 'stack', id: 'dir-postes' });
+  const pcBody = h('div', { class: 'stack dir-pc-body', id: 'dir-pc' });
   const line = h('div', { class: 'dir-diffusion-line', id: 'dir-diffusion-line', 'aria-live': 'polite' });
-  const toggleLabel = h('span', { text: 'Détails' });
+  const toggleLabel = h('span', { text: 'Détails techniques' });
   const toggle = h('button', { type: 'button', class: 'dir-details-toggle', id: 'dir-diffusion-toggle', 'aria-expanded': 'false', 'aria-controls': 'dir-diffusion-details' }, toggleLabel, icon('chevron'));
   const detailsBox = h('div', { class: 'stack dir-diffusion-details', id: 'dir-diffusion-details', hidden: true }, diag, postes);
   const setOpen = (open) => {
     detailsBox.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
-    toggleLabel.textContent = open ? 'Masquer les détails' : 'Détails';
+    toggleLabel.textContent = open ? 'Masquer les détails' : 'Détails techniques';
   };
   let decided = false; // la personne a ouvert ou fermé les détails, ou ils ont déjà été ouverts d'office
   toggle.addEventListener('click', () => { decided = true; setOpen(detailsBox.hidden); });
-  const diffusionCard = h('section', { class: 'card dir-sheet-diffusion', id: 'dir-diffusion', 'aria-labelledby': 'dir-diff-title' },
-    h('div', { class: 'dir-diffusion-head' }, h('h2', { id: 'dir-diff-title', text: 'Diffusion' }), line, toggle),
-    detailsBox);
+  const pcTitle = h('h2', { id: 'dir-diff-title', tabindex: '-1', text: 'Sur son PC' });
+  const diffusionCard = h('section', { class: 'card stack dir-sheet-diffusion', id: 'dir-diffusion', 'aria-labelledby': 'dir-diff-title' },
+    h('div', { class: 'dir-diffusion-head' }, pcTitle, toggle),
+    pcBody, detailsBox);
   diag.retryPostes = () => loadPostes(p, postes, diag);
   diag.onUpdate = () => {
-    const { tone, settled } = drawDiffusionLine(diag, line);
+    const { tone, settled } = drawDiffusion(diag, line, pcBody, p, () => { pcTitle.focus(); diffusionCard.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
     diffusionCard.dataset.tone = tone;
     if (settled && tone === 'warning' && !decided) { decided = true; setOpen(true); }
   };
@@ -385,124 +458,119 @@ async function renderFiche(main, person) {
   fill(main,
     h('div', { class: 'page-head dir-sheet-head' },
       h('div', {},
-        h('p', { class: 'muted small-text dir-sheet-kicker' }, h('a', { href: lastListHash, id: 'dir-back-list', title: 'Revenir à la liste (recherche et filtres conservés)', text: 'Annuaire' }), ' › Fiche'),
+        h('p', { class: 'muted small-text dir-sheet-kicker' }, h('a', { href: lastListHash, id: 'dir-back-list', title: 'Revenir à la liste (recherche et filtres conservés)', text: 'Personnes et services' }), ' › Fiche'),
         h('h1', { text: name }),
         h('p', { class: 'dir-sheet-sub' }, h('span', { class: 'dir-sheet-mail', text: p.email }), ...flags(p))),
       h('div', { class: 'row page-actions' }, actions)),
-    h('div', { class: 'dir-sheet' }, identityCard(p), signatureCard),
+    line,
+    h('div', { class: 'dir-sheet' }, signatureCard, coordCard),
     diffusionCard);
   drawDiag(diag);
 
-  // Deux lectures indépendantes : un échec de l'une n'empêche pas l'autre (jamais « aucun poste » sur une panne).
-  const details = loadDetails(p, signatureCard, diag);
+  // Lectures indépendantes : un échec de l'une n'empêche pas les autres (jamais « aucun PC » sur une panne).
+  const details = loadDetails(p, signatureCard, coordCard, diag);
   loadPostes(p, postes, diag);
   await details;
 }
 
-// Identité compacte : les coordonnées utiles à la signature ; le reste (société, adresse, origine…) est replié.
-function identityCard(p) {
-  const item = (label, value) => (value ? [h('dt', { text: label }), h('dd', {}, value)] : []);
-  const address = [field(p, 'street'), [field(p, 'postalCode'), field(p, 'city')].filter(Boolean).join(' '), field(p, 'country')].filter(Boolean).join(', ');
-  const groups = (p.groups || []).length
-    ? h('ul', { class: 'dir-groups' }, p.groups.map((g) => h('li', {}, ficheLink({ href: routeHref('directory', undefined, { groupe: g }), text: g, className: 'chip dir-group-link' }))))
-    : h('span', { class: 'muted', text: 'Aucun groupe' });
-  const origin = p.source === 'ActiveDirectory'
-    ? 'Active Directory' + (p.syncedAtUtc ? ' — synchronisée ' + whenText(p.syncedAtUtc) : '')
-    : SOURCES[p.source || 'Manual'];
-  const managed = (p.managedFields || []).map((k) => FIELD_LABELS[k] || { email: 'adresse', aliases: 'alias', groups: 'groupes', enabled: 'état' }[k] || k);
-  const custom = Object.entries(p.fields || {}).filter(([k]) => k.toLowerCase().startsWith('ext.'));
-  return h('section', { class: 'card stack dir-sheet-identity', 'aria-labelledby': 'dir-id-title' },
-    h('h2', { id: 'dir-id-title', text: 'Identité' }),
-    h('dl', { class: 'dir-dl' },
-      ...item('Fonction', field(p, 'jobTitle')),
-      ...item('Service', field(p, 'department')),
-      ...item('Téléphone', field(p, 'telephone')),
-      ...item('Mobile', field(p, 'mobile') || h('span', { class: 'muted', text: 'non renseigné' })),
-      ...item('Groupes', groups)),
-    h('details', { class: 'dir-more-info', id: 'dir-more-info' },
-      h('summary', { text: 'Plus d\'informations' }),
-      h('dl', { class: 'dir-dl' },
-        ...item('Société', field(p, 'company')),
-        ...item('Bureau', field(p, 'office')),
-        ...item('Adresse', address),
-        ...item('Site web', field(p, 'website')),
-        ...item('Autres adresses', (p.aliases || []).join(', ')),
-        ...custom.flatMap(([k, v]) => item(k.slice(4), v)),
-        ...item('Origine des données', h('span', {}, origin, managed.length ? h('span', { class: 'muted small-text dir-managed', text: ' · tenus par l\'Active Directory : ' + managed.join(', ') }) : null)))));
-}
+// ---------- signature prévue et sa raison ----------
 
-async function loadDetails(p, card, diag) {
+async function loadDetails(p, card, coordCard, diag) {
   const heading = card.querySelector('h2');
   const r = await api('GET', '/api/directory/people/' + encodeURIComponent(p.id) + '/details');
   if (!r.ok || !r.data) {
-    fill(card, heading, unavailable('Signature indisponible : la console n\'a pas pu calculer la signature de cette personne.', () => loadDetails(p, card, diag)));
+    fill(card, heading, unavailable('Signature indisponible : la console n\'a pas pu calculer la signature de cette personne.', () => loadDetails(p, card, coordCard, diag)));
     diag.dataset.details = 'failed';
     drawDiag(diag);
+    drawCoordinates(coordCard, p, null);
     return null;
   }
   const d = r.data;
-  const parts = [heading];
+  const e = d.explanation || {};
+  const who = personName(d.person || p);
+  const parts = [h('div', { class: 'card-head dir-sig-head' }, heading, h('span', { class: 'muted small-text', text: 'aujourd\'hui, telle qu\'elle partira au prochain envoi aux PC' }))];
   if (!d.canCompile) {
-    parts.push(h('div', { class: 'error-box' }, h('p', { text: 'Les signatures ne peuvent pas être calculées tant que ces erreurs ne sont pas corrigées :' }), issuesList(d.issues)));
+    parts.push(h('div', { class: 'error-box' }, h('p', { text: 'La signature ne peut pas être calculée tant que ces erreurs ne sont pas corrigées :' }), issuesList(d.issues)));
+  } else if (e.status === 'personal' || d.previewIsComplement) {
+    // Signature personnelle (écrite dans Outlook) : la console ne la connaît pas ; exemple, et les bannières dessous.
+    parts.push(h('div', { class: 'dir-preview' }, bannerPreview({ baseKind: 'personnelle', additionHtml: d.previewHtml || '', name: who }, { personName: who })));
   } else if (d.previewHtml) {
-    parts.push(h('div', { class: 'dir-preview' }, previewFrame(d.previewHtml, { personal: d.previewIsComplement ? personName(d.person || p) : null })));
+    parts.push(h('div', { class: 'dir-preview' }, previewFrame(d.previewHtml)));
   } else {
-    parts.push(h('div', { class: 'dir-no-signature', text: 'Aucune signature pour cette adresse.' }));
+    parts.push(h('div', { class: 'dir-no-signature', text: e.status === 'disabled' ? 'Fiche désactivée : aucune signature.' : 'Aucune signature pour cette adresse.' }));
   }
-  parts.push(explanation(d.explanation, p));
+  parts.push(explanation(e, p));
   fill(card, ...parts);
   delete diag.dataset.details;
   diag.details = d;
   drawDiag(diag);
+  drawCoordinates(coordCard, p, d);
   return d;
 }
 
-// Phrase courte : pourquoi cette personne reçoit cette signature (modèle et affectation cliquables).
+// Pourquoi cette personne reçoit cette signature, en une phrase, puis les bannières ajoutées dessous et ce qui changera.
 function explanation(e, p) {
   const box = h('div', { class: 'dir-explain', id: 'dir-explain' });
-  if (!e) return box;
+  if (!e || !e.status) return box;
   const who = e.givenName || e.personName;
   const tLink = (rule) => ficheLink({ href: '#/templates/' + encodeURIComponent(rule.templateId), text: rule.templateName || rule.templateId, className: 'dir-explain-link' });
-  const rLink = (rule) => ficheLink({ href: routeHref('rules', undefined, { regle: rule.id }), text: rule.name, className: 'dir-explain-link' });
+  const rLink = (rule, banner = false) => ficheLink({ href: ruleHref(rule, banner), text: rule.name, className: 'dir-explain-link', title: 'Voir dans Destinataires et périodes' });
   const names = (list) => list.flatMap((r, i) => [i ? (i === list.length - 1 ? ' et ' : ', ') : '', '« ', rLink(r), ' »']);
-  const sentence = h('p', { class: 'dir-explain-main' });
+  const sentence = h('p', { class: 'dir-explain-main' }, h('strong', { class: 'dir-explain-why', text: 'Pourquoi : ' }));
+  const order = h('p', { class: 'small-text muted dir-explain-order' });
   if (e.status === 'disabled') {
-    sentence.append('Fiche désactivée dans l\'annuaire : ', e.personName, ' ne reçoit aucune signature.');
+    sentence.append('fiche désactivée : ', e.personName, ' ne reçoit aucune signature.');
   } else if (e.status === 'none') {
-    sentence.append('Aucune affectation ne concerne ', e.personName, ' aujourd\'hui : ajoutez une affectation « Tous les utilisateurs ».');
+    sentence.append('aucune ligne de Destinataires et périodes ne concerne ', e.personName, ' aujourd\'hui : ajoutez une ligne « Tout le personnel ».');
   } else if (e.status === 'nosignature') {
-    sentence.append(e.personName, ' ne reçoit aucune signature : l\'affectation « ', rLink(e.rule), ' » ', reason(e, who), '.');
+    sentence.append(e.personName, ' ne reçoit aucune signature, pas même une bannière : ', reason(e, who), ' (ligne « ', rLink(e.rule), ' »).');
+  } else if (e.status === 'personal') {
+    sentence.append(e.personName, ' garde sa propre signature, écrite dans Outlook : ', reason(e, who), ' (ligne « ', rLink(e.rule), ' »).');
   } else {
     sentence.append(e.personName, ' reçoit la signature « ', tLink(e.rule), ' » ');
-    if (e.rule.targetKind === 'Group') {
-      sentence.append('car ', who, ' fait partie du groupe « ', e.group, ' » et que l\'affectation « ', rLink(e.rule), ' » de ce groupe ',
-        ...(e.overridden.length ? ['est prioritaire sur ', ...names(e.overridden)] : ['s\'applique']), '.');
-    } else if (e.rule.targetKind === 'User') {
-      sentence.append('car l\'affectation « ', rLink(e.rule), ' » vise cette adresse nommément',
-        ...(e.overridden.length ? [' et passe avant ', ...names(e.overridden)] : []), '.');
-    } else {
-      sentence.append('par l\'affectation par défaut « ', rLink(e.rule), ' » : aucune affectation plus prioritaire ne concerne ', who, '.');
-    }
+    if (e.rule.targetKind === 'Group') sentence.append('parce que ', who, ' fait partie du groupe ', h('strong', { text: e.group }), '.');
+    else if (e.rule.targetKind === 'User') sentence.append('parce que son adresse est nommée dans la ligne « ', rLink(e.rule), ' ».');
+    else sentence.append(': c\'est celle de tout le personnel, et aucune ligne placée avant ne concerne ', who, '.');
   }
   box.append(sentence);
-  if (e.excludedBy && e.excludedBy.length) {
-    box.append(h('p', { class: 'small-text muted' }, 'Exception : ', ...names(e.excludedBy), e.excludedBy.length > 1 ? ' ne s\'appliquent pas' : ' ne s\'applique pas', ' à cette personne.'));
+  if (e.rule && ['applied', 'personal', 'nosignature'].includes(e.status)) {
+    order.append('Dans Destinataires et périodes, la ligne « ', rLink(e.rule), ' » est la première qui concerne ', who,
+      ...(e.overridden && e.overridden.length ? [' : elle passe avant ', ...names(e.overridden)] : []), '.');
+    box.append(order);
   }
+  if (e.excludedBy && e.excludedBy.length) {
+    box.append(h('p', { class: 'small-text muted' }, 'Sauf : ', ...names(e.excludedBy), e.excludedBy.length > 1 ? ' ne s\'appliquent pas' : ' ne s\'applique pas', ' à ', who, ' (exception).'));
+  }
+  // Bannières : celles ajoutées dessous aujourd'hui, celles à venir ou terminées, celles dont une exception l'exclut.
   const today = new Date().toISOString().slice(0, 10);
+  // Le nom de la bannière ouvre sa fiche (campagne) dans Destinataires et périodes.
+  const banner = (r) => h('strong', {}, '« ', ficheLink({ href: ruleHref(r, true), text: r.templateName || r.name, className: 'dir-explain-link', title: 'Voir cette bannière dans Destinataires et périodes' }), ' »');
+  const banners = [];
+  for (const r of (e.additions || [])) {
+    const period = periodText(r.validFrom, r.validUntil);
+    banners.push(h('li', { class: 'dir-banner now' }, icon('banner'), h('span', {}, 'La bannière ', banner(r), ' est ajoutée dessous', period ? ' (' + period + ')' : '', '.')));
+  }
+  for (const r of (e.additionsNotInPeriod || [])) {
+    const future = r.validFrom && r.validFrom > today;
+    banners.push(h('li', { class: 'dir-banner ' + (future ? 'future' : 'past') }, icon('calendar'), h('span', {}, 'La bannière ', banner(r), future ? ' s\'ajoutera dessous ' : ' s\'ajoutait dessous ', periodText(r.validFrom, r.validUntil), '.')));
+  }
+  for (const r of (e.additionsExcludedBy || [])) {
+    banners.push(h('li', { class: 'dir-banner excluded' }, icon('info'), h('span', {}, 'La bannière ', banner(r), ' ne s\'ajoute pas pour ', who, ' (exception).')));
+  }
+  if (banners.length) box.append(h('ul', { class: 'dir-banners', id: 'dir-banners', 'aria-label': 'Bannières' }, banners));
+  // Signatures à dates (campagnes) qui la concernent mais pas aujourd'hui.
   for (const r of (e.notInPeriod || [])) {
     const future = r.validFrom && r.validFrom > today;
     box.append(h('p', { class: 'small-text dir-explain-period' }, icon('calendar'), ' ',
-      future ? 'À venir : ' : 'Terminée : ', 'l\'affectation « ', rLink(r), ' »',
-      r.templateName ? [' (signature « ', tLink(r), ' »)'] : '',
-      future ? ' s\'appliquera ' : ' s\'appliquait ',
-      r.validFrom && r.validUntil ? 'du ' + frDay(r.validFrom) + ' au ' + frDay(r.validUntil) + ' inclus' : r.validFrom ? 'à partir du ' + frDay(r.validFrom) : 'jusqu\'au ' + frDay(r.validUntil), '.'));
+      future ? 'À venir : ' : 'Terminée : ', who, future ? ' recevra ' : ' recevait ',
+      r.templateName ? ['la signature « ', tLink(r), ' »'] : 'une autre signature', ' ', periodText(r.validFrom, r.validUntil), ' (ligne « ', rLink(r), ' »).'));
   }
   return box;
 
   function reason(ex, name) {
-    if (ex.rule.targetKind === 'Group') return 'concerne le groupe « ' + ex.group + ' » dont ' + name + ' fait partie';
-    if (ex.rule.targetKind === 'User') return 'vise cette adresse nommément';
-    return 's\'applique à tout le monde';
+    if (ex.rule.targetKind === 'Group') return name + ' fait partie du groupe ' + ex.group;
+    if (ex.rule.targetKind === 'User') return 'son adresse est nommée';
+    return 'c\'est le choix pour tout le personnel';
   }
 }
 
@@ -512,36 +580,130 @@ function unavailable(message, retry) {
   return h('div', { class: 'unavailable-box', role: 'status' }, icon('alert'), h('p', { text: message }), button);
 }
 
-// Postes Outlook qui ont signalé une adresse de la personne (compte Outlook, ou compte associé dans « Postes »).
+// ---------- coordonnées utilisées ----------
+
+// Champs cités par une signature ou une bannière : {{telephone}}, {{jobTitle|Collaborateur}} → { telephone: '', jobTitle: 'Collaborateur' }.
+function placeholders(template) {
+  const found = {};
+  const text = JSON.stringify(template || {});
+  for (const m of text.matchAll(/\{\{\s*([A-Za-z][A-Za-z0-9_.-]*)\s*(?:\|([^}]*))?\}\}/g)) {
+    if (!(m[1] in found) || (!found[m[1]] && m[2])) found[m[1]] = (m[2] || '').trim();
+  }
+  return found;
+}
+
+// Lit les signatures (et bannières) de la personne et les informations par défaut de l'organisation.
+async function coordinateSources(d) {
+  const e = (d && d.explanation) || {};
+  const ids = [...new Set([e.status === 'applied' && e.rule ? e.rule.templateId : null, ...(e.additions || []).map((r) => r.templateId)].filter(Boolean))];
+  const [settings, ...templates] = await Promise.all([api('GET', '/api/settings'), ...ids.map((id) => api('GET', '/api/templates/' + encodeURIComponent(id)))]);
+  if (templates.some((t) => !t.ok)) return null;
+  const used = {};
+  for (const t of templates) Object.assign(used, placeholders(t.data));
+  return { used, defaults: (settings.ok && settings.data && settings.data.settings && settings.data.settings.defaults) || {}, personal: e.status === 'personal', none: ['none', 'nosignature', 'disabled'].includes(e.status) };
+}
+
+async function drawCoordinates(card, p, d) {
+  const heading = card.querySelector('h2');
+  const src = d && d.canCompile !== false ? await coordinateSources(d) : null;
+  const managedAttributes = (d && d.managedAttributes) || {};
+  const value = (key) => (key === 'email' ? p.email : field(p, key));
+  const order = FIELDS.map(([k]) => k);
+  let keys;
+  let intro = null;
+  if (!src) {
+    keys = USUAL_FIELDS;
+    intro = h('p', { class: 'muted small-text', text: 'Principales informations de la fiche (la console n\'a pas pu lire ce qu\'utilise sa signature).' });
+  } else {
+    keys = Object.keys(src.used).filter((k) => order.includes(k) || /^ext\./i.test(k)).sort((a, b) => (order.includes(a) ? order.indexOf(a) : 99) - (order.includes(b) ? order.indexOf(b) : 99));
+    if (src.none) intro = h('p', { class: 'muted small-text', text: 'Aucune signature : ses coordonnées ne sont utilisées nulle part pour l\'instant.' });
+    else if (src.personal && !keys.length) intro = h('p', { class: 'muted small-text', text: 'Sa signature est écrite par la personne dans Outlook : la console n\'y insère aucune coordonnée.' });
+    else if (!keys.length) intro = h('p', { class: 'muted small-text', text: 'Sa signature n\'utilise aucune coordonnée de la fiche.' });
+    if (src.none || !keys.length) keys = USUAL_FIELDS.filter((k) => value(k));
+  }
+  const rows = keys.map((key) => {
+    const label = FIELD_LABELS[key] || (/^ext\./i.test(key) ? key.slice(4) : key);
+    const own = value(key);
+    const fallback = src && src.used[key];
+    const orgDefault = src && src.defaults[key];
+    const managed = isManaged(p, key);
+    const fix = (text) => ficheLink({ href: editHref(p, key), text, className: 'dir-fix', title: text + ' : ' + label.toLowerCase() });
+    let content;
+    if (own) {
+      content = [h('span', { class: 'dir-coord-value', text: own }),
+        managed
+          ? h('span', { class: 'dir-coord-source dir-ad-help', title: managedAttributes[key] ? 'Attribut « ' + managedAttributes[key] + ' » de l\'Active Directory' : 'Active Directory' }, h('span', { class: 'dir-lock', text: 'AD' }), ' vient de l\'annuaire de l\'organisation : à corriger là-bas')
+          : fix('Corriger')];
+    } else if (orgDefault) {
+      content = [h('span', { class: 'dir-coord-value dir-coord-default', text: orgDefault }),
+        h('span', { class: 'dir-coord-source' }, 'information par défaut de l\'organisation (', ficheLink({ href: '#/settings', text: 'Réglages' }), ')'),
+        managed ? null : fix('Remplacer pour cette personne')];
+    } else if (fallback) {
+      content = [h('span', { class: 'dir-coord-value dir-coord-default', text: fallback }), h('span', { class: 'dir-coord-source', text: 'texte prévu par la signature quand le champ est vide' }), managed ? null : fix('Renseigner')];
+    } else {
+      content = [h('span', { class: 'muted', text: src ? 'vide : n\'apparaît pas dans sa signature' : 'non renseigné' }),
+        managed ? h('span', { class: 'dir-coord-source dir-ad-help', text: 'vient de l\'annuaire de l\'organisation : à corriger là-bas' }) : fix('Ajouter')];
+    }
+    return [h('dt', { text: label }), h('dd', { class: 'dir-coord', 'data-field': key }, ...content.filter(Boolean))];
+  });
+  const address = [field(p, 'street'), [field(p, 'postalCode'), field(p, 'city')].filter(Boolean).join(' '), field(p, 'country')].filter(Boolean).join(', ');
+  const item = (label, v) => (v ? [h('dt', { text: label }), h('dd', {}, v)] : []);
+  const groups = (p.groups || []).length
+    ? h('ul', { class: 'dir-groups' }, p.groups.map((g) => h('li', {}, ficheLink({ href: routeHref('directory', undefined, { groupe: g }), text: g, className: 'chip dir-group-link' }))))
+    : h('span', { class: 'muted', text: 'Aucun groupe' });
+  const origin = p.source === 'ActiveDirectory'
+    ? 'Active Directory' + (p.syncedAtUtc ? ' — synchronisée ' + whenText(p.syncedAtUtc) : '')
+    : SOURCES[p.source || 'Manual'];
+  const managedList = (p.managedFields || []).map((k) => FIELD_LABELS[k] || { email: 'adresse', aliases: 'alias', groups: 'groupes', enabled: 'état' }[k] || k);
+  const shown = new Set(keys);
+  const custom = Object.entries(p.fields || {}).filter(([k]) => k.toLowerCase().startsWith('ext.') && !shown.has(k));
+  const others = FIELDS.filter(([k]) => !shown.has(k) && !['street', 'postalCode', 'city', 'country'].includes(k) && value(k));
+  fill(card, h('div', { class: 'card-head' }, heading, src && !src.none && !(src.personal && !Object.keys(src.used).length) ? h('span', { class: 'muted small-text', text: 'celles qui entrent dans sa signature' }) : null),
+    intro,
+    h('dl', { class: 'dir-dl dir-coords' }, ...rows.flat()),
+    h('dl', { class: 'dir-dl' }, ...item('Groupes', groups)),
+    h('details', { class: 'dir-more-info', id: 'dir-more-info' },
+      h('summary', { text: 'Plus d\'informations' }),
+      h('dl', { class: 'dir-dl' },
+        ...others.flatMap(([k, label]) => item(label, value(k))),
+        ...(shown.has('street') ? [] : item('Adresse', address)),
+        ...item('Autres adresses', (p.aliases || []).join(', ')),
+        ...custom.flatMap(([k, v]) => item(k.slice(4), v)),
+        ...item('Type', p.kind && p.kind !== 'User' ? kindLabel(p.kind) : ''),
+        ...item('Origine des données', h('span', {}, origin, managedList.length ? h('span', { class: 'muted small-text dir-managed', text: ' · viennent de l\'annuaire de l\'organisation : ' + managedList.join(', ') }) : null)))));
+}
+
+// ---------- sur son PC ----------
+
+// PC qui ont signalé une adresse de la personne (compte Outlook, ou compte associé dans « PC équipés »).
 async function loadPostes(p, box, diag) {
   diag.agents = null;
   drawDiag(diag);
-  fill(box, loading('Lecture des postes…'));
-  const r = await api('GET', '/api/agents');
-  if (!r.ok || !r.data || !Array.isArray(r.data.agents)) {
-    // La ligne « Diffusion » affiche « Suivi indisponible » et « Réessayer » ; jamais « aucun poste ».
+  fill(box, loading('Lecture des PC équipés…'));
+  const fleet = await readFleet();
+  if (!fleet.ok) {
+    // La ligne d'état affiche « Suivi indisponible » et « Réessayer » ; jamais « aucun PC ».
     diag.agents = 'failed';
     fill(box);
     drawDiag(diag);
     return;
   }
-  const data = r.data;
-  const mine = new Set([p.email, ...(p.aliases || [])].map((a) => a.toLowerCase()));
-  const agents = data.agents.filter((a) => (a.accounts || []).some((x) => mine.has(String(x).toLowerCase()))
-    || (a.persons || []).some((x) => mine.has(String(x).toLowerCase()))
-    || (a.statuses || []).some((s) => s.appliedAddress && mine.has(String(s.appliedAddress).toLowerCase())));
-  diag.agents = { list: agents, latest: data.latestVersion || 0, latestAt: data.latestPublishedAtUtc, staleHours: (data.settings && data.settings.staleHours) || 24 };
+  const addresses = [p.email, ...(p.aliases || [])];
+  const mine = new Set(addresses.map((a) => a.toLowerCase()));
+  const agents = pcsFor(fleet.agents, addresses);
+  const suivi = fleet.latest ? await readSuivi(fleet.latest) : null;
+  diag.agents = { list: agents, latest: fleet.latest, latestAt: fleet.latestAt, staleHours: fleet.staleHours, skew: fleet.skew, confirmations: (suivi && suivi.confirmations) || {} };
   if (!agents.length) {
     fill(box, h('div', { class: 'dir-no-postes', id: 'dir-no-postes' }, icon('info'),
-      h('p', {}, h('strong', { text: 'Aucun poste n\'a encore remonté d\'information pour ' + [...mine].join(', ') + '.' }),
+      h('p', {}, h('strong', { text: 'Aucun PC équipé n\'a encore signalé ' + [...mine].join(', ') + '.' }),
         ' L\'agent n\'est pas installé sur son PC, ou Outlook n\'y a pas encore été ouvert avec cette adresse. Voir ',
-        ficheLink({ href: '#/agents', text: 'Postes Outlook' }), '.')));
+        ficheLink({ href: '#/agents', text: 'PC équipés' }), '.')));
     drawDiag(diag);
     return;
   }
-  const latest = diag.agents.latest;
+  const latest = fleet.latest;
   fill(box, h('div', { class: 'table-wrap' }, h('table', { class: 'dir-postes-table' },
-    h('thead', {}, h('tr', {}, ['Poste', 'Version appliquée', 'Dernier retour', 'État'].map((t) => h('th', { scope: 'col', text: t })))),
+    h('thead', {}, h('tr', {}, ['PC', 'Envoi reçu', 'Dernier retour', 'État'].map((t) => h('th', { scope: 'col', text: t })))),
     h('tbody', {}, agents.map((a) => {
       const accounts = (a.accounts || []).filter((x) => mine.has(String(x).toLowerCase()) || (a.persons || []).length);
       const statuses = (a.statuses || []).filter((s) => mine.has(String(s.account).toLowerCase()) || (s.appliedAddress && mine.has(String(s.appliedAddress).toLowerCase())));
@@ -549,116 +711,154 @@ async function loadPostes(p, box, diag) {
       return h('tr', {},
         h('td', {}, ficheLink({ href: '#/agents/' + encodeURIComponent(a.agentId), text: a.machine, className: 'dir-name' }),
           h('div', { class: 'muted small-text', text: 'Session Windows : ' + a.user }),
-          // Compte Outlook et ce que le poste en a dit à son dernier retour.
+          // Compte Outlook et ce que le PC en a dit à son dernier retour.
           statuses.length
             ? statuses.map((s) => h('div', { class: 'muted small-text dir-account', text: s.account + ' — ' + (ACCOUNT_STATES[s.status] ? ACCOUNT_STATES[s.status](s) : s.detail || s.status) }))
             : accounts.length ? h('div', { class: 'muted small-text dir-account', text: 'Compte Outlook : ' + accounts.join(', ') }) : null),
         h('td', {}, versionText(a.appliedVersion || 0, latest)),
-        h('td', { class: stale ? 'dir-stale' : '' }, stale ? 'Aucun retour de ce poste depuis ' + whenText(a.lastSeenUtc) : 'Dernier retour ' + whenText(a.lastSeenUtc)),
-        h('td', {}, (a.alerts || []).length ? h('span', { class: 'pill ' + (a.health === 'error' ? 'danger' : 'warning'), title: a.alerts.map((x) => x.message).join('\n'), text: a.alerts[0].message }) : badge('Aucune alerte', 'ok')));
+        h('td', { class: stale ? 'dir-stale' : '' }, stale ? 'Aucun retour de ce PC depuis ' + whenText(a.lastSeenUtc) : 'Dernier retour ' + whenText(a.lastSeenUtc)),
+        h('td', {}, (a.alerts || []).length ? h('span', { class: 'pill ' + (a.health === 'error' ? 'danger' : 'warning'), title: a.alerts.map((x) => x.message).join('\n'), text: a.alerts[0].kind === 'Stale' ? 'Sans nouvelles' : a.alerts[0].kind === 'Outdated' ? 'En retard' : a.alerts[0].kind === 'Error' ? 'Erreur' : 'À vérifier' }) : badge('Aucune alerte', 'ok')));
     })))));
   drawDiag(diag);
 }
 
-// État d'un compte Outlook tel que le poste l'a signalé à son dernier retour.
+// État d'un compte Outlook tel que le PC l'a signalé à son dernier retour.
 const ACCOUNT_STATES = {
   Installed: (s) => 'signature « ' + (s.signatureName || '?') + ' » installée',
-  NoSignature: () => 'aucune signature (affectation « aucune signature »)',
-  Unknown: () => 'adresse pas encore reconnue par le poste à son dernier retour',
-  Error: (s) => 'erreur sur le poste' + (s.detail ? ' : ' + s.detail : ''),
+  NoSignature: () => 'aucune signature (prévu ainsi)',
+  Unknown: () => 'adresse pas encore reconnue par le PC à son dernier retour',
+  Error: (s) => 'erreur sur le PC' + (s.detail ? ' : ' + s.detail : ''),
 };
 
 function versionText(applied, latest) {
-  if (latest === 0) return h('span', { class: 'muted', text: applied ? 'Version ' + applied + ' (aucune publication en cours)' : 'Rien n\'a encore été publié' });
-  if (!applied) return h('span', { class: 'dir-late', text: 'Aucune version signalée (la version ' + latest + ' est publiée)' });
-  if (applied >= latest) return h('span', {}, 'Version ' + applied + ' ', badge('dernière publiée', 'ok'));
-  return h('span', { class: 'dir-late' }, 'Version ' + applied + ' ', badge('en retard : la ' + latest + ' est publiée', 'warning'));
+  if (latest === 0) return h('span', { class: 'muted', text: applied ? 'Envoi n° ' + applied : 'Rien n\'a encore été envoyé' });
+  if (!applied) return h('span', { class: 'dir-late', text: 'Aucun envoi reçu (le n° ' + latest + ' est parti)' });
+  if (applied >= latest) return h('span', {}, 'Envoi n° ' + applied + ' ', badge('dernier envoi', 'ok'));
+  return h('span', { class: 'dir-late' }, 'Envoi n° ' + applied + ' ', badge('en retard : le n° ' + latest + ' est parti', 'warning'));
 }
 
-// Ligne de conclusion de la diffusion (toujours visible). Renvoie le ton (ok, info, neutral, warning, unavailable,
-// loading) et si les deux lectures (signature et postes) sont terminées.
-function drawDiffusionLine(diag, line) {
+// Ce qui changera au prochain envoi pour cette personne (signature prévue ≠ signature envoyée).
+function pendingText(primary) {
+  if (!primary || primary.publication !== 'pending') return null;
+  const before = primary.published;
+  const after = primary.planned;
+  const label = (s) => (!s || s.none ? 'aucune signature' : s.personal ? 'sa signature personnelle' : '« ' + (s.templateName || s.templateId) + ' »');
+  if (!before) return 'Sa signature n\'est dans aucun envoi pour l\'instant : elle partira au prochain envoi aux PC.';
+  if (!after) return 'Sa signature sera retirée au prochain envoi aux PC.';
+  if (label(before) !== label(after)) return label(after).replace(/^./, (c) => c.toUpperCase()) + ' remplacera ' + label(before) + ' au prochain envoi aux PC.';
+  return 'Sa signature a changé depuis le dernier envoi (informations, contenu ou dates) : la nouvelle version partira au prochain envoi aux PC.';
+}
+
+// Ligne d'état sous le titre (toujours visible) et carte « Sur son PC ». Renvoie le ton (ok, info, neutral, warning,
+// unavailable, loading) et si les deux lectures (signature et PC) sont terminées.
+function drawDiffusion(diag, line, pcBody, p, goToPc) {
   const d = diag.details;
   const a = diag.agents;
   const detailsSettled = Boolean(d) || diag.dataset.details === 'failed';
   if (a === 'failed') {
-    fill(line, unavailable('Suivi indisponible : la console n\'a pas pu lire l\'état des postes. Ce n\'est pas une absence de poste.', () => diag.retryPostes()));
+    fill(line, unavailable('Suivi indisponible : la console n\'a pas pu lire l\'état des PC équipés. Ce n\'est pas une absence de PC.', () => diag.retryPostes()));
+    fill(pcBody, h('p', { class: 'muted', text: 'Suivi indisponible pour l\'instant.' }));
     return { tone: 'unavailable', settled: detailsSettled };
   }
   if (!a || !detailsSettled) {
-    fill(line, h('p', { class: 'dir-line muted', text: 'Vérification de la diffusion…' }));
+    fill(line, h('p', { class: 'dir-line muted', text: 'Vérification de son PC…' }));
+    fill(pcBody, h('p', { class: 'muted', text: 'Lecture des PC équipés…' }));
     return { tone: 'loading', settled: false };
   }
   const primary = d ? ((d.addresses || []).find((x) => x.primary) || (d.addresses || [])[0]) : null;
-  const parts = [];
+  const pending = pendingText(primary);
+  const latest = a.latest;
+  const sentAt = (d && d.lastPublishedAtUtc) || a.latestAt;
+  const blocks = [];
   let tone = 'ok';
-  const n = a.list.length;
-  if (!a.latest) { parts.push('rien n\'a encore été publié'); tone = 'neutral'; }
-  else if (!n) { parts.push('aucun poste Outlook n\'a encore signalé cette adresse'); tone = 'neutral'; }
-  else {
-    const late = a.list.filter((x) => (x.appliedVersion || 0) < a.latest).length;
-    const troubled = a.list.filter((x) => (x.alerts || []).some((al) => al.kind !== 'Outdated')).length;
-    if (late) {
-      tone = 'warning';
-      parts.push(n === 1 ? 'son poste Outlook n\'a pas encore la version ' + a.latest + ' publiée'
-        : late + (late > 1 ? ' postes sur ' + n + ' n\'ont' : ' poste sur ' + n + ' n\'a') + ' pas encore la version ' + a.latest + ' publiée');
+  let lead;
+  const seeBelow = h('button', { type: 'button', class: 'link-button dir-see-pc', text: 'Voir « Sur son PC »', onclick: goToPc });
+  if (p.enabled === false) {
+    tone = 'neutral';
+    lead = 'Fiche désactivée : aucune signature n\'est envoyée pour cette personne.';
+    blocks.push(h('p', { text: lead }));
+  } else if (!latest) {
+    tone = 'neutral';
+    lead = 'Rien n\'a encore été envoyé aux PC.';
+    blocks.push(h('p', {}, h('strong', { text: lead }), ' Ce qu\'il faut faire : « Envoyer aux PC » (en haut de l\'écran).'));
+  } else {
+    blocks.push(h('p', { class: 'dir-pc-sent' }, 'Dernier envoi aux PC : ', ficheLink({ href: envoiHref(latest), text: envoiName(latest, sentAt) }), '.'));
+    if (!a.list.length) {
+      tone = 'neutral';
+      lead = 'Aucun PC équipé n\'a encore signalé son adresse.';
+      blocks.push(h('div', { class: 'dir-pc-item neutral' }, icon('info'), h('div', {},
+        h('p', { text: lead }),
+        h('p', { class: 'dir-pc-todo' }, h('strong', { text: 'Ce qu\'il faut faire : ' }), 'installer l\'agent sur son PC, puis ouvrir Outlook avec son adresse (voir ', ficheLink({ href: '#/agents', text: 'PC équipés' }), ').'))));
     } else {
-      parts.push((n === 1 ? 'à jour sur son poste Outlook' : 'à jour sur ses ' + n + ' postes Outlook') + ' (version ' + a.latest + ')');
-    }
-    if (troubled) {
-      tone = 'warning';
-      parts.push(n === 1 ? 'ce poste signale un problème' : troubled > 1 ? troubled + ' postes signalent un problème' : 'un poste signale un problème');
+      const states = a.list.map((agent) => ({ agent, st: pcState(agent, latest, { publishedAt: a.latestAt, staleHours: a.staleHours, skew: a.skew, confirmation: a.confirmations[agent.agentId] }) }));
+      const errors = states.filter((x) => x.st.key === 'erreur').length;
+      const waiting = states.filter((x) => x.st.key === 'attente').length;
+      const n = states.length;
+      if (errors || waiting) tone = 'warning';
+      lead = errors ? (n === 1 ? 'Son PC signale une erreur.' : plural(errors, 'de ses PC signale une erreur', 'de ses PC signalent une erreur') + '.')
+        : waiting ? (n === 1 ? 'Son PC n\'a pas encore confirmé l\'envoi n° ' + latest + '.' : waiting + ' de ses ' + n + ' PC n\'ont pas encore confirmé l\'envoi n° ' + latest + '.')
+          : (n === 1 ? 'À jour sur son PC : l\'envoi n° ' + latest + ' est confirmé.' : 'À jour sur ses ' + n + ' PC : l\'envoi n° ' + latest + ' est confirmé.');
+      blocks.push(h('ul', { class: 'dir-pc-list' }, states.map(({ agent, st }) => h('li', { class: 'dir-pc-item ' + st.key },
+        icon(st.key === 'confirme' ? 'ok' : st.key === 'erreur' ? 'error' : 'alert'),
+        h('div', {},
+          h('p', {}, ficheLink({ href: '#/agents/' + encodeURIComponent(agent.agentId), text: agent.machine, className: 'dir-pc-name' }), ' ' + st.text),
+          st.todo ? h('p', { class: 'dir-pc-todo' }, h('strong', { text: 'Ce qu\'il faut faire : ' }), st.todo) : null)))));
     }
   }
-  if (primary && primary.publication === 'pending') {
-    parts.push('sa signature changera à la prochaine publication');
+  if (pending && p.enabled !== false && latest) {
     if (tone === 'ok') tone = 'info';
+    blocks.push(h('div', { class: 'dir-pc-pending', id: 'dir-pc-pending' }, icon('clock'),
+      h('p', {}, h('strong', { text: pending }), ' Le PC ne peut pas l\'avoir avant.'),
+      h('button', { type: 'button', class: 'small', id: 'dir-send', onclick: () => publishNow() }, icon('send'), h('span', { text: 'Envoyer aux PC' }))));
   }
-  const text = parts.join(' · ');
+  const summary = [lead, pending && p.enabled !== false && latest ? 'Sa signature changera au prochain envoi aux PC.' : null].filter(Boolean).join(' ');
   fill(line, h('p', { class: 'dir-line ' + tone }, icon(tone === 'ok' ? 'ok' : tone === 'warning' ? 'alert' : 'info'),
-    h('span', { text: text.charAt(0).toUpperCase() + text.slice(1) + '.' })));
+    h('span', { text: summary }), tone === 'warning' ? seeBelow : null));
+  fill(pcBody, ...blocks);
   return { tone, settled: true };
 }
 
-// Trois éléments côte à côte (dans « Détails ») : prévu par la console, publié, signalé par les postes.
+// Trois éléments côte à côte (dans « Détails techniques ») : prévu par la console (ciblé), envoyé, confirmé par ses PC.
 function drawDiag(diag) {
   const d = diag.details;
   const tile = (step, title, body, tone) => h('div', { class: 'dir-diag-tile ' + (tone || '') }, h('p', { class: 'dir-diag-step', text: step }), h('h3', { text: title }), body);
+  const sigText = (s) => (s && !s.none
+    ? [...(s.personal ? ['Sa signature personnelle'] : ['Signature « ', h('strong', { text: s.templateName || s.templateId }), ' »']), (s.additions || []).length ? ' + bannière « ' + s.additions.join(' », « ') + ' »' : '']
+    : ['Aucune signature']);
   const tiles = [];
-  // 1. Affectation prévue aujourd'hui.
-  if (diag.dataset.details === 'failed') tiles.push(tile('1', 'Affectation prévue', h('p', { class: 'muted', text: 'Indisponible.' }), 'neutral'));
-  else if (!d) tiles.push(tile('1', 'Affectation prévue', h('p', { class: 'muted', text: 'Calcul…' })));
+  // 1. Signature prévue aujourd'hui (la personne est ciblée).
+  if (diag.dataset.details === 'failed') tiles.push(tile('1', 'Prévu par la console', h('p', { class: 'muted', text: 'Indisponible.' }), 'neutral'));
+  else if (!d) tiles.push(tile('1', 'Prévu par la console', h('p', { class: 'muted', text: 'Calcul…' })));
   else {
     const primary = (d.addresses || []).find((a) => a.primary) || (d.addresses || [])[0];
     const sig = primary && primary.planned;
-    tiles.push(tile('1', 'Affectation prévue aujourd\'hui',
-      h('p', {}, sig && !sig.none
-        ? ['Signature « ', h('strong', { text: sig.templateName || sig.templateId }), ' »', h('span', { class: 'muted small-text', text: ' — affectation « ' + (sig.ruleName || '?') + ' »' + (sig.scheduled ? ', avec campagne programmée' : '') })]
-        : 'Aucune signature' + (sig && sig.ruleName ? ' (affectation « ' + sig.ruleName + ' »)' : '')),
+    const e = d.explanation || {};
+    if (sig && e.additions) sig.additions = e.additions.map((r) => r.templateName || r.name);
+    tiles.push(tile('1', 'Prévu par la console',
+      h('p', {}, sigText(sig), sig && sig.ruleName ? h('span', { class: 'muted small-text', text: ' — ligne « ' + sig.ruleName + ' »' + (sig.scheduled ? ', avec des dates programmées' : '') }) : ''),
       sig && !sig.none ? 'ok' : 'neutral'));
-    // 2. Dernière version publiée.
+    // 2. Dernier envoi.
     const state2 = primary ? primary.publication : 'unknown';
     const pub = primary && primary.published;
-    tiles.push(tile('2', d.lastPublishedVersion ? 'Version publiée n° ' + d.lastPublishedVersion : 'Version publiée',
+    tiles.push(tile('2', d.lastPublishedVersion ? 'Dernier envoi (n° ' + d.lastPublishedVersion + ')' : 'Dernier envoi',
       h('div', {},
-        d.lastPublishedVersion ? h('p', {}, pub && !pub.none ? ['Signature « ', h('strong', { text: pub.templateName || pub.templateId }), ' »'] : 'Aucune signature pour cette adresse',
-          d.lastPublishedAtUtc ? h('span', { class: 'muted small-text', text: ' — publiée ' + whenText(d.lastPublishedAtUtc) }) : null) : null,
+        d.lastPublishedVersion ? h('p', {}, sigText(pub),
+          d.lastPublishedAtUtc ? h('span', { class: 'muted small-text', text: ' — envoyé ' + whenText(d.lastPublishedAtUtc) }) : null) : null,
         h('p', { class: 'small-text', id: 'dir-diag-publication' },
-          state2 === 'same' ? badge('identique à la prévision', 'ok') : state2 === 'pending' ? badge('changera à la prochaine publication', 'warning') : state2 === 'never' ? badge('rien de publié', 'neutral') : null,
-          ' ', primary ? primary.publicationDetail : '')),
+          state2 === 'same' ? badge('identique au prévu', 'ok') : state2 === 'pending' ? badge('changera au prochain envoi', 'warning') : state2 === 'never' ? badge('rien d\'envoyé', 'neutral') : null)),
       state2 === 'pending' ? 'warning' : state2 === 'same' ? 'ok' : 'neutral'));
   }
-  // 3. Postes.
+  // 3. Ses PC (constaté).
   const a = diag.agents;
-  if (a === 'failed') tiles.push(tile('3', 'Postes Outlook', h('p', { class: 'muted', text: 'Suivi indisponible (lecture des postes en échec).' }), 'neutral'));
-  else if (!a) tiles.push(tile('3', 'Postes Outlook', h('p', { class: 'muted', text: 'Lecture…' })));
-  else if (!a.list.length) tiles.push(tile('3', 'Postes Outlook', h('p', { text: 'Aucun poste n\'a remonté d\'information pour cette adresse.' }), 'neutral'));
+  if (a === 'failed') tiles.push(tile('3', 'Ses PC', h('p', { class: 'muted', text: 'Suivi indisponible (lecture des PC en échec).' }), 'neutral'));
+  else if (!a) tiles.push(tile('3', 'Ses PC', h('p', { class: 'muted', text: 'Lecture…' })));
+  else if (!a.list.length) tiles.push(tile('3', 'Ses PC', h('p', { text: 'Aucun PC équipé n\'a signalé cette adresse.' }), 'neutral'));
   else {
     const upToDate = a.latest > 0 ? a.list.filter((x) => (x.appliedVersion || 0) >= a.latest).length : 0;
     const lastSeen = a.list.map((x) => x.lastSeenUtc).sort().reverse()[0];
-    tiles.push(tile('3', plural(a.list.length, 'poste connu', 'postes connus'),
+    tiles.push(tile('3', a.list.length > 1 ? 'Ses ' + a.list.length + ' PC' : 'Son PC',
       h('div', {},
-        h('p', {}, a.latest > 0 ? 'Version ' + a.latest + ' signalée par ' + upToDate + ' sur ' + a.list.length : 'Rien de publié : aucun poste ne peut être à jour.'),
+        h('p', {}, a.latest > 0 ? 'Envoi n° ' + a.latest + ' confirmé par ' + upToDate + ' PC sur ' + a.list.length : 'Rien d\'envoyé : aucun PC ne peut être à jour.'),
         h('p', { class: 'muted small-text', text: 'Dernier retour ' + whenText(lastSeen) + '.' })),
       a.latest > 0 && upToDate === a.list.length ? 'ok' : 'warning'));
   }
@@ -670,13 +870,13 @@ async function toggleEnabled(p) {
   const disabling = p.enabled !== false;
   if (disabling && !(await confirmDialog({
     title: 'Désactiver ' + personName(p) + ' ?',
-    message: 'Cette personne ne recevra plus de signature à la prochaine publication. Sa fiche est conservée : vous pourrez la réactiver.',
+    message: 'Cette personne ne recevra plus de signature après le prochain envoi aux PC. Sa fiche est conservée : vous pourrez la réactiver.',
     confirmLabel: 'Désactiver',
   }))) return;
   const payload = { email: p.email, kind: p.kind, enabled: !disabling, aliases: p.aliases, groups: p.groups, fields: p.fields };
   const r = await api('PUT', '/api/directory/people/' + encodeURIComponent(p.id), payload);
   if (!r.ok) { toast((r.data && r.data.message) || 'Modification impossible.', true); return; }
-  toast(disabling ? personName(p) + ' ne recevra plus de signature après la prochaine publication.' : personName(p) + ' recevra de nouveau sa signature après la prochaine publication.');
+  toast(disabling ? personName(p) + ' ne recevra plus de signature après le prochain envoi aux PC.' : personName(p) + ' recevra de nouveau sa signature après le prochain envoi aux PC.');
   await refreshStatus();
   await navigate();
 }
@@ -684,12 +884,12 @@ async function toggleEnabled(p) {
 async function removePerson(p) {
   if (!(await confirmDialog({
     title: 'Supprimer ' + personName(p) + ' ?',
-    message: 'La fiche sera retirée de l\'annuaire. Cette personne ne recevra plus de signature après la prochaine publication. Pour une absence temporaire, préférez « Désactiver ».',
+    message: 'La fiche sera retirée de la liste des personnes. Cette personne ne recevra plus de signature après le prochain envoi aux PC. Pour une absence temporaire, préférez « Désactiver ».',
     confirmLabel: 'Supprimer', danger: true,
   }))) return;
   const r = await api('DELETE', '/api/directory/people/' + encodeURIComponent(p.id));
   if (!r.ok) { toast((r.data && r.data.message) || 'Suppression impossible.', true); return; }
-  toast(personName(p) + ' supprimée de l\'annuaire.');
+  toast(personName(p) + ' retirée de la liste des personnes.');
   await refreshStatus();
   location.hash = '#/directory';
 }
@@ -700,7 +900,7 @@ function splitList(text) {
   return text.split(/[\n,;|]/).map((s) => s.trim()).filter((s) => s.length > 0);
 }
 
-async function renderForm(main, person) {
+async function renderForm(main, person, params = new URLSearchParams()) {
   const isNew = !person;
   const p = person || { email: '', kind: 'User', enabled: true, aliases: [], groups: [], fields: {} };
   let managedAttributes = {};
@@ -709,8 +909,9 @@ async function renderForm(main, person) {
     const r = await api('GET', '/api/directory/people/' + encodeURIComponent(p.id) + '/details');
     if (r.ok && r.data) managedAttributes = r.data.managedAttributes || {};
   }
-  const where = (key) => 'À corriger dans l\'Active Directory' + (managedAttributes[key] ? ' (attribut « ' + managedAttributes[key] + ' »)' : '') + ', puis synchroniser.';
+  const where = (key) => 'Vient de l\'annuaire de l\'organisation (Active Directory' + (managedAttributes[key] ? ', attribut « ' + managedAttributes[key] + ' »' : '') + ') : à corriger là-bas, puis synchroniser.';
   const errors = new Map(); // champ → { el, error }
+  const wraps = new Map(); // champ → bloc du champ (pour l'adresse directe &champ=)
 
   const control = (key, label, el, help) => {
     if (!el.id) el.id = 'dir-' + key.replace(/[^a-z0-9]/gi, '-');
@@ -721,9 +922,11 @@ async function renderForm(main, person) {
     el.setAttribute('aria-describedby', [helpEl ? el.id + '-aide' : '', el.id + '-erreur'].filter(Boolean).join(' '));
     if (managed) { el.readOnly = true; el.classList.add('dir-readonly'); if (el.tagName === 'SELECT' || el.type === 'checkbox') el.disabled = true; }
     errors.set(key, { el, error });
-    return h('div', { class: 'field' + (managed ? ' dir-managed-field' : '') },
-      h('label', { for: el.id }, label, managed ? h('span', { class: 'dir-lock', title: 'Tenu par l\'Active Directory', text: 'AD' }) : null),
+    const wrap = h('div', { class: 'field' + (managed ? ' dir-managed-field' : '') },
+      h('label', { for: el.id }, label, managed ? h('span', { class: 'dir-lock', title: 'Vient de l\'annuaire de l\'organisation (Active Directory)', text: 'AD' }) : null),
       el, helpEl, error);
+    wraps.set(key, wrap);
+    return wrap;
   };
 
   const email = h('input', { type: 'email', id: 'dir-email', value: p.email, autocomplete: 'off', required: true });
@@ -734,6 +937,8 @@ async function renderForm(main, person) {
   aliases.value = (p.aliases || []).join('\n');
   const groups = groupPicker({ id: 'dir-groups', label: 'Groupes', selected: p.groups || [], available: groupsInDirectory(), disabled: isManaged(p, 'groups'),
     help: isManaged(p, 'groups') ? where('groups') : undefined, onChange: () => refreshDirty() });
+  wraps.set('groups', groups);
+
   const fieldInputs = EDIT_FIELDS.map(([key, label]) => {
     const el = h('input', { type: 'text', id: 'dir-f-' + key, value: field(p, key) });
     return { key, el, wrap: control(key, label, el) };
@@ -801,7 +1006,7 @@ async function renderForm(main, person) {
     }
     delete document.body.dataset.unsaved;
     setLeaveGuard(null);
-    toast(isNew ? 'Personne ajoutée. Publiez pour que sa signature arrive dans Outlook.' : 'Modifications enregistrées. Publiez pour les envoyer aux postes.');
+    toast(isNew ? 'Personne ajoutée. Sa signature partira au prochain envoi aux PC.' : 'Modifications enregistrées. Elles partiront au prochain envoi aux PC (« Envoyer aux PC »).');
     await refreshStatus();
     return { ok: true, id: r.data && r.data.id };
   }
@@ -814,6 +1019,7 @@ async function renderForm(main, person) {
   const enabledField = h('div', { class: 'field dir-enabled-field' },
     h('label', { class: 'check', for: 'dir-enabled' }, enabled, 'Reçoit une signature (fiche active)', isManaged(p, 'enabled') ? h('span', { class: 'dir-lock', text: 'AD' }) : null),
     isManaged(p, 'enabled') ? h('p', { class: 'field-help dir-ad-help', text: where('enabled') }) : null);
+  wraps.set('enabled', enabledField);
   // Le reste des informations, replié : rarement modifié (adresse postale, société, alias, type, champs personnalisés).
   const moreBox = h('details', { class: 'dir-form-more', id: 'dir-form-more' },
     h('summary', {}, 'Plus d\'informations', h('span', { class: 'muted dir-summary-hint', text: ' — société, adresse postale, site web, alias, type, champs personnalisés' })),
@@ -822,12 +1028,12 @@ async function renderForm(main, person) {
       h('div', { class: 'grid-fields' }, control('aliases', 'Autres adresses (alias)', aliases), control('kind', 'Type', kind), enabledField),
       h('div', { class: 'stack dir-custom-fields' },
         h('h3', { text: 'Champs personnalisés' }),
-        h('p', { class: 'muted small-text', text: 'Utilisables dans les modèles avec {{ext.nom}}.' }), customBox,
+        h('p', { class: 'muted small-text', text: 'Utilisables dans les signatures avec {{ext.nom}}.' }), customBox,
         h('button', { type: 'button', class: 'small', text: 'Ajouter un champ', onclick: () => { addCustom(); refreshDirty(); } }))));
 
   const cancelHref = isNew ? '#/directory' : routeHref('directory', undefined, { personne: p.id });
   const form = h('form', { class: 'stack dir-form', novalidate: true, onsubmit: (e) => e.preventDefault(), oninput: () => refreshDirty(), onchange: () => refreshDirty() },
-    p.source === 'ActiveDirectory' ? h('p', { class: 'dir-ad-note' }, h('span', { class: 'dir-lock', text: 'AD' }), ' Les champs marqués « AD » viennent de l\'Active Directory : ils se corrigent là-bas.') : null,
+    p.source === 'ActiveDirectory' ? h('p', { class: 'dir-ad-note' }, h('span', { class: 'dir-lock', text: 'AD' }), ' Les champs marqués « AD » viennent de l\'annuaire de l\'organisation (Active Directory) : ils se corrigent là-bas.') : null,
     formError,
     h('section', { class: 'card stack', 'aria-label': 'Informations de la signature' },
       h('div', { class: 'grid-fields dir-main-fields' }, control('email', 'Adresse e-mail', email), MAIN_FIELDS.map((k) => byKey[k].wrap)),
@@ -839,20 +1045,34 @@ async function renderForm(main, person) {
 
   fill(main,
     h('div', { class: 'page-head' }, h('div', {},
-      h('p', { class: 'muted small-text dir-sheet-kicker' }, h('a', { href: lastListHash, text: 'Annuaire' }), isNew ? ' › Nouvelle personne' : [' › ', h('a', { href: cancelHref, text: personName(p) }), ' › Modifier']),
+      h('p', { class: 'muted small-text dir-sheet-kicker' }, h('a', { href: lastListHash, text: 'Personnes et services' }), isNew ? ' › Nouvelle personne' : [' › ', h('a', { href: cancelHref, text: personName(p) }), ' › Modifier']),
       h('h1', { text: isNew ? 'Ajouter une personne' : 'Modifier les informations de ' + personName(p) }))),
     form);
   refreshDirty();
-  // Après la navigation (qui place le focus sur la zone principale) : premier champ à saisir.
-  const first = isNew ? email : (fieldInputs.find((f) => !f.el.readOnly && MAIN_FIELDS.includes(f.key)) || { el: email }).el;
-  setTimeout(() => { if (first.isConnected && !form.contains(document.activeElement)) first.focus(); }, 0);
+  // Adresse directe vers un champ (&champ=telephone) : section dépliée, champ au centre de l'écran, curseur dedans.
+  const wanted = fieldFromParam(params.get('champ'));
+  const targetWrap = wanted ? wraps.get(wanted) : null;
+  const targetInput = targetWrap ? (wanted === 'groups' ? targetWrap.querySelector('input') : (errors.get(wanted) || {}).el) : null;
+  if (targetWrap) {
+    reveal(targetWrap);
+    targetWrap.classList.add('dir-field-target');
+    targetWrap.dataset.champ = wanted;
+  }
+  // Après la navigation (qui place le focus sur la zone principale) : champ demandé, sinon premier champ à saisir.
+  const first = targetInput || (isNew ? email : (fieldInputs.find((f) => !f.el.readOnly && MAIN_FIELDS.includes(f.key)) || { el: email }).el);
+  setTimeout(() => {
+    if (!first.isConnected || form.contains(document.activeElement)) return;
+    if (targetWrap) targetWrap.scrollIntoView({ block: 'center' });
+    first.focus({ preventScroll: Boolean(targetWrap) });
+    if (targetInput && typeof first.select === 'function' && !first.readOnly) first.select();
+  }, 0);
 }
 
 // ---------- aperçu des changements (fichier ou Active Directory) ----------
 
 function describeChange(c) {
   if (c.kind === 'Added') return 'Nouvelle personne';
-  if (c.kind === 'Removed') return 'Absente du fichier : retirée de l\'annuaire';
+  if (c.kind === 'Removed') return 'Absente du fichier : retirée de la liste des personnes';
   if (c.kind === 'Disabled' && !(c.fields || []).length) return 'Ne reçoit plus de signature (désactivée)';
   return (c.fields || []).map((f) => f.label + ' : ' + (f.before || '(vide)') + ' → ' + (f.after || '(vide)')).join(' ; ');
 }
@@ -877,7 +1097,7 @@ function renderChanges(preview, onApplied, onCancel) {
     (preview.ignoredColumns || []).length ? 'Colonnes ignorées : ' + preview.ignoredColumns.join(', ') : null,
   ].filter(Boolean);
   if (!total && !issues.length) {
-    box.append(h('p', { class: 'ok-box', text: 'Aucun changement : l\'annuaire est déjà à jour.' }), facts.length ? h('p', { class: 'muted small-text', text: facts.join(' · ') + '.' }) : null);
+    box.append(h('p', { class: 'ok-box', text: 'Aucun changement : les personnes sont déjà à jour.' }), facts.length ? h('p', { class: 'muted small-text', text: facts.join(' · ') + '.' }) : null);
     return box;
   }
 
@@ -946,7 +1166,7 @@ function renderChanges(preview, onApplied, onCancel) {
   if (counts.Disabled + counts.Removed > 0) {
     box.append(h('div', { class: 'warning-box dir-review-loss' }, icon('alert'), h('p', {},
       h('strong', { text: plural(counts.Disabled + counts.Removed, 'personne ne recevra plus', 'personnes ne recevront plus') + ' de signature' }),
-      ' après validation puis publication. ',
+      ' après validation puis envoi aux PC. ',
       h('button', { type: 'button', class: 'link-button', text: 'Voir ' + (counts.Disabled + counts.Removed > 1 ? 'les ' + (counts.Disabled + counts.Removed) : 'cette personne'),
         onclick: () => { selected = counts.Disabled ? 'Disabled' : 'Removed'; shown = PAGE; drawBar(); drawList(); list.scrollIntoView({ block: 'start' }); } }))));
   }
@@ -969,7 +1189,7 @@ function renderChanges(preview, onApplied, onCancel) {
     const r = await api('POST', '/api/directory/changes/apply', { token: preview.token, confirm: confirm.checked });
     apply.disabled = false;
     if (!r.ok) { notify((r.data && r.data.message) || 'Application impossible.', { kind: 'error' }); return; }
-    toast('Annuaire mis à jour. Publiez pour envoyer les signatures aux postes.');
+    toast('Personnes mises à jour. Les signatures changeront au prochain envoi aux PC.');
     await refreshStatus();
     await onApplied();
   });
@@ -986,11 +1206,11 @@ function renderImport(main) {
     h('input', { type: 'radio', name: 'dir-mode', value, checked }), h('span', {}, h('strong', { text: title }), h('span', { class: 'muted', text })));
   const modes = h('div', { class: 'scenarios', role: 'radiogroup', 'aria-label': 'Mode d\'import' },
     mode('merge', 'Ajouter et mettre à jour', 'Les personnes absentes du fichier sont conservées. Seules les colonnes du fichier sont modifiées.', true),
-    mode('replace', 'Remplacer l\'annuaire', 'Les personnes absentes du fichier sont retirées (sauf celles de l\'Active Directory).', false));
+    mode('replace', 'Remplacer toute la liste', 'Les personnes absentes du fichier sont retirées (sauf celles de l\'Active Directory).', false));
   // Le mode d'import est replié (« Plus d'options ») ; le résumé rappelle le mode choisi.
   const modeHint = h('span', { class: 'muted dir-summary-hint' });
   const chosenMode = () => (modes.querySelector('input[name="dir-mode"]:checked') || { value: 'merge' }).value;
-  const drawModeHint = () => { modeHint.textContent = ' — mode : ' + (chosenMode() === 'replace' ? 'remplacer l\'annuaire' : 'ajouter et mettre à jour'); };
+  const drawModeHint = () => { modeHint.textContent = ' — mode : ' + (chosenMode() === 'replace' ? 'remplacer toute la liste' : 'ajouter et mettre à jour'); };
   modes.addEventListener('change', drawModeHint);
   drawModeHint();
   const options = h('details', { class: 'dir-import-options', id: 'dir-import-options' }, h('summary', {}, 'Plus d\'options', modeHint), modes);
@@ -1020,8 +1240,8 @@ function renderImport(main) {
       description: 'Un fichier Excel au format CSV, une ligne par personne.',
       help: [
         'Dans Excel : « Enregistrer sous » puis « CSV UTF-8 » ou « CSV (séparateur : point-virgule) ». La colonne « Adresse e-mail » est obligatoire ; les autres colonnes reconnues (Prénom, Nom, Fonction, Service, Téléphone, Groupes…) mettent à jour les fiches.',
-        h('p', {}, 'Pour partir de l\'annuaire actuel : ', h('button', { type: 'button', class: 'link-button', text: 'exportez-le', onclick: () => download('/api/directory/export') }), ', modifiez-le dans Excel, puis importez-le.'),
-        'Rien n\'est modifié avant votre validation : « Voir les changements » montre chaque ajout, modification ou désactivation, nom par nom. Par défaut, les personnes absentes du fichier sont conservées (« Plus d\'options » pour remplacer tout l\'annuaire).',
+        h('p', {}, 'Pour partir de la liste actuelle : ', h('button', { type: 'button', class: 'link-button', text: 'exportez-la', onclick: () => download('/api/directory/export') }), ', modifiez-la dans Excel, puis importez-la.'),
+        'Rien n\'est modifié avant votre validation : « Voir les changements » montre chaque ajout, modification ou désactivation, nom par nom. Par défaut, les personnes absentes du fichier sont conservées (« Plus d\'options » pour remplacer toute la liste).',
       ],
     }),
     h('div', { class: 'dir-panel' },
@@ -1057,7 +1277,7 @@ async function renderAd(main, { redraw = false } = {}) {
   const choice = (id, options, value) => h('select', { id }, Object.entries(options).map(([v, t]) => h('option', { value: v, text: t, selected: String(value) === v })));
 
   const enabled = h('input', { type: 'checkbox', id: 'ad-enabled', checked: !!s.enabled });
-  const flavor = choice('ad-flavor', { ActiveDirectory: 'Active Directory (Microsoft)', OpenLdap: 'Autre annuaire LDAP (OpenLDAP…)' }, s.flavor || 'ActiveDirectory');
+  const flavor = choice('ad-flavor', { ActiveDirectory: 'Active Directory (Microsoft)', OpenLdap: 'Autre serveur LDAP (OpenLDAP…)' }, s.flavor || 'ActiveDirectory');
   const server = text('ad-server', s.server, { placeholder: 'dc1.exemple.fr' });
   const port = h('input', { type: 'number', id: 'ad-port', min: 1, max: 65535, value: String(s.port || 636) });
   const security = choice('ad-security', SECURITY, s.security || 'Ldaps');
@@ -1112,7 +1332,7 @@ async function renderAd(main, { redraw = false } = {}) {
   const testButton = h('button', { type: 'button', id: 'ad-test', text: 'Tester la connexion' });
   testButton.addEventListener('click', async () => {
     testButton.disabled = true;
-    fill(feedback, h('p', { class: 'muted', text: 'Connexion à l\'annuaire…' }));
+    fill(feedback, h('p', { class: 'muted', text: 'Connexion à l\'Active Directory…' }));
     const t = await api('POST', '/api/directory/ad/test', { settings: collect(), password: password.value || null });
     testButton.disabled = false;
     if (!t.ok) { showProblems(t.data, 'Test impossible.'); return; }
@@ -1122,7 +1342,7 @@ async function renderAd(main, { redraw = false } = {}) {
       d.warnings && d.warnings.length ? issuesList(d.warnings.map((w) => ({ severity: 'Warning', location: w.subject, message: w.message }))) : null);
   });
 
-  // Enregistre les réglages ; renvoie { ok, message } (utilisé aussi par « Publier » et en quittant l'écran).
+  // Enregistre les réglages ; renvoie { ok, message } (utilisé aussi par « Envoyer aux PC » et en quittant l'écran).
   async function saveSettings() {
     saveButton.disabled = true;
     const v = await api('PUT', '/api/directory/ad', { settings: collect(), password: password.value || null });
@@ -1174,7 +1394,7 @@ async function renderAd(main, { redraw = false } = {}) {
     h('div', { class: 'stack dir-ad-settings-body' },
       h('label', { class: 'check', for: 'ad-enabled' }, enabled, 'Activer la synchronisation avec l\'Active Directory'),
       h('div', { class: 'grid-fields' },
-        fieldBox('ad-flavor', 'Type d\'annuaire', flavor),
+        fieldBox('ad-flavor', 'Type de serveur', flavor),
         fieldBox('ad-server', 'Serveur (contrôleur de domaine)', server, 'Nom seulement, sans « ldap:// ».'),
         fieldBox('ad-port', 'Port', port),
         fieldBox('ad-security', 'Protection de la connexion', security)),
@@ -1183,7 +1403,7 @@ async function renderAd(main, { redraw = false } = {}) {
         fieldBox('ad-user', 'Compte de lecture', bindUser, 'Un compte sans droit d\'écriture, réservé à cet usage.'),
         fieldBox('ad-password', 'Mot de passe', password)),
       h('div', { class: 'grid-fields' },
-        fieldBox('ad-base', 'Racine de l\'annuaire', baseDn),
+        fieldBox('ad-base', 'Racine (base de recherche)', baseDn),
         fieldBox('ad-ous', 'Unités d\'organisation à reprendre', ous, 'Une par ligne ; vide = toute la racine.'),
         fieldBox('ad-group', 'Seulement les membres du groupe', requiredGroup)),
       h('div', { class: 'grid-fields' },
@@ -1191,7 +1411,7 @@ async function renderAd(main, { redraw = false } = {}) {
         h('div', { class: 'field dir-check-field' }, h('label', { class: 'check', for: 'ad-ignore-disabled' }, ignoreDisabled, 'Ignorer les comptes désactivés dans l\'Active Directory'))),
       h('details', {}, h('summary', { text: 'Réglages avancés : correspondance des champs, filtre, certificat' }),
         h('div', { class: 'stack dir-advanced' },
-          h('p', { class: 'muted', text: 'Attribut LDAP lu pour chaque champ de la signature (vide : champ non repris de l\'annuaire, modifiable dans la console).' }),
+          h('p', { class: 'muted', text: 'Attribut LDAP lu pour chaque champ de la signature (vide : champ non repris de l\'Active Directory, modifiable dans la console).' }),
           h('div', { class: 'grid-fields' }, mapInputs.map((m) => fieldBox('ad-map-' + m.key, m.label, m.el))),
           h('div', { class: 'grid-fields' },
             fieldBox('ad-mail-attr', 'Attribut de l\'adresse e-mail', mailAttr),
@@ -1219,7 +1439,8 @@ async function renderAd(main, { redraw = false } = {}) {
 
   fill(main,
     pageHeader({
-      title: 'Active Directory',
+      title: 'Synchronisation avec l\'Active Directory',
+      description: 'L\'annuaire de l\'organisation, recopié dans Personnes et services.',
       actions: s.enabled ? [syncButton] : [],
       help: [
         '« Synchroniser maintenant » montre d\'abord les changements (ajouts, modifications, désactivations), consultables nom par nom ; rien n\'est appliqué sans votre validation.',

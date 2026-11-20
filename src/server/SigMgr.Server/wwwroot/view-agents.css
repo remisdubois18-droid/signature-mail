@@ -63,6 +63,13 @@
 .diag-conclusion.warning { background: var(--warning-soft); color: var(--warning); }
 .diag-conclusion.neutral { background: var(--surface-2); color: var(--text); }
 @media (max-width: 700px) { .diag-lines li { grid-template-columns: 1fr; gap: 0; } }
+/* Refonte R3 : verdict du PC face au dernier envoi, puis ce qu'il faut faire */
+.diag-verdict { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.diag-verdict .diag-conclusion { font-size: 15px; }
+.diag-conclusion.error { background: var(--danger-soft); color: var(--danger); }
+.diag-conclusion.small { font-size: 13px; font-weight: 600; }
+.diag-todo { margin: 0; }
+.detail-head h1 + p { margin: 2px 0 0; }
 /* Simplification : ligne de synthèse, parties repliées de la fiche */
 .fleet-summary { margin: 0; font-weight: 600; }
 .fold-card > summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
