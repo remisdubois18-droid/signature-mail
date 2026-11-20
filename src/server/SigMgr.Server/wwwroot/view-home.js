@@ -166,9 +166,9 @@ function enCoursBlock(travaux, status, ctx) {
     ['En place', (travaux.campaigns || []).filter((l) => l.state === 'active')],
   ].filter(([, list]) => list.length);
   for (const [title, list] of groups) {
-    box.append(h('h3', { class: 'travail-group', text: title + ' (' + list.length + ')' }),
+    box.append(...[h('h3', { class: 'travail-group', text: title + ' (' + list.length + ')' }),
       h('ul', { class: 'travaux' }, list.slice(0, 6).map((l) => travailLine(l, ctx))),
-      list.length > 6 ? contextLink({ href: '#/rules', text: 'Voir les ' + list.length + ' dans Destinataires et périodes', className: 'home-more' }) : null);
+      list.length > 6 ? contextLink({ href: '#/rules', text: 'Voir les ' + list.length + ' dans Destinataires et périodes', className: 'home-more' }) : null].filter(Boolean));
   }
   return box;
 }
