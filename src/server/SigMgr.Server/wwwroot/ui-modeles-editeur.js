@@ -271,7 +271,9 @@ export async function renderTemplateEditor(main, id, params) {
     const dirty = isDirty();
     dirtyBadge.hidden = !dirty || isNew;
     if (dirty) document.body.dataset.unsaved = '1'; else delete document.body.dataset.unsaved;
-    stateHolder.replaceChildren(isNew ? stateBadge('draft') : (stateBadge(usage && usage.state, usage && usage.publishedVersion) || ''));
+    const pill = isNew ? stateBadge('draft') : stateBadge(usage && usage.state, usage && usage.publishedVersion);
+    if (pill && isNew) pill.title = 'Le modèle sera créé à votre premier « Enregistrer » ; vous pourrez ensuite l\'affecter.';
+    stateHolder.replaceChildren(pill || '');
   }
 
   // ---------- recherche des blocs ----------
@@ -1013,9 +1015,9 @@ export async function renderTemplateEditor(main, id, params) {
           field('Liens', colorInput(template.style, 'linkColor', 'style:links', '#0B5394')))));
     styleFold.addEventListener('toggle', () => { styleOpen = styleFold.open; });
     generalBox.replaceChildren(
-      h('div', { class: 'tpl-placement', id: 'tpl-placement', role: 'radiogroup', 'aria-labelledby': 'tpl-placement-label' },
+      h('div', { class: 'tpl-placement', id: 'tpl-placement' },
         h('span', { class: 'tpl-inline-label', id: 'tpl-placement-label', text: 'Type de signature' }),
-        h('div', { class: 'tpl-segmented' },
+        h('div', { class: 'tpl-segmented', role: 'radiogroup', 'aria-labelledby': 'tpl-placement-label' },
           typeChoice('Replace', 'Signature complète', 'L\'outil installe toute la signature, remplie avec l\'annuaire.'),
           typeChoice('AppendToPersonal', 'Complément sous la signature de chacun', 'Chacun garde la signature écrite dans Outlook ; ces blocs sont ajoutés dessous.')),
         helpTip(['Signature complète : l\'outil installe toute la signature, remplie avec l\'annuaire (nom, fonction, coordonnées).',
