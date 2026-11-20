@@ -42,6 +42,11 @@ const fail = (message) => { throw new Error(message); };
   }, predicate, { timeout: 8000 });
   const top = () => page.locator('.block-list[data-depth="0"] > .block-card');
   const open = async (card) => { if (!(await card.evaluate((c) => c.classList.contains('selected')))) await card.locator(':scope > .block-head .block-toggle').click(); };
+  // « Ajouter un bloc » : un bouton qui ouvre la liste des blocs (chantier S1).
+  const add = async (type) => { await page.click('#tpl-add-block'); await page.click('button[data-add="' + type + '"]'); };
+  // Tailles, couleurs, lien et affichage sous condition : dans « Plus d'options » du bloc ouvert.
+  const more = async (card) => { const d = card.locator(':scope > .block-body > details.block-advanced'); if (!(await d.evaluate((e) => e.open))) await d.locator(':scope > summary').click(); };
+  const previewFor = async (value) => { await page.click('#tpl-preview-search'); await page.click('#tpl-preview-list [data-value="' + value + '"]'); };
 
   // ---------- liste : duplication par le menu, renommage, suppression ----------
   await page.goto(base + '#/templates');
@@ -51,7 +56,7 @@ const fail = (message) => { throw new Error(message); };
   await classic.locator('.tpl-menu-button').click();
   await classic.locator('[role="menuitem"]:has-text("Dupliquer")').click();
   await page.waitForFunction(() => /^#\/templates\/t-/.test(location.hash));
-  await page.waitForSelector('h1:has-text("Modifier le modèle « Copie de Signature classique »")');
+  await page.waitForSelector('h1:has-text("Copie de Signature classique")');
   const copyId = decodeURIComponent((await page.evaluate(() => location.hash)).split('/')[2]);
   await page.goto(base + '#/templates');
   const copy = page.locator('.tpl-card[data-template="' + copyId + '"]');
@@ -60,7 +65,7 @@ const fail = (message) => { throw new Error(message); };
   await page.fill('dialog input[type="text"]', 'Signature salon');
   await page.keyboard.press('Enter');
   await page.waitForSelector('.tpl-card h2:has-text("Signature salon")');
-  if (!(await page.locator('.tpl-card[data-template="' + copyId + '"]').innerText()).includes('Aucune affectation : personne ne reçoit ce modèle')) fail('Usage de la copie incorrect');
+  if (!(await page.locator('.tpl-card[data-template="' + copyId + '"]').innerText()).includes('Affecté à personne')) fail('Usage de la copie incorrect');
   await page.locator('.tpl-card[data-template="' + copyId + '"] .tpl-menu-button').click();
   await page.locator('.tpl-card[data-template="' + copyId + '"] [role="menuitem"]:has-text("Supprimer")').click();
   await page.click('dialog button:has-text("Annuler")');
@@ -74,8 +79,16 @@ const fail = (message) => { throw new Error(message); };
   await page.goto(base + '#/templates/nouveau?depart=vierge&nom=Campagne%20salon');
   await page.waitForSelector('.block-card');
 
+  // « Ajouter un bloc » : la liste des blocs est fermée tant qu'on ne la demande pas ; elle s'ouvre et se ferme au clavier.
+  if (await page.isVisible('button[data-add="text"]')) fail('La liste des blocs ne doit pas être affichée d\'office');
+  await page.focus('#tpl-add-block');
+  await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(() => document.activeElement && document.activeElement.dataset.add === 'image');
+  await page.keyboard.press('Escape');
+  if (!(await page.evaluate(() => document.activeElement && document.activeElement.id === 'tpl-add-block'))) fail('Échap ne rend pas le focus à « Ajouter un bloc »');
+
   // Bloc « Colonnes » : la colonne 1 reçoit un logo du PC, la colonne 2 un texte conditionnel.
-  await page.click('button[data-add="columns"]');
+  await add('columns');
   const columns = page.locator('.block-list[data-depth="0"] > .block-card[data-type="columns"]');
   await columns.locator('input[aria-label^="Largeur de la colonne 1"]').fill('110');
   await columns.locator('select[aria-label="Alignement vertical de la colonne 1"]').selectOption('Middle');
@@ -85,6 +98,7 @@ const fail = (message) => { throw new Error(message); };
   await logo.locator('img.thumb').waitFor();
   const size = await logo.locator('input[type="number"]').evaluateAll((inputs) => inputs.map((i) => i.value));
   if (size[0] !== '200' || size[1] !== '200') fail('Taille du logo non ajustée : ' + size.join('×'));
+  await more(logo);
   await logo.locator('input[type="number"]').first().fill('90');
   await logo.locator('input[type="number"]').nth(1).fill('90');
 
@@ -114,7 +128,7 @@ const fail = (message) => { throw new Error(message); };
   }, null, { timeout: 8000 });
 
   // Réseaux sociaux (texte + une icône ajoutée par l'utilisateur) et bannière.
-  await page.click('button[data-add="social"]');
+  await add('social');
   const social = page.locator('.block-list[data-depth="0"] > .block-card[data-type="social"]');
   await social.locator('input[aria-label="Adresse du lien 1"]').fill('https://www.linkedin.com/company/exemple');
   await social.locator('button:has-text("+ Ajouter un réseau")').click();
@@ -123,7 +137,7 @@ const fail = (message) => { throw new Error(message); };
   await social.locator('.tpl-social-item').first().locator('input[type="file"]').setInputFiles({ name: 'in.png', mimeType: 'image/png', buffer: png(64, 64, [10, 102, 194]) });
   await social.locator('img.tpl-icon').waitFor();
 
-  await page.click('button[data-add="banner"]');
+  await add('banner');
   const banner = page.locator('.block-list[data-depth="0"] > .block-card[data-type="banner"]');
   await banner.locator('input[type="file"]').setInputFiles({ name: 'salon.png', mimeType: 'image/png', buffer: png(1200, 240, [192, 57, 43]) });
   await banner.locator('img.thumb').waitFor();
@@ -132,23 +146,26 @@ const fail = (message) => { throw new Error(message); };
   await banner.locator('input[placeholder^="Ex. : Portes ouvertes"]').fill('Salon 2027 : stand B12');
   await banner.locator('input[placeholder="https://www.votre-site.fr/evenement"]').fill('https://www.exemple.fr/salon');
 
-  // Le premier bloc (« {{displayName}} ») est dupliqué puis supprimé, avec annulation.
+  // Le premier bloc (« {{displayName}} ») est dupliqué puis supprimé, avec annulation (boutons du bloc ouvert).
+  await open(top().first());
   await top().first().locator(':scope > .block-head button[aria-label^="Dupliquer"]').click();
   if ((await top().count()) !== 5) fail('Duplication du bloc');
+  await open(top().nth(1));
   await top().nth(1).locator(':scope > .block-head button[aria-label^="Supprimer"]').click();
   await page.click('button:has-text("Annuler la suppression")');
   if ((await top().count()) !== 5) fail('Annulation de la suppression');
+  await open(top().nth(1));
   await top().nth(1).locator(':scope > .block-head button[aria-label^="Supprimer"]').click();
   if ((await top().count()) !== 4) fail('Suppression du bloc');
 
-  // Glisser-déposer : la bannière remonte avant les réseaux sociaux.
-  await top().first().locator(':scope > .block-head .block-toggle').click();
+  // Glisser-déposer (poignée de chaque bloc, ouvert ou non) : la bannière remonte avant les réseaux sociaux.
+  await open(top().first());
   await banner.locator(':scope > .block-head .block-handle').dragTo(social, { targetPosition: { x: 60, y: 6 } });
   const order = await page.$$eval('.block-list[data-depth="0"] > .block-card', (cards) => cards.map((c) => c.dataset.type));
   if (order.join(',') !== 'text,columns,banner,social') fail('Ordre après glisser-déposer : ' + order.join(','));
 
   // Aperçu : Alice (pas de mention Ventes), puis Bruno (mention), téléphone et version texte.
-  await page.waitForSelector('#tpl-issues .ok-box', { timeout: 8000 });
+  await page.waitForSelector('#tpl-issues .tpl-ok', { timeout: 8000 });
   await waitPreview([['+', 'Alice Martin'], ['-', 'Équipe commerciale'], ['+', 'YouTube']])
     .catch(async () => fail('Aperçu non actualisé : ' + (await page.locator('#tpl-preview-box').innerText()).slice(0, 400) + ' | ' + (await page.locator('#tpl-issues').innerText())));
   const html = await page.frameLocator('#tpl-preview-box iframe.preview-frame').locator('body').innerHTML();
@@ -156,7 +173,7 @@ const fail = (message) => { throw new Error(message); };
   if (!/alt="LinkedIn" width="20" height="20"/.test(html) || !html.includes('>YouTube</a>')) fail('Réseaux sociaux absents de l\'aperçu');
   if (!html.includes('width="110"')) fail('Largeur de colonne absente');
   await page.screenshot({ path: shots + '/editeur-modele.png', fullPage: true });
-  await page.selectOption('#tpl-preview-for', 'p:bruno.leroy@exemple.fr');
+  await previewFor('p:bruno.leroy@exemple.fr');
   await waitPreview([['+', 'Bruno Leroy'], ['+', 'Équipe commerciale']]);
   await page.click('button[data-preview-mode="phone"]');
   const phoneWidth = await page.locator('.tpl-phone iframe.preview-frame').evaluate((f) => f.getBoundingClientRect().width);
@@ -180,7 +197,7 @@ const fail = (message) => { throw new Error(message); };
   await issue.click();
   await page.waitForSelector('.block-card.selected[data-key="2/2/3"]');
   await page.locator('.block-card.selected[data-key="2/2/3"] input[aria-label="Valeur de la condition 1"]').fill('Ventes');
-  await page.waitForSelector('#tpl-issues .ok-box');
+  await page.waitForSelector('#tpl-issues .tpl-ok');
 
   // Enregistrement au clavier (Ctrl+S) : le brouillon devient un modèle ; relecture côté serveur.
   await page.keyboard.press('Control+s');
@@ -194,7 +211,11 @@ const fail = (message) => { throw new Error(message); };
   if (cond.field !== 'department' || cond.operator !== 'EqualsValue' || cond.value !== 'Ventes') fail('Condition non enregistrée');
   if (!/^asset:[0-9a-f]{32}\.png$/.test(saved.blocks[3].items[0].iconSource)) fail('Icône non enregistrée');
 
-  // Quitter par le menu avec des modifications : la console propose d'enregistrer.
+  // Quitter par le menu avec des modifications : la console propose d'enregistrer. Le nom est dans « Nom, police et
+  // couleurs », replié par défaut (son résumé montre la police et les couleurs).
+  if (await page.isVisible('#tpl-name')) fail('« Nom, police et couleurs » devrait être replié');
+  if (!(await page.locator('#tpl-style > summary').innerText()).includes('Arial, 13 px')) fail('Résumé de la police absent');
+  await page.click('#tpl-style > summary');
   await page.fill('#tpl-name', 'Campagne salon 2027');
   await page.waitForSelector('#tpl-dirty:not([hidden])');
   await page.click('.nav-item[data-view="rules"]');
@@ -211,7 +232,9 @@ const fail = (message) => { throw new Error(message); };
   const card = page.locator('.tpl-card[data-template="' + id + '"]');
   await card.waitFor();
   const usage = await card.innerText();
-  if (!usage.includes('« Salon »') || !usage.includes('2 bénéficiaires aujourd\'hui')) fail('Usage après affectation : ' + usage);
+  if (!usage.includes('Reçu par 2 personnes')) fail('Usage après affectation : ' + usage);
+  if ((await card.locator('a.tpl-count-link').getAttribute('title')) !== 'Affectation « Salon »') fail('Affectation absente de l\'infobulle');
+  if ((await card.locator('[role="menuitem"]:has-text("Voir l\'affectation « Salon »")').count()) !== 1) fail('Affectation absente du menu « ⋯ »');
   await page.screenshot({ path: shots + '/editeur-liste-apres.png', fullPage: true });
 
   // Petit écran : la page ne déborde pas horizontalement.

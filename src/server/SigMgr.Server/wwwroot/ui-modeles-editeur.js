@@ -1,13 +1,17 @@
-// Chantier B (modèles) : éditeur d'un modèle en deux volets. À gauche, la structure de la signature (logo, identité,
+// Chantier B (modèles) : éditeur d'un modèle en deux volets. À gauche, le contenu de la signature (logo, identité,
 // coordonnées, bannière…) : un clic sur un bloc ouvre ses réglages, un seul à la fois. À droite, l'aperçu reste visible,
 // pour une personne de l'annuaire ou un profil d'essai, avec les lignes masquées expliquées. Annuler / Rétablir
 // (Ctrl+Z / Ctrl+Y), enregistrement (Ctrl+S), onglets « Modifier / Aperçu » sur tablette.
+// Chantier S1 (« simple d'abord ») : en-tête = titre + Annuler/Rétablir/Enregistrer, utilisation en une ligne (détails
+// repliés), type compact, nom/police/couleurs repliés, « Ajouter un bloc » en menu, actions d'un bloc sur le bloc ouvert,
+// « Plus d'options » dans chaque bloc, « Aperçu pour… » en un seul champ, vérifications seulement s'il y a un problème.
 // Un nouveau modèle (#/templates/nouveau?depart=…&nom=…) n'est créé qu'au premier « Enregistrer ».
 import {
   FIELDS, FONTS, LINK_KINDS, state, h, api, notify, debounce, fitImage, imagePicker, previewFrame, personName,
-  refreshStatus, setLeaveGuard, goWithReturn, contextLink, routeHref, badge, icon, emptyState,
+  refreshStatus, setLeaveGuard, goWithReturn, contextLink, routeHref, badge, icon, emptyState, helpTip,
 } from './core.js';
-import { stateBadge, impactSentence, ruleSentence, frenchDay } from './ui-modeles-commun.js';
+import { stateBadge, impactSentence, ruleSentence, frenchDay, popupMenu } from './ui-modeles-commun.js';
+import { personPicker } from './ui-modeles-apercu.js';
 
 // Types de blocs proposés (libellé, symbole, aide courte).
 const BLOCKS = {
@@ -32,9 +36,14 @@ const TEST_PROFILES = [['nom-long', 'Nom long'], ['sans-telephone', 'Téléphone
 const MAX_PERSON_OPTIONS = 300;
 const PHONE_WIDTH = 360;
 const HISTORY_LIMIT = 200;
+// Contenu de « Plus d'options » selon le type de bloc (rappelé dans le titre replié).
+const MORE_OPTIONS = {
+  text: 'taille, couleur, affichage sous condition', image: 'taille, lien, affichage sous condition',
+  banner: 'taille, affichage sous condition', social: 'taille des icônes, affichage sous condition',
+  disclaimer: 'taille, couleur, affichage sous condition',
+};
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
-const fold = (text) => String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const plural = (n, one, many) => n + ' ' + (n > 1 ? many : one);
 
 // Nom compréhensible d'un bloc dans la structure : « Logo », « Identité », « Coordonnée : Mobile »…
@@ -262,7 +271,9 @@ export async function renderTemplateEditor(main, id, params) {
     const dirty = isDirty();
     dirtyBadge.hidden = !dirty || isNew;
     if (dirty) document.body.dataset.unsaved = '1'; else delete document.body.dataset.unsaved;
-    stateHolder.replaceChildren(isNew ? stateBadge('draft') : (stateBadge(usage && usage.state, usage && usage.publishedVersion) || ''));
+    const pill = isNew ? stateBadge('draft') : stateBadge(usage && usage.state, usage && usage.publishedVersion);
+    if (pill && isNew) pill.title = 'Le modèle sera créé à votre premier « Enregistrer » ; vous pourrez ensuite l\'affecter.';
+    stateHolder.replaceChildren(pill || '');
   }
 
   // ---------- recherche des blocs ----------
@@ -353,7 +364,7 @@ export async function renderTemplateEditor(main, id, params) {
     previewBox.replaceChildren(previewMode === 'phone'
       ? h('div', { class: 'tpl-phone' }, frame)
       : frame);
-    if (previewMode === 'phone') previewBox.append(h('p', { class: 'muted small-text', text: 'Largeur d\'un téléphone (' + PHONE_WIDTH + ' px) : un élément plus large oblige le lecteur à faire défiler.' }));
+    if (previewMode === 'phone') previewBox.append(h('p', { class: 'muted small-text', text: 'Largeur d\'un téléphone (' + PHONE_WIDTH + ' px) : ce qui dépasse oblige à faire défiler.' }));
   }
 
   // Bloc d'illustration (aperçu seulement) : texte fixe, nom échappé ; jamais publié.
@@ -364,32 +375,40 @@ export async function renderTemplateEditor(main, id, params) {
       + ((template.removeImages || []).length ? '<br>Les images à retirer y sont enlevées si le poste les reconnaît.' : '') + '</div>';
   }
 
+  // Lignes masquées pour la personne de l'aperçu : une ligne, la liste (chaque ligne ouvre son bloc) est repliée.
+  let hiddenOpen = false;
   function drawHidden() {
     const hidden = (lastPreview && lastPreview.hidden) || [];
     if (!hidden.length || expert) { hiddenSummary.replaceChildren(); return; }
-    hiddenSummary.replaceChildren(
-      h('p', { class: 'small-text' }, h('strong', { text: 'Pour ' + previewLabel() + ' : ' }), plural(hidden.length, 'ligne masquée', 'lignes masquées') + ' (rien d\'inutile dans la signature).'),
+    const fold = h('details', { class: 'tpl-hidden-fold', open: hiddenOpen || undefined },
+      h('summary', { class: 'small-text', text: plural(hidden.length, 'ligne masquée', 'lignes masquées') + ' pour ' + previewLabel() + ' (information vide)' }),
       h('ul', { class: 'tpl-hidden-list' }, hidden.map((x) => {
         const key = locationKey(x.location);
         return h('li', {}, key
           ? h('button', { type: 'button', class: 'tpl-link-button', onclick: () => revealBlock(key), text: friendlyLocation(x.location) + ' — ' + x.reason })
           : h('span', { text: x.reason }));
       })));
+    fold.addEventListener('toggle', () => { hiddenOpen = fold.open; });
+    hiddenSummary.replaceChildren(fold);
   }
 
   function drawIssues(issues) {
     if (!issues.length) {
-      issuesBox.replaceChildren(h('div', { class: 'ok-box', text: 'Aucun problème détecté : le modèle peut être publié.' }));
+      issuesBox.classList.remove('tpl-issues-problem');
+      issuesBox.replaceChildren(h('p', { class: 'tpl-ok', role: 'status' }, h('span', { 'aria-hidden': 'true', text: '✓ ' }), 'Aucun problème détecté : le modèle peut être publié.'));
       return;
     }
-    issuesBox.replaceChildren(h('ul', { class: 'issues tpl-issue-list' }, issues.map((i) => {
-      const error = String(i.severity).toLowerCase() === 'error';
-      const key = locationKey(i.location);
-      const text = (error ? 'Erreur' : 'Attention') + (i.location ? ' — ' + friendlyLocation(i.location) : '') + ' : ' + i.message;
-      return h('li', { class: error ? 'error' : 'warning' }, key
-        ? h('button', { type: 'button', class: 'tpl-issue-link', 'data-key': key, onclick: () => revealBlock(key), text, title: 'Ouvrir le bloc concerné' })
-        : h('span', { text }));
-    })));
+    const errors = issues.filter((i) => String(i.severity).toLowerCase() === 'error').length;
+    issuesBox.replaceChildren(h('h3', { class: 'tpl-checks-title', text: 'Vérifications' + (errors ? ' — ' + plural(errors, 'erreur à corriger', 'erreurs à corriger') : '') }),
+      h('ul', { class: 'issues tpl-issue-list' }, issues.map((i) => {
+        const error = String(i.severity).toLowerCase() === 'error';
+        const key = locationKey(i.location);
+        const text = (error ? 'Erreur' : 'Attention') + (i.location ? ' — ' + friendlyLocation(i.location) : '') + ' : ' + i.message;
+        return h('li', { class: error ? 'error' : 'warning' }, key
+          ? h('button', { type: 'button', class: 'tpl-issue-link', 'data-key': key, onclick: () => revealBlock(key), text, title: 'Ouvrir le bloc concerné' })
+          : h('span', { text }));
+      })));
+    issuesBox.classList.add('tpl-issues-problem');
   }
 
   // Ouvre un bloc (erreur, ligne masquée) : sélection, volet « Modifier » sur tablette, défilement, focus.
@@ -479,10 +498,10 @@ export async function renderTemplateEditor(main, id, params) {
     return h('div', { class: 'tpl-field' }, h('label', { for: control.id, text: labelText }), control);
   }
 
-  // Informations de la personne à insérer dans le champ de texte du bloc (dernier champ utilisé).
+  // Informations de la personne à insérer dans le champ de texte du bloc (dernier champ utilisé) : repliées.
   function chips(defaultInput) {
-    return h('div', { class: 'tpl-chips' },
-      h('span', { class: 'muted small-text', text: 'Insérer une information :' }),
+    return h('details', { class: 'tpl-chips' },
+      h('summary', { text: 'Insérer une information de la personne (nom, fonction, téléphone…)' }),
       h('div', { class: 'chips' }, FIELDS.map(([key, label]) => h('button', {
         type: 'button', class: 'chip', title: 'Insérer {{' + key + '}}', text: label,
         onclick: (e) => {
@@ -508,17 +527,22 @@ export async function renderTemplateEditor(main, id, params) {
       drawBlocks();
       commit('edit');
     }, fromPc ? 'Changer d\'image…' : 'Choisir une image sur le PC…');
+    // Adresse d'une image déjà en ligne : repliée, sauf si le bloc en utilise déjà une.
+    const online = String(block.source || '').trim();
     const row = fromPc
       ? h('div', { class: 'row' }, h('img', { class: 'thumb', src: '/api/assets/' + block.source.slice('asset:'.length), alt: '' }),
         picker,
         h('button', { type: 'button', class: 'small', onclick: () => { block.source = 'https://'; drawBlocks(); commit('edit'); }, text: 'Utiliser une adresse https' }))
-      : h('div', { class: 'stack' }, h('div', { class: 'row' }, picker, h('span', { class: 'muted small-text', text: 'ou l\'adresse d\'une image déjà en ligne :' })),
-        textInput(block, 'source', key + ':source', { placeholder: 'https://www.votre-site.fr/image.png', label: 'Adresse de l\'image' }));
+      : h('div', { class: 'stack' }, h('div', { class: 'row' }, picker),
+        h('details', { class: 'tpl-inline-more', open: (online && online !== 'https://') || undefined },
+          h('summary', { text: 'ou l\'adresse d\'une image déjà en ligne' }),
+          textInput(block, 'source', key + ':source', { placeholder: 'https://www.votre-site.fr/image.png', label: 'Adresse de l\'image' })));
     return h('div', { class: 'tpl-field' }, h('span', { class: 'tpl-field-label', text: label }), row);
   }
 
-  // Réglages principaux d'un bloc (les conditions sont dans « Réglages avancés »).
+  // Réglages d'un bloc : { main } toujours visibles, { more } dans « Plus d'options » avec l'affichage sous condition.
   function blockEditor(block, key) {
+    const note = (text) => h('p', { class: 'muted small-text', text });
     switch (block.type) {
       case 'text': {
         const text = textInput(block, 'text', key + ':text', { multiline: true });
@@ -527,45 +551,53 @@ export async function renderTemplateEditor(main, id, params) {
         const drawColor = () => colorBox.replaceChildren(h('label', { class: 'check' }, customColor, 'Couleur personnalisée'), block.color ? colorInput(block, 'color', key + ':color', template.style.textColor, 'Couleur du texte') : '');
         customColor.addEventListener('change', () => { block.color = customColor.checked ? (template.style.textColor || '#333333') : null; drawColor(); commit('edit'); });
         drawColor();
-        return [field('Texte', text), chips(text),
-          h('div', { class: 'row' }, checkbox(block, 'bold', key + ':bold', 'Gras'), checkbox(block, 'italic', key + ':italic', 'Italique'), checkbox(block, 'useAccentColor', key + ':accent', 'Couleur d\'accent')),
-          h('div', { class: 'grid-fields' }, field('Taille (px, vide : celle du modèle)', numberInput(block, 'fontSizePx', key + ':size', 8, 32, true)), colorBox)];
+        return {
+          main: [field('Texte', text), chips(text),
+            h('div', { class: 'row' }, checkbox(block, 'bold', key + ':bold', 'Gras'), checkbox(block, 'italic', key + ':italic', 'Italique'), checkbox(block, 'useAccentColor', key + ':accent', 'Couleur d\'accent'))],
+          more: [h('div', { class: 'grid-fields' }, field('Taille (px, vide : celle du modèle)', numberInput(block, 'fontSizePx', key + ':size', 8, 32, true)), colorBox)],
+        };
       }
       case 'field': {
         const value = textInput(block, 'value', key + ':value');
-        return [h('div', { class: 'grid-fields' }, field('Libellé', textInput(block, 'label', key + ':label')), field('Valeur', value), field('Lien', select(block, 'link', key + ':link', LINK_KINDS))),
-          chips(value),
-          h('p', { class: 'muted small-text', text: 'La ligne disparaît d\'elle-même quand la valeur est vide pour une personne.' })];
+        return { main: [h('div', { class: 'grid-fields' }, field('Libellé', textInput(block, 'label', key + ':label')), field('Valeur', value), field('Lien', select(block, 'link', key + ':link', LINK_KINDS))), chips(value)] };
       }
       case 'image':
-        return [imageSource(block, key),
-          field('Texte alternatif (obligatoire)', textInput(block, 'altText', key + ':alt')),
-          h('div', { class: 'grid-fields' }, field('Largeur (px)', numberInput(block, 'widthPx', key + ':w', 1, 600)), field('Hauteur (px)', numberInput(block, 'heightPx', key + ':h', 1, 400)))];
+        return {
+          main: [imageSource(block, key), field('Texte alternatif (obligatoire)', textInput(block, 'altText', key + ':alt'))],
+          more: [h('div', { class: 'grid-fields' }, field('Largeur (px)', numberInput(block, 'widthPx', key + ':w', 1, 600)), field('Hauteur (px)', numberInput(block, 'heightPx', key + ':h', 1, 400))),
+            field('Lien au clic (facultatif)', textInput(block, 'linkUrl', key + ':link', { placeholder: 'https://' }))],
+        };
       case 'banner':
-        return [imageSource(block, key, { maxWidth: 600, maxHeight: 300, label: 'Image de la bannière' }),
-          field('Texte de la bannière (obligatoire)', textInput(block, 'altText', key + ':alt', { placeholder: 'Ex. : Portes ouvertes du 1er au 15 mars' })),
-          field('Adresse ouverte au clic (obligatoire)', textInput(block, 'linkUrl', key + ':link', { placeholder: 'https://www.votre-site.fr/evenement' })),
-          h('div', { class: 'grid-fields' }, field('Largeur (px, 600 au plus)', numberInput(block, 'widthPx', key + ':w', 50, 600)), field('Hauteur (px)', numberInput(block, 'heightPx', key + ':h', 10, 300))),
-          h('p', { class: 'muted small-text', text: 'Le texte de la bannière s\'affiche si l\'image est bloquée et figure dans la version texte. Pour une campagne temporaire, affectez ce modèle avec une période.' })];
+        return {
+          main: [imageSource(block, key, { maxWidth: 600, maxHeight: 300, label: 'Image de la bannière' }),
+            field('Texte de la bannière (obligatoire)', textInput(block, 'altText', key + ':alt', { placeholder: 'Ex. : Portes ouvertes du 1er au 15 mars' })),
+            field('Adresse ouverte au clic (obligatoire)', textInput(block, 'linkUrl', key + ':link', { placeholder: 'https://www.votre-site.fr/evenement' }))],
+          more: [h('div', { class: 'grid-fields' }, field('Largeur (px, 600 au plus)', numberInput(block, 'widthPx', key + ':w', 50, 600)), field('Hauteur (px)', numberInput(block, 'heightPx', key + ':h', 10, 300))),
+            note('Le texte de la bannière s\'affiche si l\'image est bloquée et figure dans la version texte. Pour une campagne temporaire, affectez ce modèle avec une période.')],
+        };
       case 'separator':
-        return [h('div', { class: 'grid-fields' }, field('Épaisseur (px)', numberInput(block, 'thicknessPx', key + ':t', 1, 4)), field('Couleur', colorInput(block, 'color', key + ':color', template.style.accentColor)))];
+        return { main: [h('div', { class: 'grid-fields' }, field('Épaisseur (px)', numberInput(block, 'thicknessPx', key + ':t', 1, 4)), field('Couleur', colorInput(block, 'color', key + ':color', template.style.accentColor)))] };
       case 'spacer':
-        return [field('Hauteur (px)', numberInput(block, 'heightPx', key + ':h', 1, 40))];
+        return { main: [field('Hauteur (px)', numberInput(block, 'heightPx', key + ':h', 1, 40))] };
       case 'links':
-        return [linkItems(block, key, false)];
+        return { main: [linkItems(block, key, false)] };
       case 'social':
-        return [linkItems(block, key, true),
-          field('Taille des icônes (px)', numberInput(block, 'iconSizePx', key + ':icon', 12, 48)),
-          h('p', { class: 'muted small-text', text: 'Sans icône, le réseau s\'affiche en lien texte. Utilisez seulement des icônes que vous avez le droit d\'utiliser.' })];
+        return {
+          main: [linkItems(block, key, true)],
+          more: [field('Taille des icônes (px)', numberInput(block, 'iconSizePx', key + ':icon', 12, 48)),
+            note('Sans icône, le réseau s\'affiche en lien texte. Utilisez seulement des icônes que vous avez le droit d\'utiliser.')],
+        };
       case 'disclaimer': {
         const text = textInput(block, 'text', key + ':text', { multiline: true });
-        return [field('Texte', text),
-          h('div', { class: 'grid-fields' }, field('Taille (px)', numberInput(block, 'fontSizePx', key + ':size', 8, 14)), field('Couleur', colorInput(block, 'color', key + ':color', '#777777')))];
+        return {
+          main: [field('Texte', text)],
+          more: [h('div', { class: 'grid-fields' }, field('Taille (px)', numberInput(block, 'fontSizePx', key + ':size', 8, 14)), field('Couleur', colorInput(block, 'color', key + ':color', '#777777')))],
+        };
       }
       case 'columns':
-        return [columnsSettings(block, key)];
+        return { main: [columnsSettings(block, key)] };
       default:
-        return [h('p', { class: 'muted', text: 'Ce type de bloc n\'est pas modifiable dans la console (il est conservé tel quel).' })];
+        return { main: [h('p', { class: 'muted', text: 'Ce type de bloc n\'est pas modifiable dans la console (il est conservé tel quel).' })] };
     }
   }
 
@@ -609,7 +641,7 @@ export async function renderTemplateEditor(main, id, params) {
       h('div', { class: 'tpl-columns-settings' }, block.columns.map((column, c) => h('fieldset', { class: 'tpl-column-settings' },
         h('legend', { text: 'Colonne ' + (c + 1) }),
         h('div', { class: 'grid-fields' },
-          field('Largeur (px)', numberInput(column, 'widthPx', key + ':col' + c + ':w', 20, 600, true, 'Largeur de la colonne ' + (c + 1) + ' (vide : automatique)')),
+          field('Largeur (px, vide : auto)', numberInput(column, 'widthPx', key + ':col' + c + ':w', 20, 600, true, 'Largeur de la colonne ' + (c + 1) + ' (vide : automatique)')),
           field('Alignement', select(column, 'verticalAlign', key + ':col' + c + ':align', ALIGNS, 'Alignement vertical de la colonne ' + (c + 1))),
           c < block.columns.length - 1 ? field('Espace à droite (px)', numberInput(column, 'paddingRightPx', key + ':col' + c + ':pad', 0, 40, false, 'Espace après la colonne ' + (c + 1))) : null),
         block.columns.length > 1
@@ -624,11 +656,9 @@ export async function renderTemplateEditor(main, id, params) {
             text: 'Retirer la colonne ' + (c + 1),
           })
           : null))),
-      h('div', { class: 'row' },
-        block.columns.length < 3
-          ? h('button', { type: 'button', class: 'small', onclick: () => { block.columns.push({ widthPx: null, verticalAlign: 'Top', paddingRightPx: 12, blocks: [] }); drawBlocks(); commit('structure'); }, text: '+ Ajouter une colonne' })
-          : null,
-        h('span', { class: 'muted small-text', text: 'Largeur vide : automatique. Déplacez les blocs d\'une colonne à l\'autre en les glissant, ou avec les flèches ← → sur la poignée ⠿.' })));
+      block.columns.length < 3
+        ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'small', onclick: () => { block.columns.push({ widthPx: null, verticalAlign: 'Top', paddingRightPx: 12, blocks: [] }); drawBlocks(); commit('structure'); }, text: '+ Ajouter une colonne' }))
+        : null);
   }
 
   // Affichage conditionnel (réglage avancé) : « Afficher seulement si le champ … est rempli / vaut … ».
@@ -663,10 +693,10 @@ export async function renderTemplateEditor(main, id, params) {
           h('span', { class: 'muted', text: i === 0 ? 'si' : 'et si' }), fieldSel, op, /Value$/.test(op.value) ? value : null,
           h('button', { type: 'button', class: 'small danger', 'aria-label': 'Retirer la condition ' + (i + 1), onclick: () => { block.conditions.splice(i, 1); draw(); commit('edit'); refreshSummaries(); }, text: '✕' }));
       });
-      box.replaceChildren(mode, ...rows,
-        block.conditions.length && block.conditions.length < 5
-          ? h('button', { type: 'button', class: 'small', onclick: () => { block.conditions.push({ field: 'jobTitle', operator: 'NotEmpty', value: null }); draw(); commit('edit'); }, text: '+ Ajouter une condition (toutes doivent être vraies)' })
-          : null);
+      // replaceChildren écrirait « null » en toutes lettres : seulement des éléments.
+      box.replaceChildren(mode, ...rows, ...(block.conditions.length && block.conditions.length < 5
+        ? [h('button', { type: 'button', class: 'small', onclick: () => { block.conditions.push({ field: 'jobTitle', operator: 'NotEmpty', value: null }); draw(); commit('edit'); }, text: '+ Ajouter une condition (toutes doivent être vraies)' })]
+        : []));
     };
     draw();
     return box;
@@ -702,7 +732,7 @@ export async function renderTemplateEditor(main, id, params) {
       drawBlocks(); commit('structure');
     };
     if (!list.length) {
-      container.append(h('p', { class: 'muted small-text tpl-empty-list', text: ctx ? 'Colonne vide : ajoutez un bloc ou glissez-en un ici.' : 'Aucun bloc : ajoutez-en un ci-dessous.' }));
+      container.append(h('p', { class: 'muted small-text tpl-empty-list', text: ctx ? 'Colonne vide : ajoutez un bloc ou glissez-en un ici.' : 'Aucun bloc : utilisez « Ajouter un bloc » ci-dessous.' }));
       return;
     }
     list.forEach((block, index) => container.append(blockCard(block, index, list, ctx)));
@@ -795,7 +825,8 @@ export async function renderTemplateEditor(main, id, params) {
       if (again) again.querySelector('.block-toggle').focus();
     });
 
-    const actions = h('div', { class: 'row block-actions' },
+    // Actions du bloc : seulement sur le bloc ouvert (la poignée ⠿ et le glisser-déposer restent sur chaque bloc).
+    const actions = !isSelected ? null : h('div', { class: 'row block-actions' },
       h('button', { type: 'button', class: 'small', 'aria-label': 'Monter : ' + position, title: 'Monter', disabled: index === 0, onclick: () => step(-1), text: '↑' }),
       h('button', { type: 'button', class: 'small', 'aria-label': 'Descendre : ' + position, title: 'Descendre', disabled: index === list.length - 1, onclick: () => step(1), text: '↓' }),
       h('button', {
@@ -825,12 +856,13 @@ export async function renderTemplateEditor(main, id, params) {
 
     card.append(h('div', { class: 'block-head' }, handle, toggle, actions));
     if (isSelected) {
+      const settings = blockEditor(block, key);
       const body = h('div', { class: 'block-body', id: bodyId, role: 'group', 'aria-label': 'Réglages : ' + blockRole(block) },
         h('p', { class: 'tpl-hidden-reason', hidden: true }),
-        ...blockEditor(block, key),
+        ...settings.main,
         block.type === 'columns' ? null : h('details', { class: 'block-advanced', open: conditional || undefined },
-          h('summary', { text: 'Réglages avancés : affichage sous condition' + (block.type === 'image' ? ', lien' : '') }),
-          block.type === 'image' ? field('Lien au clic (facultatif)', textInput(block, 'linkUrl', key + ':link', { placeholder: 'https://' })) : null,
+          h('summary', {}, h('span', { text: 'Plus d\'options' }), h('span', { class: 'block-advanced-hint', text: ' — ' + (MORE_OPTIONS[block.type] || 'affichage sous condition') })),
+          ...(settings.more || []),
           visibilityEditor(block, key)),
         h('div', { class: 'block-issues' }));
       card.append(body);
@@ -878,28 +910,45 @@ export async function renderTemplateEditor(main, id, params) {
     window.scrollTo(0, scroll);
   }
 
-  const palette = h('div', { class: 'tpl-palette', role: 'group', 'aria-label': 'Ajouter un bloc' },
-    Object.entries(BLOCKS).map(([type, info]) => h('button', {
-      type: 'button', class: 'tpl-palette-item', 'data-add': type, title: info.help,
-      onclick: () => {
-        const block = newBlock(type);
-        template.blocks.push(block);
-        selectedRef = block;
-        removedNotice.replaceChildren();
-        drawBlocks(); commit('structure');
-        const card = [...blocksBox.querySelectorAll(':scope > .block-card')].pop();
-        if (card) {
-          card.scrollIntoView({ block: 'nearest' });
-          const first = card.querySelector('.block-body textarea, .block-body input:not([type="file"])');
-          (first || card.querySelector('.block-toggle')).focus({ preventScroll: true });
-        }
-        announce(info.label + ' ajouté en fin de signature, réglages ouverts.');
-      },
-    }, h('span', { class: 'tpl-palette-icon', 'aria-hidden': 'true', text: info.icon }), h('span', { text: info.label }))));
+  // « Ajouter un bloc » : un bouton qui ouvre la liste des blocs (menu clavier : flèches, Entrée, Échap).
+  function addBlock(type) {
+    const info = BLOCKS[type];
+    const block = newBlock(type);
+    template.blocks.push(block);
+    selectedRef = block;
+    removedNotice.replaceChildren();
+    drawBlocks(); commit('structure');
+    const card = [...blocksBox.querySelectorAll(':scope > .block-card')].pop();
+    if (card) {
+      card.scrollIntoView({ block: 'nearest' });
+      const first = card.querySelector('.block-body textarea, .block-body input:not([type="file"])');
+      (first || card.querySelector('.block-toggle')).focus({ preventScroll: true });
+    }
+    announce(info.label + ' ajouté en fin de signature, réglages ouverts.');
+  }
+  const addTrigger = h('button', { type: 'button', class: 'tpl-add-button', id: 'tpl-add-block' }, h('span', { 'aria-hidden': 'true', text: '+ ' }), h('span', { text: 'Ajouter un bloc' }));
+  const addMenu = popupMenu({
+    trigger: addTrigger,
+    label: 'Blocs à ajouter',
+    className: 'tpl-add-menu',
+    items: Object.entries(BLOCKS).map(([type, info]) => ({
+      attrs: { 'data-add': type, title: info.help },
+      onSelect: () => addBlock(type),
+      children: [h('span', { class: 'tpl-palette-icon', 'aria-hidden': 'true', text: info.icon }),
+        h('span', { class: 'tpl-add-text' }, h('span', { class: 'tpl-add-label', text: info.label }), h('span', { class: 'muted small-text', text: info.help }))],
+    })),
+  });
 
-  // ---------- réglages généraux : nom, police, tailles, couleurs ----------
+  // ---------- réglages généraux : type (visible, compact), nom, police, tailles, couleurs (repliés) ----------
   const nameError = h('p', { class: 'field-error', role: 'alert', hidden: true });
   let nameInput;
+  let styleOpen = false;
+  let styleFold = null;
+  // Ouvre « Nom, police et couleurs » (erreur sur le nom, focus demandé).
+  function openStyle() {
+    styleOpen = true;
+    if (styleFold) styleFold.open = true;
+  }
   function drawGeneral() {
     nameInput = h('input', { type: 'text', id: 'tpl-name', value: template.name, maxlength: '80', 'data-focus': 'name', 'aria-describedby': 'tpl-name-help' });
     nameInput.addEventListener('input', () => {
@@ -915,7 +964,7 @@ export async function renderTemplateEditor(main, id, params) {
     fontSelect.addEventListener('change', () => { template.style.fontFamily = fontSelect.value; commit('edit'); });
     // Type : signature complète, ou complément ajouté sous la signature que chaque personne a écrite dans Outlook.
     const complement = template.placement === 'AppendToPersonal';
-    const typeChoice = (value, label, help) => {
+    const typeChoice = (value, label, title) => {
       const radio = h('input', { type: 'radio', name: 'tpl-placement', value, id: 'tpl-placement-' + value, checked: (template.placement || 'Replace') === value, 'data-focus': 'placement' });
       radio.addEventListener('change', () => {
         template.placement = value;
@@ -925,38 +974,57 @@ export async function renderTemplateEditor(main, id, params) {
         const again = document.getElementById('tpl-placement-' + value);
         if (again) again.focus();
       });
-      return h('label', { class: 'tpl-placement-option' + ((template.placement || 'Replace') === value ? ' selected' : ''), for: radio.id },
-        radio, h('span', {}, h('strong', { text: label }), h('span', { class: 'muted small-text', text: help })));
+      return h('label', { class: 'tpl-placement-option' + ((template.placement || 'Replace') === value ? ' selected' : ''), for: radio.id, title },
+        radio, h('span', { text: label }));
     };
     const removed = Array.isArray(template.removeImages) ? template.removeImages : [];
     const removedList = h('ul', { class: 'tpl-removed-images', id: 'tpl-removed-images' }, removed.map((name) => h('li', {},
       h('img', { src: '/api/assets/' + encodeURIComponent(name), alt: 'Image à retirer', class: 'tpl-removed-thumb' }),
       h('button', { type: 'button', class: 'small', 'aria-label': 'Ne plus retirer cette image', text: 'Ne plus la retirer', onclick: () => { template.removeImages = removed.filter((n) => n !== name); drawGeneral(); commit('edit'); } }))));
-    const removedBox = complement ? h('div', { class: 'tpl-field tpl-removed', id: 'tpl-removed' },
-      h('p', { class: 'tpl-field-title', text: 'Images à retirer de la signature des personnes (facultatif)' }),
-      h('p', { class: 'field-help', text: 'Par exemple l\'ancien logo que chacun a recopié dans sa signature : déposez le fichier d\'origine. Le poste le retire quand il le reconnaît (même si Outlook l\'a réenregistré ou redimensionné). Le texte de leur signature n\'est jamais modifié.' }),
-      removed.length ? removedList : null,
-      removed.length < 10 ? imagePicker((img) => {
-        const name = String(img.source || '').replace(/^asset:/, '');
-        if (!name || removed.includes(name)) return;
-        template.removeImages = [...removed, name];
-        drawGeneral();
-        commit('edit');
-      }, removed.length ? 'Ajouter une autre image à retirer…' : 'Choisir l\'image à retirer…') : null) : null;
+    // Complément : images à retirer de la signature personnelle, sur une ligne (explication dans « ? »).
+    const removedBox = complement ? h('div', { class: 'tpl-removed', id: 'tpl-removed' },
+      h('div', { class: 'tpl-inline-row' },
+        h('span', { class: 'tpl-inline-label', text: 'Images à retirer de leur signature' }),
+        removed.length < 10 ? imagePicker((img) => {
+          const name = String(img.source || '').replace(/^asset:/, '');
+          if (!name || removed.includes(name)) return;
+          template.removeImages = [...removed, name];
+          drawGeneral();
+          commit('edit');
+        }, removed.length ? 'Ajouter une autre image…' : 'Choisir l\'image à retirer…') : null,
+        helpTip(['Facultatif. Par exemple l\'ancien logo que chacun a recopié dans sa signature : déposez le fichier d\'origine.',
+          'Le poste le retire quand il le reconnaît (même si Outlook l\'a réenregistré ou redimensionné). Le texte de leur signature n\'est jamais modifié.'],
+        { label: 'À quoi sert « Images à retirer » ?' })),
+      removed.length ? removedList : null) : null;
+    // Résumé de « Nom, police et couleurs » : le résultat, sans ouvrir les réglages.
+    const swatch = (color, label) => h('span', { class: 'tpl-swatch', style: 'background:' + (/^#[0-9a-f]{3,8}$/i.test(color || '') ? color : '#ffffff'), title: label });
+    styleFold = h('details', { class: 'tpl-fold', id: 'tpl-style', open: styleOpen || undefined },
+      h('summary', {},
+        h('span', { class: 'tpl-fold-title', text: 'Nom, police et couleurs' }),
+        h('span', { class: 'tpl-fold-hint muted small-text' },
+          h('span', { text: (template.style.fontFamily || FONTS[0]).split(',')[0] + ', ' + (template.style.fontSizePx || 13) + ' px' }),
+          swatch(template.style.textColor || '#333333', 'Texte'), swatch(template.style.accentColor || '#0B5394', 'Accent'), swatch(template.style.linkColor || '#0B5394', 'Liens'))),
+      h('div', { class: 'tpl-fold-body stack' },
+        h('div', { class: 'tpl-field' }, h('label', { for: 'tpl-name', text: 'Nom du modèle' }), nameInput,
+          h('p', { class: 'field-help', id: 'tpl-name-help', text: 'Il n\'apparaît pas dans la signature.' }), nameError),
+        h('div', { class: 'grid-fields tpl-style-grid' },
+          field('Police', fontSelect),
+          field('Taille du texte (px)', numberInput(template.style, 'fontSizePx', 'style:size', 8, 24)),
+          field('Texte', colorInput(template.style, 'textColor', 'style:text', '#333333')),
+          field('Accent', colorInput(template.style, 'accentColor', 'style:accent', '#0B5394')),
+          field('Liens', colorInput(template.style, 'linkColor', 'style:links', '#0B5394')))));
+    styleFold.addEventListener('toggle', () => { styleOpen = styleFold.open; });
     generalBox.replaceChildren(
-      h('fieldset', { class: 'tpl-placement', id: 'tpl-placement' },
-        h('legend', { text: 'Type de signature' }),
-        typeChoice('Replace', 'Signature complète', 'L\'outil installe toute la signature, remplie avec l\'annuaire (nom, fonction, coordonnées).'),
-        typeChoice('AppendToPersonal', 'Complément sous la signature de chacun', 'Chaque personne garde la signature qu\'elle a écrite dans Outlook ; l\'outil ajoute seulement ces blocs dessous (bannière, logo…).')),
+      h('div', { class: 'tpl-placement', id: 'tpl-placement' },
+        h('span', { class: 'tpl-inline-label', id: 'tpl-placement-label', text: 'Type de signature' }),
+        h('div', { class: 'tpl-segmented', role: 'radiogroup', 'aria-labelledby': 'tpl-placement-label' },
+          typeChoice('Replace', 'Signature complète', 'L\'outil installe toute la signature, remplie avec l\'annuaire.'),
+          typeChoice('AppendToPersonal', 'Complément sous la signature de chacun', 'Chacun garde la signature écrite dans Outlook ; ces blocs sont ajoutés dessous.')),
+        helpTip(['Signature complète : l\'outil installe toute la signature, remplie avec l\'annuaire (nom, fonction, coordonnées).',
+          'Complément sous la signature de chacun : chaque personne garde la signature qu\'elle a écrite dans Outlook ; l\'outil ajoute seulement ces blocs dessous (bannière, logo…).'],
+        { label: 'Quelle différence entre les deux types ?' })),
       removedBox || '',
-      h('div', { class: 'tpl-field' }, h('label', { for: 'tpl-name', text: 'Nom du modèle' }), nameInput,
-        h('p', { class: 'field-help', id: 'tpl-name-help', text: 'Sert à le retrouver dans le catalogue et les affectations ; n\'apparaît pas dans la signature.' }), nameError),
-      h('div', { class: 'grid-fields tpl-style-grid' },
-        field('Police', fontSelect),
-        field('Taille du texte (px)', numberInput(template.style, 'fontSizePx', 'style:size', 8, 24)),
-        field('Texte', colorInput(template.style, 'textColor', 'style:text', '#333333')),
-        field('Accent', colorInput(template.style, 'accentColor', 'style:accent', '#0B5394')),
-        field('Liens', colorInput(template.style, 'linkColor', 'style:links', '#0B5394'))));
+      styleFold);
   }
 
   // ---------- mode expert (HTML), dans les réglages avancés ----------
@@ -997,17 +1065,22 @@ export async function renderTemplateEditor(main, id, params) {
     commit('edit');
   }
 
-  const structureCard = h('section', { class: 'card stack tpl-structure', 'aria-labelledby': 'tpl-structure-title' },
+  // Contenu de la signature (blocs) ; caché en mode expert. L'explication du fonctionnement est repliée dans « ? ».
+  const structureBox = h('div', { class: 'stack tpl-structure' },
     h('div', { class: 'tpl-structure-head' },
-      h('h2', { id: 'tpl-structure-title', text: 'Structure de la signature' }),
-      h('p', { class: 'muted small-text', text: 'Cliquez sur un bloc pour ouvrir ses réglages. Pour changer l\'ordre : glissez la poignée ⠿, ou placez-vous dessus et utilisez les flèches du clavier.' })),
+      h('h2', { id: 'tpl-structure-title', text: 'Contenu de la signature' }),
+      helpTip([
+        'Cliquez sur un bloc pour ouvrir ses réglages ; ses boutons ↑ ↓ (monter, descendre), ⧉ (dupliquer) et ✕ (supprimer) apparaissent sur le bloc ouvert.',
+        'Pour changer l\'ordre, vous pouvez aussi glisser la poignée ⠿, ou vous placer dessus et utiliser les flèches du clavier (← → pour changer de colonne).',
+        'Une ligne dont l\'information est vide pour une personne disparaît d\'elle-même : le bloc porte alors « Masqué » et l\'aperçu explique pourquoi.',
+      ])),
     blocksBox,
     removedNotice,
-    h('div', {}, h('h3', { class: 'tpl-add-title', text: 'Ajouter un bloc' }), palette));
-  const generalCard = h('section', { class: 'card stack', 'aria-labelledby': 'tpl-general-title' }, h('h2', { id: 'tpl-general-title', text: 'Type, nom, police et couleurs' }), generalBox);
+    addMenu);
+  const editCard = h('section', { class: 'card stack tpl-edit-card', 'aria-labelledby': 'tpl-structure-title' }, generalBox, structureBox);
 
   function applyMode() {
-    structureCard.hidden = expert;
+    structureBox.hidden = expert;
     expertPane.hidden = !expert;
     simpleButton.setAttribute('aria-selected', String(!expert));
     expertButton.setAttribute('aria-selected', String(expert));
@@ -1033,34 +1106,11 @@ export async function renderTemplateEditor(main, id, params) {
   }
 
   // ---------- volet « Aperçu » ----------
-  const previewSearch = h('input', { type: 'search', id: 'tpl-preview-search', placeholder: 'Chercher dans l\'annuaire…', 'aria-label': 'Chercher une personne de l\'annuaire pour l\'aperçu' });
-  const previewSelect = h('select', { id: 'tpl-preview-for' });
-  function drawPersonOptions() {
-    const q = fold(previewSearch.value.trim());
-    let matches = q ? people.filter((p) => fold(personName(p) + ' ' + p.email).includes(q)) : people;
-    const total = matches.length;
-    matches = matches.slice(0, MAX_PERSON_OPTIONS);
-    const found = matches;
-    const currentPerson = previewFor.startsWith('p:') ? people.find((p) => 'p:' + p.id === previewFor) : null;
-    if (currentPerson && !matches.includes(currentPerson)) matches = [...matches, currentPerson];
-    previewSelect.replaceChildren(
-      h('optgroup', { label: 'Profils d\'essai' }, TEST_PROFILES.map(([v, l]) => h('option', { value: 'essai:' + v, text: 'Profil d\'essai : ' + l }))),
-      h('optgroup', { label: q ? 'Annuaire (' + total + ' résultat' + (total > 1 ? 's' : '') + ')' : 'Annuaire' },
-        matches.map((p) => h('option', { value: 'p:' + p.id, text: personName(p) + (p.kind === 'SharedMailbox' ? ' (boîte partagée)' : '') }))));
-    previewSelect.value = previewFor;
-    return found;
-  }
-  // Recherche : la première personne trouvée devient la personne de l'aperçu.
-  previewSearch.addEventListener('input', () => {
-    const found = drawPersonOptions();
-    if (previewSearch.value.trim() && found.length && 'p:' + found[0].id !== previewFor) {
-      previewFor = 'p:' + found[0].id;
-      previewSelect.value = previewFor;
-      refreshPreview();
-    }
+  // « Aperçu pour… » : un seul champ (profils d'essai et annuaire, recherche comprise).
+  const picker = personPicker({
+    people, profiles: TEST_PROFILES, value: previewFor, max: MAX_PERSON_OPTIONS,
+    onChange: (value) => { previewFor = value; lastPreview = null; refreshPreview(); },
   });
-  previewSelect.addEventListener('change', () => { previewFor = previewSelect.value; lastPreview = null; refreshPreview(); });
-  drawPersonOptions();
 
   const modeButtons = {};
   const previewModes = h('div', { class: 'tabs tpl-preview-modes', role: 'tablist', 'aria-label': 'Format de l\'aperçu' },
@@ -1076,14 +1126,20 @@ export async function renderTemplateEditor(main, id, params) {
       return modeButtons[mode];
     }));
 
+  // Aperçu : « Aperçu pour… » et le format sur une ligne, la signature, les lignes masquées (repliées), puis les
+  // vérifications (un encadré seulement s'il y a un problème, sinon une ligne verte).
   const previewCard = h('section', { class: 'card stack tpl-preview-card', 'aria-labelledby': 'tpl-preview-title' },
     h('h2', { id: 'tpl-preview-title', class: 'tpl-sr-only', text: 'Aperçu' }),
-    h('div', { class: 'tpl-preview-for' },
-      h('label', { for: 'tpl-preview-for', text: 'Aperçu pour…' }),
-      h('div', { class: 'tpl-preview-pick' }, previewSelect, previewSearch)),
-    previewModes, previewBox, hiddenSummary,
-    h('p', { class: 'muted small-text', text: 'C\'est la signature exacte qui sera envoyée, informations par défaut comprises (le texte « Bonjour… » sert seulement à la situer).' }));
-  const checksCard = h('section', { class: 'card stack', id: 'tpl-checks', 'aria-labelledby': 'tpl-checks-title' }, h('h2', { id: 'tpl-checks-title', text: 'Vérifications' }), issuesBox);
+    h('div', { class: 'tpl-preview-top' },
+      h('div', { class: 'tpl-preview-for' },
+        h('label', { for: 'tpl-preview-search', text: 'Aperçu pour' }),
+        picker.element),
+      previewModes),
+    previewBox, hiddenSummary,
+    h('div', { id: 'tpl-checks' }, issuesBox),
+    helpTip(['C\'est la signature exacte qui sera envoyée, informations par défaut de l\'organisation comprises ; le texte « Bonjour… » sert seulement à la situer.',
+      'Profils d\'essai (nom long, téléphone absent, boîte partagée) : pour vérifier les cas difficiles sans chercher la bonne personne dans l\'annuaire.'],
+    { label: 'À propos de l\'aperçu' }));
 
   // ---------- volets « Modifier / Aperçu » (tablette) ----------
   const editTab = h('button', { type: 'button', class: 'tab', role: 'tab', id: 'tpl-tab-edit', 'aria-controls': 'tpl-edit-pane', 'aria-selected': 'true', onclick: () => setPane('edit', true), text: 'Modifier' });
@@ -1121,45 +1177,49 @@ export async function renderTemplateEditor(main, id, params) {
     });
   }
 
+  // Utilisation, sous le titre, en une ligne : « Utilisé par 78 personnes · Détails » (impact, affectations cliquables,
+  // bénéficiaires et « Affecter cette signature » dans les détails), ou « Affecté à personne · Affecter cette signature ».
+  // Nouveau modèle : rien (la pastille « Pas encore enregistré » suffit).
+  let usageOpen = false;
   function drawImpact() {
-    if (isNew) {
-      impactBox.replaceChildren(h('p', { class: 'muted small-text', text: 'Nouveau modèle : il sera créé à votre premier « Enregistrer ». Vous pourrez ensuite l\'affecter à un groupe ou à des personnes.' }));
-      return;
-    }
-    if (!usage) { impactBox.replaceChildren(); return; }
+    if (isNew || !usage) { impactBox.replaceChildren(); return; }
     const rules = usage.rules || [];
     if (!rules.length) {
-      impactBox.replaceChildren(h('div', { class: 'tpl-impact-row' },
-        h('p', { text: 'Ce modèle n\'est affecté à personne : vos modifications n\'ont aucun effet tant qu\'il n\'est pas affecté.' }), assignButton(false, 'tpl-impact-assign')));
+      impactBox.replaceChildren(h('p', { class: 'tpl-usage-line' },
+        h('span', { class: 'muted', text: 'Affecté à personne · ' }),
+        h('button', { type: 'button', class: 'link-button', id: 'tpl-impact-assign', onclick: () => goWithReturn(routeHref('rules', null, { nouvelle: 1, modele: template.id })), text: 'Affecter cette signature' })));
       return;
     }
+    const next = (usage.upcoming || []).find((u) => u.persons !== usage.persons);
+    const later = next ? (next.persons > 0 ? String(next.persons) : 'plus personne') + ' à partir du ' + frenchDay(next.date, usage.today) : '';
+    const headline = usage.persons > 0
+      ? 'Utilisé par ' + plural(usage.persons, 'personne', 'personnes') + (later ? ' · ' + later : '')
+      : later ? 'Personne aujourd\'hui · ' + later : 'Affecté, mais personne ne le reçoit aujourd\'hui';
     const sentence = impactSentence(usage);
-    impactBox.replaceChildren(
-      h('p', {}, h('strong', { text: 'Modèle utilisé. ' }), sentence),
-      h('ul', { class: 'tpl-impact-rules' }, rules.map((r) => h('li', {},
-        contextLink({ href: routeHref('rules', null, { regle: r.id }), text: 'Affectation « ' + r.name + ' »' }),
-        h('span', { class: 'muted', text: ' — ' + ruleSentence(r, usage.today) + (r.persons > 0 || !r.validFrom || r.validFrom <= usage.today ? ' · ' + plural(r.persons, 'bénéficiaire', 'bénéficiaires') + ' aujourd\'hui' : '') })))),
-      h('div', { class: 'row' },
-        usage.persons > 0 ? contextLink({ href: '#/result/template:' + encodeURIComponent(template.id), className: 'btn-link', text: 'Voir les ' + plural(usage.persons, 'bénéficiaire', 'bénéficiaires') }) : null,
-        assignButton(false, 'tpl-impact-assign')));
+    const fold = h('details', { class: 'tpl-usage-fold', open: usageOpen || undefined },
+      h('summary', {}, h('span', { class: 'tpl-usage-headline', text: headline }), h('span', { class: 'tpl-usage-more', text: 'Détails' })),
+      h('div', { class: 'tpl-usage-body' },
+        sentence ? h('p', { text: sentence }) : null,
+        h('ul', { class: 'tpl-impact-rules' }, rules.map((r) => h('li', {},
+          contextLink({ href: routeHref('rules', null, { regle: r.id }), text: 'Affectation « ' + r.name + ' »' }),
+          h('span', { class: 'muted', text: ' — ' + ruleSentence(r, usage.today) + (r.persons > 0 || !r.validFrom || r.validFrom <= usage.today ? ' · ' + plural(r.persons, 'bénéficiaire', 'bénéficiaires') + ' aujourd\'hui' : '') })))),
+        h('div', { class: 'row' },
+          usage.persons > 0 ? contextLink({ href: '#/result/template:' + encodeURIComponent(template.id), className: 'btn-link', text: 'Voir les ' + plural(usage.persons, 'bénéficiaire', 'bénéficiaires') }) : null,
+          assignButton(false, 'tpl-impact-assign'))));
+    fold.addEventListener('toggle', () => { usageOpen = fold.open; });
+    impactBox.replaceChildren(fold);
   }
 
-  function showNext({ created, errors }) {
-    const parts = [h('p', {}, h('strong', { text: created ? 'Modèle « ' + template.name + ' » créé.' : 'Modèle enregistré.' }))];
-    if (errors && errors > 0) parts.push(h('p', { class: 'small-text', text: 'Attention : ' + plural(errors, 'erreur empêchera', 'erreurs empêcheront') + ' la publication (voir « Vérifications »).' }));
+  // Après l'enregistrement d'un modèle affecté à personne (création comprise) : l'étape suivante, à la place de la ligne
+  // d'utilisation. Modèle déjà utilisé : la notification suffit (elle rappelle « Publier »).
+  function showNext({ created }) {
     const used = usage && ((usage.rules || []).length > 0);
-    if (used) {
-      const sentence = impactSentence(usage);
-      if (sentence) parts.push(h('p', { class: 'small-text', text: sentence + ' Pour l\'envoyer aux postes : « Publier », en haut à droite.' }));
-    } else {
-      parts.push(h('p', { class: 'small-text', text: 'Étape suivante : choisir qui reçoit cette signature (un groupe, des personnes, avec ou sans période).' }));
-    }
-    parts.push(h('div', { class: 'row' }, assignButton(!used, 'tpl-assign'),
-      used && usage.persons > 0 ? contextLink({ href: '#/result/template:' + encodeURIComponent(template.id), className: 'btn-link', text: 'Voir les bénéficiaires' }) : null));
-    nextBox.replaceChildren(...parts);
+    if (used) { nextBox.hidden = true; impactBox.hidden = false; return; }
+    nextBox.replaceChildren(
+      h('p', {}, h('strong', { text: created ? 'Modèle « ' + template.name + ' » créé.' : 'Modèle enregistré.' }), ' Étape suivante : choisir qui le reçoit (un groupe, des personnes, avec ou sans période).'),
+      assignButton(false, 'tpl-assign'));
     nextBox.hidden = false;
-    // Modèle affecté à personne : l'étape suivante remplace l'encadré d'utilisation (même bouton).
-    impactBox.hidden = !used;
+    impactBox.hidden = true;
   }
 
   // ---------- enregistrement ----------
@@ -1174,10 +1234,11 @@ export async function renderTemplateEditor(main, id, params) {
     if (saving) return { ok: false, message: 'Enregistrement déjà en cours.' };
     saveError.hidden = true;
     if (!template.name || !template.name.trim()) {
-      const message = 'Donnez un nom au modèle (champ « Nom du modèle », en haut à gauche).';
+      const message = 'Donnez un nom au modèle (champ « Nom du modèle », dans « Nom, police et couleurs » à gauche).';
       nameError.textContent = 'Donnez un nom au modèle.';
       nameError.hidden = false;
       nameInput.setAttribute('aria-invalid', 'true');
+      openStyle();
       showSaveError(message);
       setPane('edit');
       if (!fromGuard) nameInput.focus();
@@ -1218,8 +1279,9 @@ export async function renderTemplateEditor(main, id, params) {
       const errors = (r.data.issues || []).filter((i) => String(i.severity).toLowerCase() === 'error').length;
       await refreshStatus();
       await loadUsage();
-      showNext({ created: false, errors });
-      notify(errors ? 'Modèle enregistré, mais ' + plural(errors, 'erreur empêchera', 'erreurs empêcheront') + ' la publication.' : 'Modèle enregistré.', { kind: errors ? 'warning' : 'success' });
+      showNext({ created: false });
+      const reach = usage && usage.persons > 0 ? ' « Publier » l\'enverra à ' + plural(usage.persons, 'personne', 'personnes') + '.' : '';
+      notify(errors ? 'Modèle enregistré, mais ' + plural(errors, 'erreur empêchera', 'erreurs empêcheront') + ' la publication (voir « Vérifications »).' : 'Modèle enregistré.' + reach, { kind: errors ? 'warning' : 'success' });
       return { ok: true };
     } finally {
       saving = false;
@@ -1245,17 +1307,17 @@ export async function renderTemplateEditor(main, id, params) {
     updateHistoryButtons();
   }
 
-  const editPane = h('div', { class: 'tpl-edit-pane stack', id: 'tpl-edit-pane', role: 'region', 'aria-label': 'Modifier le modèle' }, generalCard, structureCard, advanced);
-  const previewPane = h('div', { class: 'tpl-preview-pane stack', id: 'tpl-preview-pane', role: 'region', 'aria-label': 'Aperçu de la signature' }, previewCard, checksCard);
+  const editPane = h('div', { class: 'tpl-edit-pane stack', id: 'tpl-edit-pane', role: 'region', 'aria-label': 'Modifier le modèle' }, editCard, advanced);
+  const previewPane = h('div', { class: 'tpl-preview-pane stack', id: 'tpl-preview-pane', role: 'region', 'aria-label': 'Aperçu de la signature' }, previewCard);
+  // En-tête : le nom (titre), l'état, la ligne d'utilisation ; à droite Annuler / Rétablir / Enregistrer.
   root.append(
     h('div', { class: 'tpl-editor-head' },
       h('div', { class: 'tpl-editor-title' },
-        h('h1', {}, isNew ? 'Nouveau modèle « ' : 'Modifier le modèle « ', titleText, ' »'),
-        stateHolder),
+        h('div', { class: 'tpl-title-row' }, h('h1', {}, titleText), stateHolder),
+        impactBox),
       h('div', { class: 'row tpl-editor-actions' }, dirtyBadge, undoButton, redoButton, saveButton)),
     saveError,
     nextBox,
-    impactBox,
     paneTabs,
     h('div', { class: 'tpl-layout2' }, editPane, previewPane),
     live);
@@ -1263,7 +1325,7 @@ export async function renderTemplateEditor(main, id, params) {
   redrawAll();
   if (justSaved) {
     await loadUsage();
-    showNext({ created: true, errors: 0 });
+    showNext({ created: true });
   }
   activeEditor = { isActive: () => document.body.contains(root), save: () => save(), undo, redo };
   refreshPreview();

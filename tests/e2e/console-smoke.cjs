@@ -35,6 +35,7 @@ function png(width, height) {
 
   await page.goto(base + '#/templates/classique');
   await page.waitForSelector('.block-card');
+  await page.click('#tpl-add-block'); // « Ajouter un bloc » ouvre la liste des blocs (chantier S1)
   await page.click('button[data-add="text"]');
   await page.waitForTimeout(900);
   const preview = await page.frameLocator('iframe.preview-frame').locator('body').innerText();
@@ -79,6 +80,7 @@ function png(width, height) {
   // Étape 3 du guide : couleur « Accent » du modèle, visible aussitôt dans Tester la passerelle (sans publier).
   await page.goto(base + '#/templates/classique');
   await page.waitForSelector('.block-card');
+  await page.click('#tpl-style > summary'); // police et couleurs repliées dans « Nom, police et couleurs » (chantier S1)
   await page.locator('xpath=//label[normalize-space()="Accent"]/following-sibling::input[1]').fill('#aa0000');
   await page.click('button.primary:has-text("Enregistrer")');
   await page.waitForTimeout(500);
@@ -90,6 +92,7 @@ function png(width, height) {
   // Logo choisi sur le PC : envoyé à la console, taille ajustée (400×100 → 200×50), visible dans l'aperçu et la simulation.
   await page.goto(base + '#/templates/classique');
   await page.waitForSelector('.block-card');
+  await page.click('#tpl-add-block');
   await page.click('button[data-add="image"]');
   const imageCard = page.locator('.block-card').last();
   await imageCard.locator('input[type="file"]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png(400, 100) });
