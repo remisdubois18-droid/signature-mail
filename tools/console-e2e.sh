@@ -2,6 +2,8 @@
 # Parcours de la console dans Chromium : chaque fichier tests/e2e/*.cjs tourne contre une console neuve
 # (espace de travail vide, données de démonstration). Usage : tools/console-e2e.sh [dossier-captures] [fichier.cjs…]
 # Prérequis : SDK .NET, Node et Playwright (require('playwright') ; NODE_PATH accepté).
+# Ports : à partir de E2E_PORT+1 (5191 par défaut) ; un port déjà occupé est sauté (deux lancements simultanés ne se
+# mélangent pas).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SHOTS="${1:-$ROOT/artifacts/captures}"
@@ -15,10 +17,12 @@ export SIGMGR_SERVER_DLL="$WORK/server/SignatureManager.dll"
 
 FILES=("$@")
 if [ ${#FILES[@]} -eq 0 ]; then FILES=("$ROOT"/tests/e2e/*.cjs); fi
-PORT=5190
+PORT="${E2E_PORT:-5190}"
+port_taken() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 FAILED=0
 for file in "${FILES[@]}"; do
   PORT=$((PORT + 1))
+  while port_taken "$PORT"; do PORT=$((PORT + 1)); done
   name="$(basename "$file" .cjs)"
   ws="$WORK/ws-$name"
   nohup dotnet "$WORK/server/SignatureManager.dll" --port "$PORT" --workspace "$ws" --no-browser > "$WORK/server-$name.log" 2>&1 &
