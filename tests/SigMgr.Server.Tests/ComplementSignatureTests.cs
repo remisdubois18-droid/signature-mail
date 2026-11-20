@@ -260,6 +260,93 @@ public sealed class ComplementSignatureTests
         Assert.True(check.NewBody!.IndexOf("Responsable réseau", StringComparison.Ordinal) < check.NewBody.IndexOf(christmas, StringComparison.Ordinal));
     }
 
+    /// <summary>Autre image de la signature personnelle (photo, logo du service) : bandes verticales, sans rapport avec le logo.</summary>
+    private static byte[] Stripes()
+    {
+        using var raw = new MemoryStream();
+        for (int y = 0; y < 40; y++)
+        {
+            raw.WriteByte(0);
+            for (int x = 0; x < 90; x++)
+            {
+                bool dark = (x / 10) % 2 == 0;
+                raw.Write(dark ? [(byte)120, (byte)30, (byte)90] : [(byte)230, (byte)220, (byte)200]);
+            }
+        }
+
+        using var png = new MemoryStream();
+        png.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        byte[] header = new byte[13];
+        BitConverter.GetBytes(90).Reverse().ToArray().CopyTo(header, 0);
+        BitConverter.GetBytes(40).Reverse().ToArray().CopyTo(header, 4);
+        header[8] = 8;
+        header[9] = 2;
+        Chunk(png, "IHDR", header);
+        using (var compressed = new MemoryStream())
+        {
+            using (var z = new ZLibStream(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
+            {
+                raw.Position = 0;
+                raw.CopyTo(z);
+            }
+
+            Chunk(png, "IDAT", compressed.ToArray());
+        }
+
+        Chunk(png, "IEND", []);
+        return png.ToArray();
+    }
+
+    [Fact]
+    public async Task Assistant_image_ancien_logo_remplace_texte_et_autres_images_conserves()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        using HttpClient client = server.Client();
+        var outlook = new FakeOutlook();
+        WritePersonal(outlook, "Technicien Système et Réseau");
+        // Une autre image dans la signature personnelle (logo du service) : elle doit rester.
+        File.WriteAllBytes(Path.Combine(outlook.SignaturesDirectory, Personal + "_files", "image003.png"), Stripes());
+        string personal = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(outlook.SignaturesDirectory, Personal + ".htm")));
+        personal = personal.Replace("</body>", "<p class=MsoNormal><img width=90 height=40 src=\"Jordan%20MARKUT_files/image003.png\"></p>\r\n</body>", StringComparison.Ordinal);
+        File.WriteAllBytes(Path.Combine(outlook.SignaturesDirectory, Personal + ".htm"), Encoding.Latin1.GetBytes(personal));
+        outlook.Settings[AgentRunner.NewSignatureSetting] = Personal;
+        Assert.True((await client.PostAsync("/api/directory/person", new StringContent("{\"email\":\"" + Account + "\",\"displayName\":\"Jordan Markut\"}", Encoding.UTF8, "application/json"))).IsSuccessStatusCode);
+
+        // Chacun garde sa propre signature ; l'assistant « Retirer ou remplacer une image » enregistre le retrait de
+        // l'ancien logo et la nouvelle image en une fois, puis l'envoi part.
+        JsonNode defaut = JsonNode.Parse(await client.GetStringAsync("/api/rules"))!["rules"]!.AsArray().Single(r => r!["id"]!.GetValue<string>() == "defaut")!.DeepClone();
+        defaut["action"] = "KeepPersonal";
+        defaut["templateId"] = null;
+        Assert.True((await client.PutAsync("/api/rules/defaut", new StringContent(defaut.ToJsonString(), Encoding.UTF8, "application/json"))).IsSuccessStatusCode);
+        string oldLogo = await Upload(client, Logo());
+        string newLogo = await Upload(client, Logo(christmas: true));
+        var request = new JsonObject
+        {
+            ["rule"] = new JsonObject { ["name"] = "Nouveau logo", ["target"] = new JsonObject { ["kind"] = "All" } },
+            ["template"] = new JsonObject
+            {
+                ["name"] = "Nouveau logo", ["removeImages"] = new JsonArray(oldLogo),
+                ["blocks"] = new JsonArray(new JsonObject { ["type"] = "image", ["source"] = "asset:" + newLogo, ["altText"] = "Ville de Montluçon", ["widthPx"] = 120, ["heightPx"] = 50 }),
+            },
+        };
+        HttpResponseMessage saved = await client.PostAsync("/api/ajouts", new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json"));
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/publish", null)).StatusCode);
+
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+        var runner = new AgentRunner(outlook, http, Path.Combine(Path.GetTempPath(), "sigmgr-agent-" + Guid.NewGuid().ToString("N")), _ => { });
+        CycleReport report = runner.RunCycle();
+        Assert.Equal(AgentAccountState.Installed, Assert.Single(report.Accounts).Status);
+        string composite = outlook.Composite();
+        Assert.Contains("<b>Jordan MARKUT</b><br>Technicien Système et Réseau", composite, StringComparison.Ordinal);
+        Assert.DoesNotContain("image001.png", composite, StringComparison.Ordinal);
+        Assert.DoesNotContain("image002.png", composite, StringComparison.Ordinal);
+        Assert.Contains(PersonalSignature.CopyPrefix + "image003.png", composite, StringComparison.Ordinal);
+        Assert.Contains(newLogo, composite, StringComparison.Ordinal);
+        Assert.True(composite.IndexOf(PersonalSignature.CopyPrefix + "image003.png", StringComparison.Ordinal) < composite.IndexOf(newLogo, StringComparison.Ordinal), "La nouvelle image doit être sous la signature personnelle.");
+    }
+
     [Fact]
     public async Task Sans_signature_personnelle_le_complement_est_installe_seul()
     {
