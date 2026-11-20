@@ -26,7 +26,9 @@ export const BLOCK_TYPES = {
 export const LINK_KINDS = { None: 'Pas de lien', Phone: 'Téléphone', Email: 'E-mail', Url: 'Site web' };
 
 // État partagé entre les écrans (date d'aperçu, minuterie de rafraîchissement de l'écran courant).
-export const state = { status: null, directory: [], templates: [], rules: [], lastInput: null, previewDate: '', viewTimer: null };
+// ruleStates : état de chaque règle par rapport au dernier envoi (« draft », « new », « changed », « sent ») ;
+// ruleStamps : auteur et heure de la dernière modification ; rulesRevision : contrôle « un collègue a modifié entre-temps ».
+export const state = { status: null, directory: [], templates: [], rules: [], ruleStates: {}, ruleStamps: {}, rulesRevision: null, lastInput: null, previewDate: '', viewTimer: null };
 
 // ---------- utilitaires ----------
 
@@ -165,6 +167,9 @@ export async function loadAll() {
   state.directory = Array.isArray(directory.data) ? directory.data : [];
   state.templates = Array.isArray(templates.data) ? templates.data : [];
   state.rules = (rules.data && Array.isArray(rules.data.rules)) ? rules.data.rules : [];
+  state.ruleStates = (rules.data && rules.data.states) || {};
+  state.ruleStamps = (rules.data && rules.data.stamps) || {};
+  state.rulesRevision = (rules.data && rules.data.revision) || null;
 }
 
 export function isoToday() {
@@ -314,8 +319,8 @@ export async function navigate() {
   state.route = { view, detail, params: route.params };
   state.currentView = view;
   document.body.dataset.view = view;
-  // Écrans rangés sous une entrée du menu (Tester la passerelle → Paramètres).
-  const menuView = { simulator: 'settings' }[view] || view;
+  // Écrans rangés sous une entrée du menu (Tester la passerelle → Réglages, assistants → Accueil…).
+  const menuView = (viewMeta[view] && viewMeta[view].menu) || view;
   document.querySelectorAll('.nav-item').forEach((b) => {
     if (b.dataset.view === menuView) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
@@ -343,16 +348,19 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // Libellés des écrans pour le fil d'Ariane et le titre de l'onglet. Un écran ajouté plus tard s'inscrit avec registerViewMeta().
 export const viewMeta = {
-  home: { label: 'Tableau de bord' },
-  templates: { section: 'Signatures', label: 'Modèles de signature', detail: (id) => (id === 'nouveau' ? 'Nouveau modèle' : (state.templates.find((t) => t.id === id) || {}).name || 'Modifier le modèle') },
-  rules: { section: 'Signatures', label: 'Affectations', detail: (id) => (state.rules.find((r) => r.id === id) || {}).name || 'Affectation' },
-  result: { section: 'Signatures', label: 'Qui reçoit quoi' },
-  directory: { section: 'Personnes', label: 'Annuaire', detail: (id) => (['import', 'ad'].includes(id) ? (id === 'ad' ? 'Active Directory' : 'Importer un fichier') : (state.directory.find((p) => p.id === id) ? personName(state.directory.find((p) => p.id === id)) : 'Fiche')) },
-  agents: { section: 'Diffusion', label: 'Postes Outlook', detail: () => 'Fiche du poste' },
-  publications: { section: 'Diffusion', label: 'Publications', detail: (v) => 'Version ' + v },
-  settings: { section: 'Administration', label: 'Paramètres' },
-  simulator: { section: 'Administration', label: 'Tester la passerelle', detail: (address) => address },
-  admins: { section: 'Administration', label: 'Comptes et sécurité' },
+  home: { label: 'Accueil' },
+  templates: { label: 'Signatures et bannières', detail: (id) => (id === 'nouveau' ? 'Nouvelle signature' : (state.templates.find((t) => t.id === id) || {}).name || 'Modifier') },
+  rules: { label: 'Destinataires et périodes', detail: (id) => (state.rules.find((r) => r.id === id) || {}).name || 'Destinataires' },
+  result: { label: 'Signature de chacun', menu: 'rules' },
+  directory: { label: 'Personnes et services', detail: (id) => (['import', 'ad'].includes(id) ? (id === 'ad' ? 'Active Directory' : 'Importer un fichier') : (state.directory.find((p) => p.id === id) ? personName(state.directory.find((p) => p.id === id)) : 'Fiche')) },
+  agents: { label: 'PC équipés', detail: () => 'Fiche du PC' },
+  publications: { label: 'Envois aux PC', detail: (v) => 'Envoi n° ' + v },
+  settings: { label: 'Réglages' },
+  simulator: { label: 'Tester la passerelle', detail: (address) => address, menu: 'settings' },
+  admins: { label: 'Comptes et sécurité' },
+  banniere: { label: 'Ajouter une bannière', menu: 'home', detail: (id) => (state.rules.find((r) => r.id === id) || {}).name || 'Bannière' },
+  image: { label: 'Retirer ou remplacer une image', menu: 'home', detail: (id) => (state.rules.find((r) => r.id === id) || {}).name || 'Image' },
+  campagne: { label: 'Destinataires et périodes', menu: 'rules', detail: (id) => (state.rules.find((r) => r.id === id) || {}).name || 'Campagne' },
 };
 
 export function registerViewMeta(name, meta) {
@@ -700,10 +708,10 @@ export function unavailable({ title = 'Suivi indisponible', text = 'La console n
 // ---------- état de publication (en-tête) ----------
 
 export const PART_LABELS = {
-  templates: 'les modèles',
-  rules: 'les affectations',
-  directory: 'l\'annuaire',
-  settings: 'les informations par défaut ou le fuseau horaire',
+  templates: 'les signatures et bannières',
+  rules: 'les destinataires et périodes',
+  directory: 'les personnes',
+  settings: 'les réglages (informations par défaut, fuseau horaire)',
 };
 
 export function partsText(parts) {
@@ -722,12 +730,13 @@ function renderPublishState(s) {
   const version = s.lastPublishedVersion || 0;
   let stateName;
   let text;
-  if (version === 0) { stateName = 'never'; text = 'Rien de publié'; } else if (s.hasUnpublishedChanges === true) { stateName = 'pending'; text = 'Modifications non publiées'; } else if (s.hasUnpublishedChanges === false) { stateName = 'ok'; text = 'Tout est publié'; } else { stateName = 'unknown'; text = 'Version ' + version + ' publiée'; }
+  const count = s.pendingCount || 0;
+  if (version === 0) { stateName = 'never'; text = 'Rien n\'est encore envoyé'; } else if (s.hasUnpublishedChanges === true) { stateName = 'pending'; text = count > 1 ? count + ' changements prêts' : '1 changement prêt'; } else if (s.hasUnpublishedChanges === false) { stateName = 'ok'; text = 'Tout est envoyé'; } else { stateName = 'unknown'; text = 'Envoi n° ' + version; }
   box.dataset.state = stateName;
   line.textContent = text;
   box.title = version > 0
-    ? 'Version ' + version + ' publiée' + (s.lastPublishedAtUtc ? ' le ' + frDateTime(s.lastPublishedAtUtc) : '') + (stateName === 'pending' ? '. Modifié depuis : ' + partsText(s.unpublishedParts) + '.' : '.')
-    : 'Aucune publication pour l\'instant : les postes n\'ont encore reçu aucune signature.';
+    ? 'Dernier envoi aux PC' + (s.lastPublishedAtUtc ? ' ' + momentText(s.lastPublishedAtUtc) : '') + (stateName === 'pending' ? '. Prêt à envoyer : ' + partsText(s.unpublishedParts) + '.' : '.') + (s.drafts ? ' ' + s.drafts + (s.drafts > 1 ? ' brouillons gardés' : ' brouillon gardé') + ' pour plus tard (non envoyés).' : '')
+    : 'Rien n\'a encore été envoyé aux PC : ils n\'ont reçu aucune signature.';
   const button = document.getElementById('publish-button');
   if (button) button.classList.toggle('attention', stateName === 'pending' || stateName === 'never');
 
@@ -751,9 +760,10 @@ function renderPublishState(s) {
 
 // Publication (bouton de l'en-tête, du tableau de bord, du bandeau) : saisie en cours enregistrée d'abord, puis revue
 // d'impact (view-publish.js), confirmation, puis suivi de la publication.
+// options : { focus, ready: [identifiants de brouillons à envoyer], highlight: { rules: [], templates: [] }, title }.
 export async function publishNow(options) {
   const m = await import('./view-publish.js');
-  return m.publishFlow(options && options.focus ? options : undefined);
+  return m.publishFlow(options && (options.focus || options.ready || options.highlight) ? options : undefined);
 }
 
 // ---------- fil d'Ariane, titre, menu sur petit écran ----------

@@ -24,7 +24,7 @@ function decorateShell(s) {
     badge.classList.add('badge-server');
   }
   // Menu « Administration » (groupe de la coque) : comptes, postes à enrôler, sauvegardes.
-  const group = document.querySelector('.sidenav [aria-labelledby="nav-admin"]') || document.querySelector('.sidenav');
+  const group = document.getElementById('nav-admin') || document.querySelector('.sidenav');
   if (group && s.authenticated && !document.querySelector('.sidenav [data-view="admins"]')) {
     const settings = group.querySelector('[data-view="settings"]');
     const link = h('a', { class: 'nav-item', 'data-view': 'admins', href: '#/admins' },

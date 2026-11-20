@@ -87,6 +87,13 @@ public sealed class SignatureRule
 
     public Collection<RuleTarget> Exclusions { get; init; } = [];
 
+    /// <summary>
+    /// Autres groupes ou personnes visés en plus de <see cref="Target"/> (« un ou plusieurs groupes », « des personnes
+    /// précises ») : la règle concerne quiconque correspond à l'un d'eux. Absent : la seule cible.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Collection<RuleTarget>? AlsoTargets { get; set; }
+
     public RuleAction Action { get; set; } = RuleAction.ApplyTemplate;
 
     public string? TemplateId { get; set; }

@@ -234,7 +234,7 @@ public static class RulesExplainer
     public static bool Targets(SignatureRule rule, DirectoryPerson person)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        return rule.Target is not null && RulesEngine.Matches(rule.Target, person);
+        return RulesEngine.MatchesAny(rule, person);
     }
 
     /// <summary>Première exception de la règle qui concerne la personne, ou <c>null</c>.</summary>

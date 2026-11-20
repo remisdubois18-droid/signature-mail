@@ -391,6 +391,11 @@ public static partial class ServerApp
                     return "Exception invalide dans la règle « " + rule.Name + " ».";
                 }
             }
+
+            if ((rule.AlsoTargets?.Count ?? 0) > MaxExclusionsPerRule || (rule.AlsoTargets ?? []).Any(t => t is null || !Enum.IsDefined(t.Kind) || (t.Value ?? string.Empty).Length > 320))
+            {
+                return "Groupes ou personnes visés invalides dans la règle « " + rule.Name + " ».";
+            }
         }
 
         return null;
@@ -402,7 +407,7 @@ public static partial class ServerApp
         {
             Id = id, Name = rule.Name, Priority = rule.Priority, Enabled = rule.Enabled, Target = rule.Target, Action = rule.Action,
             TemplateId = rule.TemplateId, Lock = rule.Lock, ValidFrom = rule.ValidFrom, ValidUntil = rule.ValidUntil,
-            Layer = rule.Layer, Draft = rule.Draft,
+            Layer = rule.Layer, Draft = rule.Draft, AlsoTargets = rule.AlsoTargets,
         };
         foreach (RuleTarget exclusion in rule.Exclusions)
         {

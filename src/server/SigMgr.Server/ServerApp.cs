@@ -184,6 +184,9 @@ public static partial class ServerApp
                 HasUnpublishedChanges = unpublished is null ? (bool?)null : unpublished.Count > 0,
                 UnpublishedParts = unpublished,
                 StillDemo = store.PartsStillDemo(),
+                // Refonte : nombre de changements prêts à envoyer (affectations, signatures, personnes, réglages) et brouillons.
+                PendingCount = PendingCount(store, unpublished),
+                Drafts = store.GetDrafts().Count,
                 settings.OrganizationName,
                 settings.ConfirmBeforePublish,
                 settings.RemindUnpublished,
@@ -208,6 +211,27 @@ public static partial class ServerApp
     /// <summary>Date « aaaa-mm-jj » facultative (aperçu à une date) ; invalide ou absente : aujourd'hui.</summary>
     private static DateOnly? ParseDate(string? value) =>
         DateOnly.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateOnly date) ? date : null;
+
+    /// <summary>Changements prêts à envoyer, comptés un par un (0 si rien, au moins 1 si une partie a changé).</summary>
+    private static int PendingCount(WorkspaceStore store, IReadOnlyList<string>? unpublished)
+    {
+        if (unpublished is null || unpublished.Count == 0 || store.Info.LastPublishedVersion == 0)
+        {
+            return 0;
+        }
+
+        PublicationChanges? changes = store.GetPendingChanges();
+        int count = changes is null || !changes.HasBaseline ? 0
+            : changes.Rules.Added + changes.Rules.Removed + changes.Rules.Modified
+                + changes.Templates.Added + changes.Templates.Removed + changes.Templates.Modified
+                + changes.Persons.Added + changes.Persons.Removed + changes.Persons.Modified;
+        if (unpublished.Contains("settings"))
+        {
+            count++;
+        }
+
+        return Math.Max(count, 1);
+    }
 
     private static bool TryCompileDraft(WorkspaceStore store, DateOnly? on, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues, IReadOnlyCollection<string>? ready = null)
     {

@@ -137,7 +137,7 @@ public sealed partial class WorkspaceStore
     private static readonly Dictionary<string, string> RuleLabels = new(StringComparer.Ordinal)
     {
         ["name"] = "nom", ["priority"] = "ordre", ["enabled"] = "activation", ["target"] = "pour qui", ["exclusions"] = "exceptions",
-        ["action"] = "signature", ["templateId"] = "signature", ["lock"] = "verrouillage", ["validFrom"] = "période", ["validUntil"] = "période",
+        ["action"] = "signature", ["templateId"] = "signature", ["lock"] = "verrouillage", ["validFrom"] = "période", ["validUntil"] = "période", ["alsoTargets"] = "pour qui", ["layer"] = "type", ["draft"] = "brouillon",
     };
 
     private static readonly Dictionary<string, string> TemplateLabels = new(StringComparer.Ordinal)

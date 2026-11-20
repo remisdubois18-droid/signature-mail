@@ -50,6 +50,14 @@ public static class RulesEngine
                 }
             }
 
+            foreach (RuleTarget other in rule.AlsoTargets ?? [])
+            {
+                if (other is null || other.Kind == TargetKind.All || string.IsNullOrWhiteSpace(other.Value))
+                {
+                    issues.Add(Error(rule.Id, "Chaque groupe ou personne visé doit être précisé."));
+                }
+            }
+
             if (rule.Layer == RuleLayer.Addition && rule.Action != RuleAction.ApplyTemplate)
             {
                 issues.Add(Error(rule.Id, "Un ajout doit indiquer la bannière ou l'image à ajouter."));
@@ -238,7 +246,11 @@ public static class RulesEngine
     }
 
     private static bool Applies(SignatureRule rule, DirectoryPerson person) =>
-        Matches(rule.Target, person) && !rule.Exclusions.Any(e => Matches(e, person));
+        MatchesAny(rule, person) && !rule.Exclusions.Any(e => Matches(e, person));
+
+    /// <summary>Vrai si la cible principale ou l'une des cibles supplémentaires concerne la personne.</summary>
+    internal static bool MatchesAny(SignatureRule rule, DirectoryPerson person) =>
+        (rule.Target is not null && Matches(rule.Target, person)) || (rule.AlsoTargets ?? []).Any(t => t is not null && Matches(t, person));
 
     internal static bool Matches(RuleTarget target, DirectoryPerson person)
     {

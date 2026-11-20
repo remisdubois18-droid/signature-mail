@@ -48,6 +48,12 @@
     <symbol id="i-sort" viewBox="0 0 24 24"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></symbol>
     <symbol id="i-sort-asc" viewBox="0 0 24 24"><path d="M7 14l5-5 5 5"/></symbol>
     <symbol id="i-sort-desc" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4.5 3.5"/></symbol>
+    <symbol id="i-banner" viewBox="0 0 24 24"><path d="M4 5h16M4 9h11M4 13h7"/><rect x="3.5" y="15.5" width="17" height="4.5" rx="1.2"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1-4L15.5 5.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M13.5 7.5l3 3"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/></symbol>
+    <symbol id="i-draft" viewBox="0 0 24 24"><path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M14 3.5v5h5M9 13h6M9 16.5h4"/></symbol>
   </svg>
 
   <a class="skip-link" href="#view">Aller au contenu</a>
@@ -64,29 +70,18 @@
       </div>
 
       <nav class="sidenav" aria-label="Sections">
-        <a class="nav-item" data-view="home" href="#/home"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span>Tableau de bord</span></a>
+        <a class="nav-item" data-view="home" href="#/home"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span>Accueil</span></a>
 
-        <div class="nav-group" role="group" aria-labelledby="nav-signatures">
-          <div class="nav-section" id="nav-signatures">Signatures</div>
-          <a class="nav-item" data-view="templates" href="#/templates"><svg class="icon" aria-hidden="true"><use href="#i-template"/></svg><span>Modèles de signature</span></a>
-          <a class="nav-item" data-view="rules" href="#/rules"><svg class="icon" aria-hidden="true"><use href="#i-rules"/></svg><span>Affectations</span></a>
-          <a class="nav-item" data-view="result" href="#/result"><svg class="icon" aria-hidden="true"><use href="#i-result"/></svg><span>Qui reçoit quoi</span></a>
+        <div class="nav-group" role="group" aria-label="Signatures">
+          <a class="nav-item" data-view="templates" href="#/templates"><svg class="icon" aria-hidden="true"><use href="#i-template"/></svg><span>Signatures et bannières</span></a>
+          <a class="nav-item" data-view="rules" href="#/rules"><svg class="icon" aria-hidden="true"><use href="#i-rules"/></svg><span>Destinataires et périodes</span></a>
+          <a class="nav-item" data-view="directory" href="#/directory"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span>Personnes et services</span></a>
+          <a class="nav-item" data-view="publications" href="#/publications"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>Envois aux PC</span></a>
         </div>
 
-        <div class="nav-group" role="group" aria-labelledby="nav-people">
-          <div class="nav-section" id="nav-people">Personnes</div>
-          <a class="nav-item" data-view="directory" href="#/directory"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span>Annuaire</span></a>
-        </div>
-
-        <div class="nav-group" role="group" aria-labelledby="nav-deploy">
-          <div class="nav-section" id="nav-deploy">Diffusion</div>
-          <a class="nav-item" data-view="publications" href="#/publications"><svg class="icon" aria-hidden="true"><use href="#i-publish"/></svg><span>Publications</span></a>
-          <a class="nav-item" data-view="agents" href="#/agents"><svg class="icon" aria-hidden="true"><use href="#i-computer"/></svg><span>Postes Outlook</span></a>
-        </div>
-
-        <div class="nav-group" role="group" aria-labelledby="nav-admin">
-          <div class="nav-section" id="nav-admin">Administration</div>
-          <a class="nav-item" data-view="settings" href="#/settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Paramètres</span></a>
+        <div class="nav-group nav-group-secondary" role="group" aria-label="Administration" id="nav-admin">
+          <a class="nav-item" data-view="agents" href="#/agents"><svg class="icon" aria-hidden="true"><use href="#i-computer"/></svg><span>PC équipés</span></a>
+          <a class="nav-item" data-view="settings" href="#/settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Réglages</span></a>
         </div>
       </nav>
 
@@ -106,7 +101,7 @@
             <span class="publish-dot" aria-hidden="true"></span>
             <span id="status-line">Chargement…</span>
           </div>
-          <button type="button" class="primary" id="publish-button"><svg class="icon" aria-hidden="true"><use href="#i-publish"/></svg><span>Publier</span></button>
+          <button type="button" class="primary" id="publish-button"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg><span>Envoyer aux PC</span></button>
         </div>
       </header>
       <div class="unpublished-banner" id="unpublished-banner" role="region" aria-label="Modifications non publiées" hidden></div>

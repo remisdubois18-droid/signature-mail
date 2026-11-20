@@ -106,6 +106,24 @@ public class AdditionsTests
     }
 
     [Fact]
+    public void Plusieurs_groupes_ou_personnes_vises()
+    {
+        var bob = Person("u-bob", "bob@exemple.fr", "Ventes");
+        var carla = Person("u-carla", "carla@exemple.fr", "Direction");
+        SignatureRule salon = Banner("salon", "salon", 1);
+        salon.Target = RuleTarget.Group("Communication");
+        salon.AlsoTargets = [RuleTarget.Group("Ventes"), RuleTarget.User("carla@exemple.fr")];
+        List<SignatureRule> rules = [.. Base(), salon];
+        Assert.Single(RulesEngine.Evaluate(rules, Alice)!.Additions);
+        Assert.Single(RulesEngine.Evaluate(rules, bob)!.Additions);
+        Assert.Single(RulesEngine.Evaluate(rules, carla)!.Additions);
+        Assert.Empty(RulesEngine.Evaluate(rules, Person("u-dan", "dan@exemple.fr", "RH"))!.Additions);
+
+        salon.AlsoTargets.Add(RuleTarget.Group(string.Empty));
+        Assert.Contains(RulesEngine.Validate(rules, Templates), i => i.RuleId == "salon" && i.Severity == RuleIssueSeverity.Error);
+    }
+
+    [Fact]
     public void Couverture_d_un_ajout()
     {
         SignatureRule noel = Banner("noel", "noel", 1);
