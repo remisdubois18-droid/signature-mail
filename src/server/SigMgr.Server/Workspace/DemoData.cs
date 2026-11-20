@@ -106,6 +106,170 @@ internal static class DemoData
         return record;
     }
 
+    // ---------- points de départ de « Créer un modèle » (chantier UX 2) ----------
+
+    /// <summary>Point de départ proposé à la création d'un modèle : mise en page prête à personnaliser.</summary>
+    public sealed record TemplateStarter(string Id, string Name, string Description);
+
+    public static IReadOnlyList<TemplateStarter> Starters { get; } =
+    [
+        new("institutionnelle", "Institutionnelle avec logo", "Logo à gauche, nom, fonction et coordonnées à droite, mentions en bas."),
+        new("compacte", "Compacte", "Trois lignes sans image : nom, fonction, téléphone et adresse e-mail."),
+        new("banniere", "Avec bannière", "Coordonnées puis une bannière cliquable pour un événement ou une campagne."),
+        new("vierge", "Modèle vierge", "Seulement le nom de la personne : ajoutez les blocs vous-même."),
+    ];
+
+    /// <summary>
+    /// Contenu d'un point de départ. <paramref name="logo"/> et <paramref name="banner"/> : images d'exemple (« asset:… »)
+    /// à remplacer par les vraies. <c>null</c> si le point de départ n'existe pas.
+    /// </summary>
+    public static SignatureTemplate? Starter(string id, string logo, string banner)
+    {
+        TemplateBlock Name() => new TextBlock { Text = "{{displayName}}", Bold = true, FontSizePx = 15, UseAccentColor = true };
+        TemplateBlock Phone() => new FieldBlock { Label = "Tél. :", Value = "{{telephone}}", Link = FieldLinkKind.Phone };
+        TemplateBlock Mobile() => new FieldBlock { Label = "Mobile :", Value = "{{mobile}}", Link = FieldLinkKind.Phone };
+        TemplateBlock Mail() => new FieldBlock { Label = "E-mail :", Value = "{{email}}", Link = FieldLinkKind.Email };
+        TemplateBlock Role() => new TextBlock { Text = "{{jobTitle}}" };
+        TemplateBlock Service() => new TextBlock { Text = "{{department}} — {{company}}", Italic = true };
+        return id switch
+        {
+            "institutionnelle" => new SignatureTemplate
+            {
+                Blocks =
+                {
+                    new ColumnsBlock
+                    {
+                        Columns =
+                        {
+                            new TemplateColumn { WidthPx = 140, VerticalAlign = VerticalAlignment.Middle, PaddingRightPx = 16, Blocks = { new ImageBlock { Source = logo, AltText = "Logo", WidthPx = 120, HeightPx = 36 } } },
+                            new TemplateColumn { Blocks = { Name(), Role(), Service(), Phone(), Mobile(), Mail() } },
+                        },
+                    },
+                    new SeparatorBlock(),
+                    new DisclaimerBlock { Text = "Ce message et ses pièces jointes sont confidentiels. S'il ne vous est pas destiné, merci de le supprimer." },
+                },
+            },
+            "compacte" => new SignatureTemplate
+            {
+                Style = new TemplateStyle { FontSizePx = 12 },
+                Blocks =
+                {
+                    Name(),
+                    new TextBlock { Text = "{{jobTitle}} · {{company}}" },
+                    Phone(),
+                    Mail(),
+                },
+            },
+            "banniere" => new SignatureTemplate
+            {
+                Blocks =
+                {
+                    Name(), Role(), Service(), new SpacerBlock { HeightPx = 4 }, Phone(), Mobile(), Mail(), new SpacerBlock { HeightPx = 8 },
+                    new BannerBlock { Source = banner, AltText = "Découvrez notre actualité", LinkUrl = "https://www.exemple.fr", WidthPx = 500, HeightPx = 100 },
+                },
+            },
+            "vierge" => new SignatureTemplate { Blocks = { Name() } },
+            _ => null,
+        };
+    }
+
+    /// <summary>Logo d'exemple (180×54) : bandeau aux couleurs d'accent, à remplacer par le vrai logo.</summary>
+    public static byte[] SampleLogo() => Png(180, 54, (x, y) =>
+    {
+        bool emblem = x >= 6 && x < 48 && y >= 6 && y < 48;
+        bool line1 = x >= 60 && x < 168 && y >= 14 && y < 24;
+        bool line2 = x >= 60 && x < 130 && y >= 32 && y < 40;
+        return emblem ? (0x0B, 0x53, 0x94) : line1 ? (0x33, 0x33, 0x33) : line2 ? (0x8A, 0x94, 0xA3) : (0xFF, 0xFF, 0xFF);
+    });
+
+    /// <summary>Bannière d'exemple (500×100) : dégradé avec deux bandes claires, à remplacer par l'image de la campagne.</summary>
+    public static byte[] SampleBanner() => Png(500, 100, (x, y) =>
+    {
+        bool title = x >= 32 && x < 300 && y >= 30 && y < 46;
+        bool subtitle = x >= 32 && x < 220 && y >= 58 && y < 68;
+        bool button = x >= 360 && x < 468 && y >= 34 && y < 66;
+        if (title || subtitle)
+        {
+            return (0xFF, 0xFF, 0xFF);
+        }
+
+        if (button)
+        {
+            return (0xF2, 0xB1, 0x34);
+        }
+
+        int t = x * 255 / 499;
+        return (0x0B + (t * (0x2E - 0x0B) / 255), 0x53 + (t * (0x86 - 0x53) / 255), 0x94 + (t * (0xC1 - 0x94) / 255));
+    });
+
+    /// <summary>Image PNG (RVB 8 bits) calculée pixel par pixel ; sans dépendance.</summary>
+    private static byte[] Png(int width, int height, Func<int, int, (int R, int G, int B)> pixel)
+    {
+        var raw = new byte[height * ((width * 3) + 1)];
+        int index = 0;
+        for (int y = 0; y < height; y++)
+        {
+            raw[index++] = 0;
+            for (int x = 0; x < width; x++)
+            {
+                (int r, int g, int b) = pixel(x, y);
+                raw[index++] = (byte)r;
+                raw[index++] = (byte)g;
+                raw[index++] = (byte)b;
+            }
+        }
+
+        using var compressed = new System.IO.MemoryStream();
+        using (var zlib = new System.IO.Compression.ZLibStream(compressed, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+        {
+            zlib.Write(raw);
+        }
+
+        var header = new byte[13];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(header, width);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), height);
+        header[8] = 8;
+        header[9] = 2;
+        using var png = new System.IO.MemoryStream();
+        png.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        Chunk(png, "IHDR", header);
+        Chunk(png, "IDAT", compressed.ToArray());
+        Chunk(png, "IEND", []);
+        return png.ToArray();
+    }
+
+    private static void Chunk(System.IO.Stream output, string type, byte[] data)
+    {
+        byte[] typeBytes = System.Text.Encoding.ASCII.GetBytes(type);
+        var length = new byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(length, data.Length);
+        output.Write(length);
+        output.Write(typeBytes);
+        output.Write(data);
+        uint crc = Crc32(typeBytes, data);
+        var crcBytes = new byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(crcBytes, crc);
+        output.Write(crcBytes);
+    }
+
+    private static uint Crc32(byte[] first, byte[] second)
+    {
+        uint crc = 0xFFFFFFFF;
+        foreach (byte[] part in new[] { first, second })
+        {
+            foreach (byte value in part)
+            {
+                crc ^= value;
+                for (int k = 0; k < 8; k++)
+                {
+                    crc = (crc & 1) != 0 ? 0xEDB88320 ^ (crc >> 1) : crc >> 1;
+                }
+            }
+        }
+
+        return crc ^ 0xFFFFFFFF;
+    }
+
     private static void Set(DirectoryRecord record, string field, string? value)
     {
         if (!string.IsNullOrWhiteSpace(value))

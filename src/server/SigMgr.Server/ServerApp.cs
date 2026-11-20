@@ -227,9 +227,11 @@ public static partial class ServerApp
     private static SignatureTemplate Clone(SignatureTemplate source) =>
         System.Text.Json.JsonSerializer.Deserialize<SignatureTemplate>(System.Text.Json.JsonSerializer.Serialize(source, WorkspaceStore.Json), WorkspaceStore.Json)!;
 
-    public sealed record NewTemplateRequest(string? Name, string? CopyFrom);
+    /// <summary>Création d'un modèle : copie (CopyFrom), brouillon de l'éditeur (Template) ou point de départ (Starter).</summary>
+    public sealed record NewTemplateRequest(string? Name, string? CopyFrom, SignatureTemplate? Template = null, string? Starter = null);
 
     public sealed record AccountMappingRequest(string? Account, string? Address);
 
-    public sealed record PreviewRequest(SignatureTemplate? Template, string? PersonId);
+    /// <summary>Aperçu : personne de l'annuaire (PersonId) ou profil d'essai (TestProfile : nom-long, sans-telephone, boite-partagee).</summary>
+    public sealed record PreviewRequest(SignatureTemplate? Template, string? PersonId, string? TestProfile = null);
 }
