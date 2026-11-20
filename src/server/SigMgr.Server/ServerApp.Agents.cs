@@ -56,9 +56,10 @@ public static partial class ServerApp
         {
             DateTimeOffset now = DateTimeOffset.UtcNow;
             List<AgentRecord> agents = store.GetAgentViews(now);
+            long latest = store.Info.LastPublishedVersion;
             return Results.Ok(new
             {
-                LatestVersion = store.Info.LastPublishedVersion,
+                LatestVersion = latest,
                 LatestPublishedAtUtc = store.LatestPublicationUtc(),
                 ServerTimeUtc = now,
                 Agents = agents.OrderByDescending(a => a.LastSeenUtc),
@@ -67,6 +68,10 @@ public static partial class ServerApp
                 Summary = new
                 {
                     Total = agents.Count,
+                    // Postes qui déclarent avoir appliqué la dernière version (jamais « à jour » tant que rien n'est publié).
+                    UpToDate = latest > 0 ? agents.Count(a => a.AppliedVersion >= latest) : 0,
+                    NothingApplied = agents.Count(a => a.AppliedVersion <= 0),
+                    ByVersion = agents.GroupBy(a => a.AppliedVersion).OrderByDescending(g => g.Key).ToDictionary(g => g.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), g => g.Count()),
                     Ok = agents.Count(a => a.Health == "ok"),
                     WithAlerts = agents.Count(a => a.Health != "ok"),
                     Errors = agents.Count(a => a.Health == AgentAlertKind.SeverityError),

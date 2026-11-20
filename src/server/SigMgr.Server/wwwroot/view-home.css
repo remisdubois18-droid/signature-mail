@@ -85,3 +85,34 @@ body[data-view="home"] .unpublished-banner { display: none !important; }
   .publish-card-actions > * { flex: 1; justify-content: center; }
   .quick-actions { grid-template-columns: 1fr; }
 }
+
+/* --- tableau de bord : trois questions --- */
+.home-questions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.home-question { border-left: 4px solid var(--border-strong); }
+.home-question h2 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.home-question.tone-ok { border-left-color: var(--success); }
+.home-question.tone-warning { border-left-color: #d18a00; }
+.home-question.tone-danger { border-left-color: var(--danger); }
+.home-question > * + * { margin-top: 8px; }
+.home-lead { font-size: 18px; font-weight: 600; margin: 0; color: var(--text); }
+.home-lead a { text-decoration: none; }
+.home-impact { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.home-impact li.danger { color: var(--danger); }
+.home-count-link { font-weight: 600; }
+.home-actions { margin-bottom: 16px; }
+.home-action-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.home-action-link { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); text-decoration: none; text-align: left; font: inherit; cursor: pointer; }
+.home-action-link:hover { border-color: var(--accent); background: var(--surface-hover); }
+.home-action-link > span { flex: 1; }
+.home-action-count { min-width: 2.2em; text-align: center; font-size: 18px; }
+.home-action.danger .home-action-link { background: var(--danger-soft); border-color: #f5c7c2; }
+.home-action.danger .home-action-count { color: var(--danger); }
+.home-action.warning .home-action-link { background: var(--warning-soft); border-color: var(--warning-border); }
+.home-action.warning .home-action-count { color: var(--warning); }
+.all-good { display: flex; align-items: center; gap: 10px; margin: 0; }
+.all-good .icon { width: 24px; height: 24px; color: var(--success); }
+.timeline-link { font-weight: 600; text-decoration: none; }
+.home-grid { grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); }
+@media (max-width: 900px) { .home-questions, .home-grid { grid-template-columns: minmax(0, 1fr); } }
+.home-impact-link { text-align: left; color: inherit; }
+.home-impact li.danger .home-impact-link { color: var(--danger); }

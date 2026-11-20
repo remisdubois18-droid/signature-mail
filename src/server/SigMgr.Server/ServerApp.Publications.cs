@@ -75,11 +75,15 @@ public static partial class ServerApp
         });
 
         // Retour arrière : republie les modèles et règles d'une ancienne version comme NOUVELLE version.
-        api.MapPost("/publications/{version:long}/restore", async (long version, WorkspaceStore store) =>
+        api.MapPost("/publications/{version:long}/restore", async (long version, PublishRequest? request, WorkspaceStore store) =>
         {
             try
             {
-                return Results.Ok(await store.RestorePublicationAsync(version).ConfigureAwait(false));
+                return Results.Ok(await store.RestorePublicationAsync(version, string.IsNullOrWhiteSpace(request?.ReviewToken) ? null : request.ReviewToken).ConfigureAwait(false));
+            }
+            catch (PublicationOutdatedException ex)
+            {
+                return Results.Conflict(new { ex.Message, Outdated = true });
             }
             catch (PublicationRestoreException ex)
             {

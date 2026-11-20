@@ -20,7 +20,10 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
   assert(await page.getAttribute('.nav-item[data-view="home"]', 'aria-current') === 'page', 'Menu : tableau de bord non sélectionné');
   assert((await page.textContent('#status-line')).includes('Rien de publié'), 'En-tête : état « Rien de publié » attendu');
   assert((await page.textContent('#home-first-steps')).includes('0 sur 6'), 'Premiers pas : 0 sur 6 attendu');
-  assert(await page.locator('.stat').count() === 4, 'Quatre chiffres clés attendus');
+  // Trois questions : à publier, dernière diffusion, à traiter.
+  for (const id of ['#home-pending', '#home-last', '#home-alerts']) assert(await page.isVisible(id), 'Tableau de bord : ' + id + ' attendu');
+  assert((await page.textContent('#home-pending')).includes('Rien n\'est encore publié'), 'À publier : « Rien n\'est encore publié » attendu');
+  assert((await page.textContent('#home-last')).includes('Aucune version publiée'), 'Dernière diffusion : « Aucune version publiée » attendu');
   await page.screenshot({ path: shots + '/admin-tableau-de-bord.png', fullPage: true });
 
   // --- Fil d'Ariane et titre ---
@@ -41,7 +44,8 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
   await page.fill('#settings-organisation input', 'Exemple SA');
   await page.waitForSelector('text=Modifications non enregistrées');
   await page.click('.nav-item[data-view="rules"]');
-  await page.waitForSelector('dialog[open]:has-text("Quitter sans enregistrer ?")');
+  await page.waitForSelector('dialog[open]:has-text("Modifications non enregistrées")');
+  assert(await page.isVisible('dialog[open] button:has-text("Enregistrer et continuer")'), 'La garde doit proposer d\'enregistrer');
   await page.click('dialog[open] button:has-text("Rester sur la page")');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   assert(page.url().endsWith('#/settings'), 'La garde aurait dû rester sur les paramètres : ' + page.url());
@@ -61,16 +65,16 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
   await page.goto(base + '#/home');
   await page.waitForSelector('#home-first-steps');
   await page.click('#publish-button');
-  await page.waitForSelector('dialog[open]:has-text("Publier la version 1 ?")');
+  await page.waitForSelector('dialog[open]:has-text("Vérifier avant la première publication")');
   await page.waitForTimeout(300); // fin de l'animation d'ouverture
   await page.screenshot({ path: shots + '/admin-confirmation-publication.png' });
   await page.click('dialog[open] button:has-text("Annuler")');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
   assert((await status()).lastPublishedVersion === 0, 'Annuler ne doit pas publier');
   await page.click('[data-publish]');
-  await page.click('dialog[open] button:has-text("Publier")');
-  await page.waitForSelector('text=Version 1 publiée');
-  await page.waitForFunction(() => location.hash === '#/publications');
+  await page.click('#review-publish');
+  await page.waitForSelector('#publication-summary >> text=Version 1 publiée');
+  await page.waitForFunction(() => location.hash === '#/publications/1');
   await page.waitForFunction(() => document.getElementById('status-line').textContent === 'Tout est publié');
   assert(await page.isHidden('#unpublished-banner'), 'Bandeau visible alors que tout est publié');
 
@@ -82,12 +86,13 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
   });
   await page.goto(base + '#/rules');
   await page.waitForSelector('#unpublished-banner:not([hidden])');
-  assert((await page.textContent('#unpublished-banner')).includes('les règles'), 'Bandeau : partie modifiée absente');
+  assert((await page.textContent('#unpublished-banner')).includes('les affectations'), 'Bandeau : partie modifiée absente');
   await page.goto(base + '#/home');
-  await page.waitForSelector('.publish-card');
+  await page.waitForSelector('#home-pending');
   assert(await page.isHidden('#unpublished-banner'), 'Bandeau en double avec la carte du tableau de bord');
   assert((await page.textContent('#status-line')) === 'Modifications non publiées', 'En-tête : état « non publié » attendu');
-  assert((await page.textContent('.publish-card')).includes('Modifications non publiées'), 'Tableau de bord : carte de publication incorrecte');
+  assert((await page.textContent('#home-pending')).includes('Modifications en attente : 1 affectation modifiée'), 'Tableau de bord : « À publier » incorrect');
+  assert((await page.textContent('#home-last')).includes('Version 1'), 'Tableau de bord : dernière diffusion absente');
   await page.screenshot({ path: shots + '/admin-modifications-non-publiees.png', fullPage: true });
 
   // --- Composants du système de design (utilisables par tous les écrans) ---
@@ -147,14 +152,11 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
   assert(components.panelOpen && components.panelRemoved, 'Panneau latéral');
   assert(components.notification === 'Notification de test', 'Notification');
 
-  // --- Paramètres : la confirmation de publication peut être désactivée ---
-  await page.goto(base + '#/settings');
-  await page.waitForSelector('#settings-confirm');
-  await page.click('label[for="settings-confirm"]');
-  await page.click('#settings-save');
-  await page.waitForSelector('text=Paramètres enregistrés.');
+  // --- Publication : la revue d'impact est toujours affichée ---
   await page.click('#publish-button');
-  await page.waitForSelector('text=Version 2 publiée');
+  await page.waitForSelector('.review-dialog');
+  await page.click('#review-publish');
+  await page.waitForSelector('#publication-summary >> text=Version 2 publiée');
 
   // --- Tableau de bord après publication et étapes faites ---
   await page.goto(base + '#/home');

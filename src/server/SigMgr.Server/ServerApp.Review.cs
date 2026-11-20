@@ -27,6 +27,15 @@ public sealed record PublicationReview(
     string Token, long LastPublishedVersion, DateTimeOffset? LastPublishedAtUtc, long NextVersion, bool HasUnpublishedChanges,
     IReadOnlyList<string>? UnpublishedParts, bool CanPublish, IReadOnlyList<PublicationIssue> Issues, PublicationChanges? Changes, ReviewAddresses? Addresses);
 
+/// <summary>Personne arrivée dans l'annuaire depuis la version rétablie : ce qu'elle recevra après le retour arrière.</summary>
+public sealed record RestoreNewcomer(string Address, string Name, string? PersonId, ReviewSignature Signature);
+
+/// <summary>Ce que republierait un retour arrière, avec l'annuaire actuel.</summary>
+public sealed record RestorePreview(
+    string Token, long RestoredVersion, DateTimeOffset? RestoredPublishedAtUtc, long LastPublishedVersion, long NextVersion,
+    bool CanPublish, IReadOnlyList<PublicationIssue> Issues, ReviewAddresses? Addresses, IReadOnlyList<RestoreNewcomer> Newcomers, int NewcomersCount,
+    IReadOnlyList<string> PendingReplaced, IReadOnlyList<string> PendingPublished, IReadOnlyList<string> TemplatesKept);
+
 /// <summary>Exemple avant / après pour une adresse.</summary>
 public sealed record ReviewExample(string Address, string Name, ReviewExampleSide? Before, ReviewExampleSide? After);
 
@@ -41,6 +50,7 @@ public static partial class ServerApp
     private static void MapReviewApi(RouteGroupBuilder api)
     {
         api.MapGet("/publications/review", (WorkspaceStore store) => Results.Ok(BuildReview(store)));
+        MapRestorePreviewApi(api);
 
         api.MapGet("/publications/review/example", (string address, WorkspaceStore store) =>
         {
@@ -63,6 +73,66 @@ public static partial class ServerApp
                 names.Person(after?.PersonId ?? before?.PersonId, address),
                 beforeVariant is null ? null : new ReviewExampleSide(names.Template(before!.TemplateId), names.Rule(before.RuleId), beforeVariant.Html),
                 afterVariant is null ? null : new ReviewExampleSide(names.Template(after!.TemplateId), names.Rule(after.RuleId), afterVariant.Html)));
+        });
+    }
+
+    private static void MapRestorePreviewApi(RouteGroupBuilder api)
+    {
+        // Retour arrière : ce qui serait réappliqué AVEC L'ANNUAIRE ACTUEL (nouvelles personnes comprises) et ce que
+        // deviennent les modifications non publiées. Rien n'est enregistré.
+        api.MapGet("/publications/{version:long}/restore/preview", (long version, WorkspaceStore store) =>
+        {
+            string token = store.ReviewToken();
+            long last = store.Info.LastPublishedVersion;
+            PublicationResult? result;
+            IReadOnlyList<PublicationIssue> issues;
+            try
+            {
+                result = store.CompileRestore(version);
+                issues = result.Warnings;
+            }
+            catch (PublicationRestoreException ex)
+            {
+                return Results.Conflict(new { ex.Message });
+            }
+            catch (PublicationException ex)
+            {
+                result = null;
+                issues = ex.Issues;
+            }
+
+            Names names = Names.For(store, last);
+            names.Add(store.PublishedSourcesOf(version));
+            names.Add(new PublishedSources(store.GetTemplates(), store.GetRules(), store.GetDirectory()));
+            ReviewAddresses? addresses = result is null ? null : CompareAddresses(store.PublishedAssignments(last) ?? [], result.Assignments, names);
+
+            // Personnes présentes aujourd'hui mais absentes de l'annuaire de la version rétablie.
+            PublishedSources old = store.PublishedSourcesOf(version);
+            var known = new HashSet<string>(old.Directory.Select(p => p.Id), StringComparer.OrdinalIgnoreCase);
+            var newcomers = new List<RestoreNewcomer>();
+            int newcomersCount = 0;
+            if (result is not null)
+            {
+                foreach (DirectoryRecord person in store.GetDirectory().Where(p => p.Enabled && !known.Contains(p.Id)).OrderBy(p => p.DisplayName, StringComparer.CurrentCulture))
+                {
+                    PublishedAssignment? assignment = result.Assignments.FirstOrDefault(a => string.Equals(a.PersonId, person.Id, StringComparison.OrdinalIgnoreCase));
+                    newcomersCount++;
+                    if (newcomers.Count < MaxReviewListed)
+                    {
+                        newcomers.Add(new RestoreNewcomer(person.Email, person.DisplayName, person.Id, names.Signature(assignment)));
+                    }
+                }
+            }
+
+            IReadOnlyList<string> parts = store.UnpublishedParts() ?? [];
+            var summaries = store.GetPublications();
+            var restoredTemplateIds = new HashSet<string>(old.Templates.Keys, StringComparer.Ordinal);
+            return Results.Ok(new RestorePreview(
+                token, version, summaries.FirstOrDefault(p => p.Version == version)?.PublishedAtUtc, last, last + 1,
+                result is not null, issues, addresses, newcomers, newcomersCount,
+                [.. parts.Where(p => p is "templates" or "rules")],
+                [.. parts.Where(p => p is "directory" or "settings")],
+                [.. store.GetTemplates().Values.Where(t => !restoredTemplateIds.Contains(t.Id)).Select(t => string.IsNullOrWhiteSpace(t.Name) ? t.Id : t.Name)]));
         });
     }
 

@@ -600,11 +600,45 @@ export function frDateTime(iso) {
   return d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 }
 
+// Heure « 10 h 42 ».
+export function hourText(iso) {
+  const d = new Date(iso);
+  return d.getHours() + ' h ' + String(d.getMinutes()).padStart(2, '0');
+}
+
+// Moment précis et lisible : « aujourd'hui à 10 h 42 », « hier à 16 h 10 », « mardi à 16 h 10 », « le 12/11/2026 à 9 h 05 ».
+export function momentText(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((startOf(new Date()) - startOf(d)) / 86400000);
+  const at = ' à ' + hourText(iso);
+  if (days === 0) return 'aujourd\'hui' + at;
+  if (days === 1) return 'hier' + at;
+  if (days > 1 && days < 7) return d.toLocaleDateString('fr-FR', { weekday: 'long' }) + at;
+  return 'le ' + d.toLocaleDateString('fr-FR') + at;
+}
+
+// Ce que sait réellement le support d'un poste : « Dernier retour aujourd'hui à 10 h 42 » / « Aucun retour depuis mardi à 16 h 10 ».
+export function lastContactText(iso, { staleMinutes = 30 } = {}) {
+  if (!iso) return 'Aucun retour de ce poste pour l\'instant';
+  const minutes = (Date.now() - new Date(iso).getTime()) / 60000;
+  return minutes > staleMinutes ? 'Aucun retour de ce poste depuis ' + momentText(iso) : 'Dernier retour ' + momentText(iso);
+}
+
+// Lecture impossible (réseau, console) : jamais présentée comme « aucun élément ». onRetry : relance la lecture.
+export function unavailable({ title = 'Suivi indisponible', text = 'La console n\'a pas pu lire ces informations.', onRetry, id }) {
+  return h('div', { class: 'unavailable-box', role: 'status', id },
+    icon('alert'),
+    h('p', {}, h('strong', { text: title }), ' — ' + text),
+    onRetry ? h('button', { type: 'button', class: 'small', text: 'Réessayer', onclick: onRetry }) : null);
+}
+
 // ---------- état de publication (en-tête) ----------
 
 export const PART_LABELS = {
   templates: 'les modèles',
-  rules: 'les règles',
+  rules: 'les affectations',
   directory: 'l\'annuaire',
   settings: 'les informations par défaut ou le fuseau horaire',
 };
@@ -653,9 +687,9 @@ function renderPublishState(s) {
 
 // Publication (bouton de l'en-tête, du tableau de bord, du bandeau) : saisie en cours enregistrée d'abord, puis revue
 // d'impact (view-publish.js), confirmation, puis suivi de la publication.
-export async function publishNow() {
+export async function publishNow(options) {
   const m = await import('./view-publish.js');
-  return m.publishFlow();
+  return m.publishFlow(options && options.focus ? options : undefined);
 }
 
 // ---------- fil d'Ariane, titre, menu sur petit écran ----------

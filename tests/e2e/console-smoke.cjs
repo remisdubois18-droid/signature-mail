@@ -163,10 +163,11 @@ function png(width, height) {
   await page.goto(base + '#/rules');
   await page.waitForSelector('tbody tr');
   await page.click('#publish-button');
-  await page.click('dialog[open] button:has-text("Publier")'); // confirmation avant publication (chantier admin-ux)
-  await page.waitForSelector('text=Version 1 publiée', { timeout: 5000 });
-  await page.waitForSelector('a.button-link');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.click('a.button-link')]);
+  await page.click('#review-publish'); // revue d'impact avant publication
+  await page.waitForSelector('#publication-summary >> text=Version 1 publiée', { timeout: 8000 });
+  await page.goto(base + '#/publications');
+  await page.waitForSelector('#publication-1 a:has-text("Kit passerelle")');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#publication-1 a:has-text("Kit passerelle")')]);
   if (download.suggestedFilename() !== 'sigmgr-kit-passerelle-v1.zip') throw new Error('Kit : nom inattendu ' + download.suggestedFilename());
   await page.screenshot({ path: shots + '/console-publications.png', fullPage: true });
 

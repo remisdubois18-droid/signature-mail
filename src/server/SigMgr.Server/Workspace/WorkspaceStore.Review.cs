@@ -67,6 +67,58 @@ public sealed partial class WorkspaceStore
             ReadJson<List<DirectoryRecord>>(Path.Combine(source, "directory.json")) ?? []);
     }
 
+    /// <summary>
+    /// Modèles et affectations qu'un retour à <paramref name="version"/> rétablirait : affectations de cette version ;
+    /// modèles de cette version, plus ceux créés depuis (gardés). L'annuaire reste celui d'aujourd'hui.
+    /// </summary>
+    /// <exception cref="PublicationRestoreException">Version inconnue, déjà en place ou sans historique détaillé.</exception>
+    public (Dictionary<string, SignatureTemplate> Templates, List<SignatureRule> Rules) RestoredConfiguration(long version)
+    {
+        if (version <= 0 || !Directory.Exists(VersionDirectory(version)))
+        {
+            throw new PublicationRestoreException("La version " + VersionText(version) + " n'existe pas.");
+        }
+
+        if (version == Info.LastPublishedVersion)
+        {
+            throw new PublicationRestoreException("La version " + VersionText(version) + " est déjà la version publiée.");
+        }
+
+        if (!HasSource(version))
+        {
+            throw new PublicationRestoreException("La version " + VersionText(version)
+                + " a été publiée avant l'enregistrement de l'historique détaillé : elle ne peut pas être rétablie.");
+        }
+
+        PublishedSources sources = PublishedSourcesOf(version);
+        Dictionary<string, SignatureTemplate> templates = GetTemplates();
+        foreach ((string id, SignatureTemplate template) in sources.Templates)
+        {
+            templates[id] = template;
+        }
+
+        return (templates, sources.Rules);
+    }
+
+    /// <summary>Compile, sans rien enregistrer, ce que publierait un retour à <paramref name="version"/> (annuaire actuel).</summary>
+    public PublicationResult CompileRestore(long version)
+    {
+        (Dictionary<string, SignatureTemplate> templates, List<SignatureRule> rules) = RestoredConfiguration(version);
+        PublicationInput current = BuildInput(Info.LastPublishedVersion + 1);
+        string fallbackAssets = Path.Combine(PackageDirectory(version), PublicationCompiler.AssetsDirectory);
+        return PublicationCompiler.Compile(new PublicationInput
+        {
+            InstallationId = current.InstallationId,
+            Version = current.Version,
+            Templates = templates,
+            Rules = rules,
+            Directory = current.Directory,
+            Today = current.Today,
+            TimeZone = current.TimeZone,
+            AssetLoader = name => GetAsset(name) ?? FallbackAsset(fallbackAssets, name),
+        });
+    }
+
     private sealed class VariantsDocument
     {
         public List<PublishedVariant>? Variants { get; set; }

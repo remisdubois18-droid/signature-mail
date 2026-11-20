@@ -14,12 +14,13 @@ const STEP = 50;
 let busy = false;
 
 // Point d'entrée du bouton « Publier » (en-tête, tableau de bord, bandeau).
-export async function publishFlow() {
+// focus (facultatif) : section à ouvrir d'emblée (« review-losing », « review-changed », « review-gaining »).
+export async function publishFlow({ focus } = {}) {
   if (busy) return null;
   busy = true;
   try {
     if (!(await settlePendingEdits('publier'))) return null;
-    return await openReview({ allowPublish: true });
+    return await openReview({ allowPublish: true, focus });
   } finally {
     busy = false;
   }
@@ -61,7 +62,7 @@ async function loadReview() {
   return r.ok ? r.data : null;
 }
 
-async function openReview({ allowPublish }) {
+async function openReview({ allowPublish, focus }) {
   let review = await loadReview();
   if (!review) {
     notify('Bilan indisponible : la console ne répond pas. Réessayez dans un instant.', { kind: 'error' });
@@ -120,7 +121,8 @@ async function openReview({ allowPublish }) {
 
   dialog.addEventListener('cancel', () => { dialog.returnValue = ''; });
   dialog.showModal();
-  (allowPublish && review.canPublish ? publishButton : cancel).focus();
+  const target = focus && document.getElementById(focus);
+  if (target) { target.open = true; target.scrollIntoView({ block: 'start' }); target.querySelector('summary').focus(); } else (allowPublish && review.canPublish ? publishButton : cancel).focus();
   await new Promise((resolve) => dialog.addEventListener('close', resolve));
   dialog.remove();
   if (published) {
@@ -160,23 +162,27 @@ function reviewContent(review) {
   }
 
   // Impact par adresse : les retraits d'abord, toujours visibles.
-  if (a) {
-    parts.push(h('div', { class: 'review-tiles' },
-      tile(a.losingCount, 'perdent leur signature', 'perd sa signature', a.losingCount ? 'danger' : 'neutral', '#review-losing'),
-      tile(a.changedCount, 'changent de signature', 'change de signature', a.changedCount ? 'warning' : 'neutral', '#review-changed'),
-      tile(a.gainingCount, 'reçoivent une signature', 'reçoit une signature', a.gainingCount ? 'ok' : 'neutral', '#review-gaining'),
-      tile(a.unchanged, 'sans changement', 'sans changement', 'neutral', null)));
-    parts.push(h('p', { class: 'muted small-text', text: 'Compteurs en adresses d\'envoi (une personne peut avoir plusieurs adresses). Après publication : ' + plural(a.withSignature, 'adresse avec signature', 'adresses avec signature') + ' sur ' + a.total + '.' }));
-    if (a.losingCount) parts.push(addressSection('review-losing', 'Adresses qui vont perdre leur signature', a.losing, a.losingCount, a.limit, true));
-    if (a.changedCount) parts.push(addressSection('review-changed', 'Adresses qui changent de signature', a.changed, a.changedCount, a.limit, a.changedCount <= 10));
-    if (a.gainingCount) parts.push(addressSection('review-gaining', review.lastPublishedVersion ? 'Adresses qui reçoivent une signature' : 'Adresses qui vont recevoir une signature', a.gaining, a.gainingCount, a.limit, false));
-  }
+  if (a) parts.push(...impactView(a, { first: !review.lastPublishedVersion }));
 
   const warnings = (review.issues || []).filter((i) => String(i.severity).toLowerCase() !== 'error');
   if (warnings.length) {
     parts.push(h('details', { class: 'review-warnings' }, h('summary', { text: plural(warnings.length, 'point d\'attention (n\'empêche pas de publier)', 'points d\'attention (n\'empêchent pas de publier)') }), issuesList(warnings)));
   }
   parts.push(h('p', { class: 'muted small-text', text: 'Les postes Outlook allumés appliquent la nouvelle version en quelques minutes. La version actuelle reste dans l\'historique : vous pourrez y revenir.' }));
+  return parts;
+}
+
+// Impact par adresse (revue avant publication, retour arrière) : compteurs puis listes nominatives.
+export function impactView(a, { first = false, after = 'Après publication', example = true } = {}) {
+  const parts = [h('div', { class: 'review-tiles' },
+    tile(a.losingCount, 'perdent leur signature', 'perd sa signature', a.losingCount ? 'danger' : 'neutral', '#review-losing'),
+    tile(a.changedCount, 'changent de signature', 'change de signature', a.changedCount ? 'warning' : 'neutral', '#review-changed'),
+    tile(a.gainingCount, 'reçoivent une signature', 'reçoit une signature', a.gainingCount ? 'ok' : 'neutral', '#review-gaining'),
+    tile(a.unchanged, 'sans changement', 'sans changement', 'neutral', null)),
+  h('p', { class: 'muted small-text', text: 'Compteurs en adresses d\'envoi (une personne peut avoir plusieurs adresses). ' + after + ' : ' + plural(a.withSignature, 'adresse avec signature', 'adresses avec signature') + ' sur ' + a.total + '.' })];
+  if (a.losingCount) parts.push(addressSection('review-losing', 'Adresses qui vont perdre leur signature', a.losing, a.losingCount, a.limit, true, example));
+  if (a.changedCount) parts.push(addressSection('review-changed', 'Adresses qui changent de signature', a.changed, a.changedCount, a.limit, a.changedCount <= 10, example));
+  if (a.gainingCount) parts.push(addressSection('review-gaining', first ? 'Adresses qui vont recevoir une signature' : 'Adresses qui reçoivent une signature', a.gaining, a.gainingCount, a.limit, false, example));
   return parts;
 }
 
@@ -212,7 +218,7 @@ function closeAndRemember(e) {
   if (dlg) dlg.close('');
 }
 
-function addressSection(id, title, items, count, limit, open) {
+function addressSection(id, title, items, count, limit, open, example = true) {
   const list = h('ul', { class: 'review-address-list' });
   const more = h('button', { type: 'button', class: 'small' });
   const search = count > 12 ? h('input', { type: 'search', class: 'review-search', placeholder: 'Rechercher un nom ou une adresse…', 'aria-label': 'Rechercher dans : ' + title }) : null;
@@ -221,7 +227,7 @@ function addressSection(id, title, items, count, limit, open) {
   const draw = () => {
     const q = search ? fold(search.value.trim()) : '';
     const filtered = q ? items.filter((it) => fold(it.name + ' ' + it.address).includes(q)) : items;
-    list.replaceChildren(...filtered.slice(0, shown).map(addressRow));
+    list.replaceChildren(...filtered.slice(0, shown).map((it) => addressRow(it, example)));
     more.hidden = filtered.length <= shown;
     more.textContent = 'Afficher ' + Math.min(STEP, filtered.length - shown) + ' de plus (' + filtered.length + ' au total)';
   };
@@ -239,14 +245,14 @@ function signatureLabel(sig) {
   return '« ' + (sig.templateName || sig.templateId) + ' »' + (sig.scheduled ? ' (avec campagne programmée)' : '');
 }
 
-function addressRow(item) {
+function addressRow(item, example = true) {
   const change = item.change === 'losing'
     ? signatureLabel(item.before) + ' → aucune'
     : item.change === 'gaining' ? '→ ' + signatureLabel(item.after) : signatureLabel(item.before) + ' → ' + signatureLabel(item.after);
   return h('li', { class: 'review-address ' + item.change },
     h('div', { class: 'review-address-who' }, h('strong', { text: item.name }), h('span', { class: 'muted small-text', text: item.address })),
     h('div', { class: 'review-address-what' }, h('span', { text: change }), h('span', { class: 'muted small-text', text: item.detail })),
-    h('button', { type: 'button', class: 'small', text: 'Avant / après', 'aria-label': 'Voir avant / après pour ' + item.name, onclick: () => showExample(item.address) }));
+    example ? h('button', { type: 'button', class: 'small', text: 'Avant / après', 'aria-label': 'Voir avant / après pour ' + item.name, onclick: () => showExample(item.address) }) : null);
 }
 
 async function showExample(address) {

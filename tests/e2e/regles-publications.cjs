@@ -108,52 +108,58 @@ const fail = (message) => { throw new Error(message); };
   const ruleRows = await page.$$eval('tbody tr:not([hidden])', (rows) => rows.map((r) => r.innerText));
   if (ruleRows.length !== 1 || !ruleRows[0].includes('Bruno Leroy')) fail('Filtre par règle : ' + ruleRows);
 
-  // ---------- Publications ----------
+  // ---------- Publications (revue d'impact, suivi, retour arrière) ----------
   await page.goto(base + '#/publications');
-  await page.waitForSelector('text=Rien n\'a encore été publié');
+  await page.waitForSelector('#pending-changes >> text=Rien n\'a encore été publié');
   await page.click('#publish-button');
-  await page.click('dialog[open] button:has-text("Publier")'); // confirmation avant publication (coque commune)
-  await page.waitForSelector('text=Version 1 publiée', { timeout: 8000 });
-  await page.waitForSelector('#publication-1 >> text=Première publication.');
+  await page.waitForSelector('.review-dialog >> text=Vérifier avant la première publication');
+  await page.click('#review-publish');
+  await page.waitForSelector('#publication-summary >> text=Version 1 publiée', { timeout: 8000 });
+  await page.goto(base + '#/publications');
   await page.waitForSelector('#pending-changes >> text=Tout est publié');
 
-  // Changement de règle (Ventes → signature classique) puis version 2 : l'historique dit ce qui a changé.
+  // Changement d'affectation (Ventes → signature classique) : la revue dit ce qui change, adresse par adresse.
   const rules = (await call('GET', '/api/rules')).json().rules;
   rules.find((r) => r.id === 'ventes').templateId = 'classique';
-  if ((await call('PUT', '/api/rules', rules)).status !== 200) fail('Règles non enregistrées');
+  if ((await call('PUT', '/api/rules', rules)).status !== 200) fail('Affectations non enregistrées');
   await page.reload();
-  await page.waitForSelector('#pending-changes >> text=Règles : 1 modifié(s)');
-  await page.waitForSelector('#pending-changes >> text=Équipe commerciale');
-  await page.click('#publish-button');
-  await page.click('dialog[open] button:has-text("Publier")'); // confirmation avant publication (coque commune)
-  await page.waitForSelector('text=Version 2 publiée', { timeout: 8000 });
-  await page.waitForSelector('#publication-2 >> text=Ce qui a changé depuis la version 1');
-  await page.waitForSelector('#publication-2 >> text=Règles : 1 modifié(s)');
-  await page.waitForSelector('#publication-2 .address-diff >> text=1 adresse change de signature');
+  await page.waitForSelector('#pending-changes >> text=Modifié depuis la version 1 : les affectations');
+  await page.click('#pending-review');
+  await page.waitForSelector('.review-dialog >> text=Équipe commerciale');
+  await page.waitForSelector('#review-changed >> text=Bruno Leroy');
+  await page.screenshot({ path: shots + '/publications-revue.png' });
+  await page.click('#review-publish');
+  await page.waitForSelector('#publication-summary >> text=Version 2 publiée', { timeout: 8000 });
+  await page.waitForSelector('#publication-summary >> text=Ce qui a changé depuis la version 1');
+  await page.waitForSelector('#publication-summary >> text=Affectations : 1 modifié(s)');
 
-  // Un poste encore en version 1 : visible dans la répartition.
+  // Un poste encore en version 1 : « signalée par 0 poste sur 1 connu », et le poste en retard est nommé.
   const agentId = 'b'.repeat(32);
   if ((await call('POST', '/api/agent/checkin', { agentId, machine: 'PC-COMPTA', user: 'zoe', officeVersion: '16.0', accounts: ['bruno.leroy@exemple.fr'], activeVersion: 0 })).status !== 200) fail('Présentation de l\'agent refusée');
   await call('POST', '/api/agent/report', { agentId, appliedVersion: 1, accounts: [], corrections: 0, message: '' });
   await page.reload();
-  await page.waitForSelector('#fleet >> text=1 poste : 0 à jour (version 2)');
-  await page.waitForSelector('#publication-1 .pub-head >> text=1 poste');
-  await page.screenshot({ path: shots + '/publications-historique.png', fullPage: true });
+  await page.waitForSelector('#publication-fleet >> text=Version 2 signalée par 0 poste sur 1 connu');
+  await page.waitForSelector('#publication-fleet >> text=PC-COMPTA');
+  await page.waitForSelector('#publication-fleet >> text=Version 1 appliquée');
+  await page.screenshot({ path: shots + '/publications-suivi.png', fullPage: true });
 
-  // Retour arrière : la version 1 est republiée comme version 3.
+  // Retour arrière : bilan avec l'annuaire actuel, puis la version 1 est republiée comme version 3.
+  await page.goto(base + '#/publications');
   await page.click('#publication-1 button:has-text("Revenir à cette version")');
-  await page.waitForSelector('#publication-1 .confirm-box >> text=publiés comme une nouvelle version (n° 3)');
+  await page.waitForSelector('.review-dialog >> text=nouvelle version 3');
+  await page.waitForSelector('.review-dialog >> text=l\'annuaire d\'aujourd\'hui');
   await page.screenshot({ path: shots + '/publications-retour-confirmation.png', fullPage: true });
-  await page.click('#publication-1 .confirm-box button:has-text("Annuler")');
-  if (await page.isVisible('#publication-1 .confirm-box')) fail('Annuler doit fermer la confirmation');
+  await page.click('.review-dialog button:has-text("Annuler")');
+  if (await page.isVisible('.review-dialog')) fail('Annuler doit fermer le bilan du retour arrière');
   await page.click('#publication-1 button:has-text("Revenir à cette version")');
-  await page.click('button:has-text("Oui, republier la version 1")');
-  await page.waitForSelector('text=Version 3 publiée : retour au contenu de la version 1', { timeout: 8000 });
+  await page.click('#restore-confirm');
+  await page.waitForSelector('#publication-summary >> text=Retour au contenu de la version 1', { timeout: 8000 });
+  await page.goto(base + '#/publications');
   await page.waitForSelector('#publication-3 >> text=Retour à la version 1');
   await page.waitForSelector('#publication-3 >> text=En place');
   const status = (await call('GET', '/api/status')).json();
   if (status.lastPublishedVersion !== 3) fail('Version publiée attendue : 3, obtenue : ' + status.lastPublishedVersion);
-  if ((await call('GET', '/api/rules')).json().rules.find((r) => r.id === 'ventes').templateId !== 'commercial') fail('Règles de la version 1 non rétablies');
+  if ((await call('GET', '/api/rules')).json().rules.find((r) => r.id === 'ventes').templateId !== 'commercial') fail('Affectations de la version 1 non rétablies');
   if (/\b(null|undefined)\b/.test(await page.innerText('#view'))) fail('Texte « null » ou « undefined » affiché dans Publications');
   await page.screenshot({ path: shots + '/publications-retour-arriere.png', fullPage: true });
 

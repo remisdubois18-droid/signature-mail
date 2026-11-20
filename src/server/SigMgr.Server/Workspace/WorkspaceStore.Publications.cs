@@ -214,38 +214,17 @@ public sealed partial class WorkspaceStore
     /// </summary>
     /// <exception cref="PublicationRestoreException">Version absente, déjà en place ou sans sources conservées.</exception>
     /// <exception cref="PublicationException">Les modèles ou règles rétablis ne peuvent pas être publiés.</exception>
-    public async Task<PublicationSummary> RestorePublicationAsync(long version)
+    public async Task<PublicationSummary> RestorePublicationAsync(long version, string? expectedToken = null)
     {
         await gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (version <= 0 || !Directory.Exists(VersionDirectory(version)))
+            if (expectedToken is not null && !string.Equals(expectedToken, ReviewToken(), StringComparison.Ordinal))
             {
-                throw new PublicationRestoreException("La version " + VersionText(version) + " n'existe pas.");
+                throw new PublicationOutdatedException();
             }
 
-            if (version == Info.LastPublishedVersion)
-            {
-                throw new PublicationRestoreException("La version " + VersionText(version) + " est déjà la version publiée.");
-            }
-
-            if (!HasSource(version))
-            {
-                throw new PublicationRestoreException("La version " + VersionText(version)
-                    + " a été publiée avant l'enregistrement de l'historique détaillé : elle ne peut pas être rétablie.");
-            }
-
-            string source = Path.Combine(VersionDirectory(version), SourceDirectory);
-            Dictionary<string, SignatureTemplate> restoredTemplates = ReadJson<Dictionary<string, SignatureTemplate>>(Path.Combine(source, "templates.json"))
-                ?? new Dictionary<string, SignatureTemplate>(StringComparer.Ordinal);
-            List<SignatureRule> restoredRules = ReadJson<List<SignatureRule>>(Path.Combine(source, "rules.json")) ?? [];
-
-            Dictionary<string, SignatureTemplate> templates = GetTemplates();
-            foreach ((string id, SignatureTemplate template) in restoredTemplates)
-            {
-                templates[id] = template;
-            }
-
+            (Dictionary<string, SignatureTemplate> templates, List<SignatureRule> restoredRules) = RestoredConfiguration(version);
             return PublishLocked(templates, restoredRules, version);
         }
         finally

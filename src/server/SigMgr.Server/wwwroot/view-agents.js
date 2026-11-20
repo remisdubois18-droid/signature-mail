@@ -1,4 +1,4 @@
-import { state, h, api, toast, personName, refreshStatus, loadAll, groupsFromDirectory, confirmDialog, session } from './core.js';
+import { state, h, api, toast, personName, refreshStatus, loadAll, groupsFromDirectory, confirmDialog, session, lastContactText, momentText, unavailable, routeHref, contextLink } from './core.js';
 
 // ---------- vue : postes (agent Outlook) ----------
 
@@ -181,6 +181,8 @@ const FILTERS = [
   ['Error', 'En erreur'],
   ['SendCheck', 'Contrôle à l\'envoi indisponible'],
   ['UnknownAccount', 'Compte absent de l\'annuaire'],
+  ['NoOutlook', 'Sans Outlook classique'],
+  ['NoAccount', 'Sans compte de messagerie'],
   ['strict', 'Mode strict'],
 ];
 
@@ -230,8 +232,8 @@ function signatureState(agent) {
 }
 
 function versionState(agent, latest) {
-  if (latest === 0) return { label: 'Rien de publié', kind: 'neutral' };
-  if (agent.appliedVersion === latest) return { label: 'À jour (' + latest + ')', kind: 'ok', title: 'Dernière version publiée (' + latest + ') appliquée' };
+  if (latest === 0) return { label: 'Rien de publié', kind: 'neutral', title: 'Aucune version n\'a encore été publiée : aucun poste ne peut être à jour.' };
+  if (agent.appliedVersion > 0 && agent.appliedVersion >= latest) return { label: 'À jour (' + agent.appliedVersion + ')', kind: 'ok', title: 'Le poste déclare avoir appliqué la version ' + agent.appliedVersion + ' (dernière publiée : ' + latest + ')' };
   const late = (agent.alerts || []).some((a) => a.kind === 'Outdated');
   return { label: (agent.appliedVersion || 'aucune') + ' → ' + latest, kind: late ? 'warning' : 'neutral',
     title: (agent.appliedVersion ? 'Version ' + agent.appliedVersion + ' appliquée' : 'Aucune version appliquée') + ', version ' + latest + ' publiée' + (late ? '' : ' : en cours de récupération') };
@@ -306,8 +308,10 @@ function alertsCard(data, apply) {
 function tiles(data) {
   const s = data.summary;
   const tile = (value, label, kind) => h('div', { class: 'fleet-tile' + (kind ? ' ' + kind : '') }, h('strong', { text: String(value) }), h('span', { text: label }));
+  const latest = data.latestVersion || 0;
   return h('div', { class: 'fleet-tiles' },
-    tile(s.total, s.total > 1 ? 'postes' : 'poste'),
+    tile(s.total, s.total > 1 ? 'postes connus' : 'poste connu'),
+    latest ? tile((s.upToDate || 0) + ' / ' + s.total, 'ont signalé la version ' + latest, s.upToDate === s.total ? 'ok' : 'warning') : tile('—', 'rien de publié : aucun poste à jour'),
     tile(s.ok, 'sans alerte', s.ok === s.total ? 'ok' : ''),
     tile(s.withAlerts, 'avec une alerte', s.errors ? 'error' : s.withAlerts ? 'warning' : ''),
     tile(s.strict, 'en mode strict'),
@@ -435,6 +439,12 @@ async function renderAgentDetail(main, id) {
     const active = document.activeElement;
     if (!force && active && active.tagName === 'SELECT' && main.contains(active)) return;
     const [res, list] = await Promise.all([api('GET', '/api/agents/' + encodeURIComponent(id)), api('GET', '/api/agents')]);
+    if (!res.ok && res.status !== 404) {
+      // Lecture impossible : on garde ce qui est affiché et on le signale (jamais « poste introuvable »).
+      if (!body.firstChild) body.replaceChildren(unavailable({ text: 'la fiche de ce poste n\'a pas pu être lue.', onRetry: () => draw(true) }));
+      else if (!body.querySelector('.unavailable-box')) body.prepend(unavailable({ text: 'les informations ci-dessous datent de la dernière lecture réussie.', onRetry: () => draw(true) }));
+      return;
+    }
     if (!res.ok) {
       body.replaceChildren(h('div', { class: 'card stack' }, h('h1', { text: 'Poste introuvable' }),
         h('p', { class: 'muted', text: 'Ce poste a été retiré de la liste, ou n\'a jamais contacté la console. S\'il est toujours équipé de l\'agent, il réapparaîtra à son prochain contact.' })));
@@ -500,7 +510,7 @@ async function renderAgentDetail(main, id) {
         info('Mode strict', strict.label + ' — ' + strict.detail),
         info('Contrôle à l\'envoi', pill(check), check.detail ? ' ' + check.detail : ''),
         info('Version de l\'agent', agent.agentVersion || 'non transmise (agent ancien)'),
-        info('Dernier contact', ago(agent.lastSeenUtc, skew) + ' (' + frDateTime(agent.lastSeenUtc) + ')'),
+        info('Dernier contact', lastContactText(agent.lastSeenUtc) + ' (' + frDateTime(agent.lastSeenUtc) + ')'),
         info('Vu pour la première fois', frDateTime(agent.firstSeenUtc)),
         info('Signature remise en place', agent.corrections ? agent.corrections + ' fois' : 'jamais'))),
       h('div', { class: 'card stack' }, h('h2', { text: 'Comptes Outlook' }),
@@ -519,13 +529,18 @@ async function renderAgentDetail(main, id) {
   state.viewTimer = setInterval(draw, 5000);
 }
 
-export async function renderAgents(main, arg) {
+export async function renderAgents(main, arg, params) {
   if (arg) {
     await renderAgentDetail(main, arg);
     return;
   }
+  // Filtres repris de l'adresse (#/agents?filtre=Stale, #/agents?adresse=…) : liens du tableau de bord, d'une fiche personne.
+  if (params && (params.has('filtre') || params.has('adresse') || params.has('q'))) {
+    fleet.filter = params.get('filtre') || 'all';
+    fleet.query = params.get('adresse') || params.get('q') || '';
+  }
   const head = h('div', { class: 'page-head' }, h('div', {},
-    h('h1', { text: 'Postes (Outlook)' }),
+    h('h1', { text: 'Postes Outlook' }),
     h('p', { class: 'muted', text: 'L\'agent installe la signature directement dans Outlook classique pour Windows, la choisit pour les nouveaux messages et les réponses, et la remet en place si quelqu\'un la modifie.' })));
   const trial = h('div');
   const alerts = h('div');
@@ -551,13 +566,28 @@ export async function renderAgents(main, arg) {
       drawTable();
     }));
   };
-  const applyFilter = (value) => { fleet.filter = value; filter.value = value; drawTable(); search.focus(); };
-  search.addEventListener('input', () => { fleet.query = search.value.trim(); drawTable(); });
+  // Filtres gardés dans l'adresse : « Retour » depuis une fiche les retrouve.
+  const keepInAddress = () => history.replaceState(null, '', routeHref('agents', null, { filtre: fleet.filter === 'all' ? '' : fleet.filter, q: fleet.query }));
+  const applyFilter = (value) => { fleet.filter = value; filter.value = value; keepInAddress(); drawTable(); search.focus(); };
+  search.addEventListener('input', () => { fleet.query = search.value.trim(); keepInAddress(); drawTable(); });
   filter.addEventListener('change', () => applyFilter(filter.value));
+  const failure = h('div');
+  let lastOk = null;
+  fleetSection.before(failure);
 
   const draw = async (force = false) => {
     const res = await api('GET', '/api/agents');
-    if (!res.ok) return;
+    if (!res.ok || !res.data || !Array.isArray(res.data.agents)) {
+      // Panne de lecture : jamais présentée comme « aucun poste ».
+      failure.replaceChildren(unavailable({
+        text: data && lastOk ? 'dernière lecture réussie ' + momentText(lastOk) + ' ; les informations affichées peuvent être dépassées.' : 'la liste des postes n\'a pas pu être lue.',
+        onRetry: () => draw(true),
+      }));
+      if (!data) fleetSection.hidden = true;
+      return;
+    }
+    failure.replaceChildren();
+    lastOk = new Date().toISOString();
     data = res.data;
     skew = Date.now() - new Date(data.serverTimeUtc).getTime();
     // Pas de rafraîchissement de l'essai pendant une saisie ou un choix dans une liste.
