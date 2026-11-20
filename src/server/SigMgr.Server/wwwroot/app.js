@@ -6,6 +6,7 @@ import { renderResult } from './view-result.js';
 import { renderSimulator } from './view-simulator.js';
 import { renderTemplates, renderTemplateEditor } from './view-templates.js';
 import { renderRules } from './view-rules.js';
+import { renderCampagne } from './view-campagne.js';
 import { renderDirectory } from './view-directory.js';
 import { renderAgents } from './view-agents.js';
 import { renderPublications } from './view-publications.js';
@@ -13,7 +14,7 @@ import { renderAdmins } from './view-admins.js';
 import { initSession } from './view-login.js';
 import { renderBanniere, renderImage } from './view-banniere.js';
 
-registerViews({ home: renderHome, settings: renderSettings, result: renderResult, simulator: renderSimulator, templates: renderTemplates, rules: renderRules, directory: renderDirectory, publications: renderPublications, agents: renderAgents, admins: renderAdmins, banniere: renderBanniere, image: renderImage });
+registerViews({ home: renderHome, settings: renderSettings, result: renderResult, simulator: renderSimulator, templates: renderTemplates, rules: renderRules, campagne: renderCampagne, directory: renderDirectory, publications: renderPublications, agents: renderAgents, admins: renderAdmins, banniere: renderBanniere, image: renderImage });
 
 // ---------- démarrage ----------
 

@@ -1,0 +1,36 @@
+/* Fiche d'une campagne (view-campagne.js, chantier R2). Les styles des vérifications sont dans view-rules.css. */
+.campagne-kind { display: flex; align-items: center; gap: 6px; margin: 2px 0 2px; }
+.campagne-kind .icon { width: 16px; height: 16px; color: var(--accent); }
+.campagne h1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.campagne h1 .pill { font-size: 12.5px; }
+.campagne #campagne-sentence { margin-top: 6px; max-width: 70ch; }
+.campagne-state { display: flex; gap: 10px; align-items: flex-start; }
+.campagne-state p { margin: 0; }
+.campagne-state .icon { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.neutral-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; }
+.campagne-actions { gap: 8px; }
+.campagne-actions .icon { width: 16px; height: 16px; }
+#campagne-actions-hint { margin: 0; }
+.campagne-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.campagne-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
+.campagne-facts dt { font-weight: 600; color: var(--muted); font-size: 13px; padding-top: 1px; }
+.campagne-facts dd { margin: 0; overflow-wrap: anywhere; }
+.abc-person { max-width: 420px; }
+.abc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.abc-col { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; background: var(--surface); min-width: 0; }
+.abc-col h3 { margin: 0; font-size: 15px; }
+.abc-col.during { border-color: var(--accent); }
+.abc-col.in-effect { background: var(--accent-soft); }
+.abc-col.empty { background: var(--surface-2); }
+.abc-date { margin: 0 0 6px; }
+.abc-what { margin: 0 0 8px; font-size: 13.5px; overflow-wrap: anywhere; }
+.abc-preview .preview-frame { min-height: 140px; }
+.warning-text { color: var(--warning); font-weight: 600; }
+.extend-row { gap: 6px; }
+
+@media (max-width: 900px) {
+  .campagne-layout { grid-template-columns: minmax(0, 1fr); }
+  .abc-grid { grid-template-columns: minmax(0, 1fr); }
+  .campagne-facts { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+  .campagne-facts dd { margin-bottom: 8px; }
+}
