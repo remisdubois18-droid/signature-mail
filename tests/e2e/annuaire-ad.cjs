@@ -1,5 +1,6 @@
-// Parcours de l'écran Annuaire dans Chromium (chantier annuaire-ad) : recherche, ajout, modification, désactivation,
-// suppression, import avec aperçu, réglages Active Directory.
+// Parcours de l'écran Annuaire dans Chromium (chantier annuaire-ad, puis « Simple d'abord ») : recherche, ajout,
+// modification, désactivation et suppression (menu « Plus » de la fiche), import avec aperçu et réglages Active Directory
+// (menu « Plus » de l'annuaire).
 // Usage : node tests/e2e/annuaire-ad.cjs <url-console> <dossier-captures>
 // Si SIGMGR_LDAP_TEST=hôte:port désigne l'OpenLDAP de test (tools/ldap-test-server.sh start), synchronisation réelle en plus.
 const { chromium } = require('playwright');
@@ -18,6 +19,8 @@ function check(condition, message) {
   page.on('pageerror', (e) => errors.push(e.message));
   const rows = () => page.locator('.dir-panel tbody tr');
   const fiche = async (name) => { await page.click('.dir-table a.dir-name:has-text("' + name + '")'); await page.waitForSelector('#dir-explain'); };
+  // Actions secondaires : menu « Plus » de l'en-tête (annuaire ou fiche).
+  const menu = async (trigger, item) => { await page.click(trigger); await page.click(item); };
 
   // 1. Liste et recherche, filtres dans un panneau (reflétés dans l'adresse).
   await page.goto(base + '#/directory');
@@ -54,7 +57,7 @@ function check(condition, message) {
   await page.waitForSelector('.grp-option:has-text("Siège")');
   await page.keyboard.press('Enter');
   check(await page.locator('.grp-chip').count() === 2, 'Deux groupes choisis');
-  await page.click('form summary');
+  await page.click('#dir-form-more summary');
   await page.click('form button:has-text("Ajouter un champ")');
   await page.locator('.dir-custom input').nth(0).fill('matricule');
   await page.locator('.dir-custom input').nth(1).fill('A-0042');
@@ -71,20 +74,20 @@ function check(condition, message) {
   await page.click('#dir-save');
   await page.waitForSelector('.dir-dl dd:has-text("Cheffe comptable")');
 
-  // 4. Désactivation puis suppression (fenêtres de confirmation).
-  await page.click('#dir-toggle');
+  // 4. Désactivation puis suppression (menu « Plus » de la fiche, fenêtres de confirmation).
+  await menu('#dir-person-actions', '#dir-toggle');
   await page.click('dialog button.primary:has-text("Désactiver")');
   await page.waitForSelector('.dir-sheet-sub .pill:has-text("Désactivée")');
-  await page.click('#dir-delete');
+  await menu('#dir-person-actions', '#dir-delete');
   await page.click('dialog button:has-text("Annuler")');
   check(await page.locator('h1:has-text("Marie Durand")').count() === 1, 'Annuler ne doit rien supprimer');
-  await page.click('#dir-delete');
+  await menu('#dir-person-actions', '#dir-delete');
   await page.click('dialog button.danger-solid:has-text("Supprimer")');
   await page.waitForSelector('.dir-table tbody tr');
   await page.waitForFunction(() => ![...document.querySelectorAll('.dir-panel tbody tr')].some((r) => r.textContent.includes('Marie Durand')));
 
   // 5. Import avec aperçu : rien ne change avant validation.
-  await page.click('#dir-tab-import');
+  await menu('#dir-actions', '#dir-menu-import');
   await page.waitForSelector('#dir-file');
   const csv = '﻿Adresse e-mail;Prénom;Nom;Fonction;Groupes\r\nalice.martin@exemple.fr;Alice;Martin;Directrice de la communication;Communication|Siège\r\nhugo.lambert@exemple.fr;Hugo;Lambert;Comptable;Finance\r\nligne-invalide;;;;\r\n';
   await page.setInputFiles('#dir-file', { name: 'annuaire.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
@@ -102,8 +105,10 @@ function check(condition, message) {
   check(status.persons === 8, '8 personnes après validation');
 
   // 6. Active Directory : réglage invalide refusé, serveur injoignable expliqué, mot de passe jamais renvoyé.
-  await page.click('#dir-tab-ad');
+  await menu('#dir-actions', '#dir-menu-ad');
   await page.waitForSelector('#ad-server');
+  check((await page.textContent('#ad-status')).includes('n\'est pas configurée'), 'État : synchronisation non configurée');
+  check(await page.locator('#ad-sync').count() === 0, 'Pas de « Synchroniser maintenant » tant que la synchronisation n\'est pas activée');
   await page.check('#ad-enabled');
   await page.fill('#ad-server', 'ldap://dc1.exemple.fr');
   await page.fill('#ad-base', 'DC=exemple,DC=fr');
@@ -117,7 +122,10 @@ function check(condition, message) {
   await page.click('button:has-text("Tester la connexion")');
   await page.waitForSelector('.dir-panel .issues li.error', { timeout: 60000 });
   await page.click('button:has-text("Enregistrer les réglages")');
-  await page.waitForSelector('.dir-ad-status:has-text("Mot de passe enregistré")');
+  await page.waitForSelector('#ad-status:has-text("Synchronisation activée")');
+  check((await page.getAttribute('#ad-password', 'placeholder')).includes('Enregistré'), 'Mot de passe enregistré (indiqué dans le champ)');
+  check(await page.isVisible('#ad-sync.primary'), '« Synchroniser maintenant » devient l\'action principale');
+  check(await page.isVisible('#ad-server'), 'Les réglages restent ouverts après « Enregistrer »');
   const adState = await (await page.request.get(base + 'api/directory/ad')).text();
   check(!adState.includes('Secret-Fictif-123'), 'Le mot de passe ne doit jamais être renvoyé');
   check(await page.inputValue('#ad-password') === '', 'Le champ mot de passe doit rester vide');
@@ -139,13 +147,15 @@ function check(condition, message) {
     await page.click('button:has-text("Tester la connexion")');
     await page.waitForSelector('.dir-panel .ok-box:has-text("Connexion réussie : 7 personne(s)")', { timeout: 30000 });
     await page.click('button:has-text("Enregistrer les réglages")');
-    await page.waitForSelector('.dir-ad-status:has-text("Synchronisation activée")');
-    await page.click('button:has-text("Synchroniser maintenant")');
+    await page.waitForSelector('#ad-status:has-text("Synchronisation activée")');
+    await page.click('#ad-sync');
     await page.waitForSelector('.dir-counter.added', { timeout: 30000 });
     await page.screenshot({ path: shots + '/annuaire-apercu-ad.png', fullPage: true });
     await page.click('button:has-text("Valider ces changements")');
+    await page.waitForSelector('#ad-history summary');
+    await page.click('#ad-history summary');
     await page.waitForSelector('.dir-panel tbody tr .pill:has-text("appliquée")');
-    await page.click('#dir-tab-people');
+    await page.click('.nav-item[data-view="directory"]');
     await page.waitForSelector('.dir-panel tbody tr:has-text("Gaëlle Roux") .pill.dir-ad');
     await fiche('Chloé Dubois');
     await page.click('#dir-edit');

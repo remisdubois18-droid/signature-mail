@@ -1,13 +1,17 @@
 import {
   state, h, api, toast, notify, issuesList, personName, refreshStatus, navigate, FIELDS, icon, badge, previewFrame,
-  contextLink, rememberReturn, routeHref, setLeaveGuard, confirmDialog, sidePanel, loading, frDateTime,
+  contextLink, rememberReturn, routeHref, setLeaveGuard, confirmDialog, sidePanel, loading, frDateTime, pageHeader,
 } from './core.js';
 import { groupPicker } from './ui-annuaire-groups.js';
+import { moreMenu } from './ui-annuaire-menu.js';
 
-// ---------- vue : annuaire (chantiers annuaire-ad puis UX Annuaire) ----------
-// Liste (recherche + filtres dans un panneau, reflétés dans l'adresse), fiche de consultation d'une personne pour le
-// support (#/directory?personne=<id>), formulaire « Modifier les informations » (&modifier=1), import de fichier et
-// Active Directory avec aperçu filtrable avant validation. Aucune donnée n'est insérée par innerHTML.
+// ---------- vue : annuaire (chantiers annuaire-ad, UX Annuaire, puis « Simple d'abord ») ----------
+// Liste (recherche + filtres dans un panneau, reflétés dans l'adresse) ; importer, Active Directory et exporter sont
+// rangés dans le menu « ⋯ Plus » de l'en-tête. Fiche d'une personne (#/directory?personne=<id>) : identité, signature
+// et sa raison, diffusion résumée en une ligne (détails dépliés d'office quand un poste est en retard ou signale un
+// problème). Formulaire « Modifier » (&modifier=1, ?nouvelle=1) : champs courants d'abord, le reste replié.
+// Import de fichier (#/directory/import) et Active Directory (#/directory/ad) : aperçu filtrable avant validation.
+// Aucune donnée n'est insérée par innerHTML.
 
 const KINDS = { User: 'Utilisateur', SharedMailbox: 'Boîte partagée', Service: 'Compte technique' };
 const SOURCES = { Manual: 'Saisie dans la console', File: 'Importée d\'un fichier', ActiveDirectory: 'Active Directory' };
@@ -16,6 +20,8 @@ const CHANGE_LABELS = { Added: 'Ajout', Updated: 'Modification', Disabled: 'Dés
 const CHANGE_ORDER = ['Disabled', 'Removed', 'Updated', 'Added'];
 const EDIT_FIELDS = FIELDS.filter(([key]) => key !== 'email');
 const FIELD_LABELS = Object.fromEntries(FIELDS);
+// Champs du formulaire visibles d'emblée (les plus modifiés) ; les autres sont dans « Plus d'informations ».
+const MAIN_FIELDS = ['displayName', 'givenName', 'surname', 'jobTitle', 'department', 'telephone', 'mobile'];
 const PAGE = 100;
 
 // replaceChildren qui ignore les éléments absents (null / undefined / false), comme h().
@@ -55,6 +61,15 @@ function groupsInDirectory() {
   return [...new Set(state.directory.flatMap((p) => p.groups || []))].sort((a, b) => a.localeCompare(b, 'fr'));
 }
 
+// Étiquettes d'exception d'une personne : seulement ce qui sort de l'ordinaire (désactivée, type particulier, AD).
+function flags(p) {
+  return [
+    p.enabled === false ? badge('Désactivée', 'neutral') : null,
+    p.kind && p.kind !== 'User' ? badge(kindLabel(p.kind), 'info') : null,
+    p.source === 'ActiveDirectory' ? h('span', { class: 'pill dir-ad', title: 'Synchronisée depuis l\'Active Directory', text: 'AD' }) : null,
+  ].filter(Boolean);
+}
+
 // « aujourd'hui à 10 h 42 », « hier à 9 h 05 », « mardi à 16 h 10 », « le 12/11/2026 à 8 h 00 ».
 export function whenText(iso) {
   if (!iso) return '';
@@ -77,47 +92,48 @@ function frDay(iso) {
 
 // ---------- écran ----------
 
-const TABS = [['people', 'Personnes'], ['import', 'Importer un fichier'], ['ad', 'Active Directory']];
-
 export async function renderDirectory(main, arg, params = new URLSearchParams()) {
-  if (arg === 'import' || arg === 'ad') {
-    const panel = shell(main, arg);
-    if (arg === 'import') renderImport(panel); else await renderAd(panel);
-    return;
-  }
+  if (arg === 'import') { renderImport(main); return; }
+  if (arg === 'ad') { await renderAd(main); return; }
   if (params.get('nouvelle')) { renderForm(main, null); return; }
   const id = params.get('personne');
   if (id) {
     const person = state.directory.find((p) => p.id === id);
     if (!person) {
-      fill(main, h('div', { class: 'page-head' }, h('div', {}, h('h1', { text: 'Personne introuvable' }),
-        h('p', { class: 'muted', text: 'Cette fiche n\'existe plus dans l\'annuaire (supprimée ou adresse modifiée).' }))),
-      h('p', {}, h('a', { href: '#/directory', text: '← Tout l\'annuaire' })));
+      fill(main, pageHeader({ title: 'Personne introuvable', description: 'Cette fiche n\'existe plus dans l\'annuaire (supprimée ou adresse modifiée).' }),
+        h('p', {}, h('a', { class: 'btn-link', href: '#/directory', text: 'Revenir à l\'annuaire' })));
       return;
     }
     if (params.get('modifier')) await renderForm(main, person);
     else await renderFiche(main, person);
     return;
   }
-  renderPeople(shell(main, 'people'), params);
+  renderPeople(main, params);
 }
 
-function shell(main, tab) {
-  const panel = h('div', { class: 'dir-panel', role: 'tabpanel', id: 'dir-panel', 'aria-labelledby': 'dir-tab-' + tab });
-  const tabs = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Annuaire' }, TABS.map(([k, t]) => h('button', {
-    type: 'button', class: 'tab', role: 'tab', id: 'dir-tab-' + k, 'aria-selected': String(k === tab), 'aria-controls': 'dir-panel',
-    text: t, onclick: () => { location.hash = '#/directory' + (k === 'people' ? '' : '/' + k); },
-  })));
+// En-tête de la liste : un titre, « Ajouter une personne » et « ⋯ Plus » (importer, Active Directory, exporter).
+function listHeader() {
   const ads = state.directory.filter((p) => p.source === 'ActiveDirectory').length;
-  fill(main, 
-    h('div', { class: 'page-head' },
-      h('div', {}, h('h1', { text: 'Annuaire' }), h('p', { class: 'muted', text: 'Les informations des signatures (nom, fonction, téléphones, groupes) viennent de l\'annuaire : saisie ici, fichier Excel ou Active Directory.'
-        + (ads ? ' ' + plural(ads, 'personne synchronisée', 'personnes synchronisées') + ' depuis l\'Active Directory.' : '') })),
-      h('div', { class: 'row' },
-        h('a', { class: 'btn-link primary', id: 'dir-add', href: '#/directory?nouvelle=1' }, icon('plus'), h('span', { text: 'Ajouter une personne' })),
-        h('button', { type: 'button', text: 'Exporter (Excel)', onclick: () => download('/api/directory/export') }))),
-    tabs, panel);
-  return panel;
+  const help = [
+    'Les informations des signatures (nom, fonction, téléphones, groupes) viennent de l\'annuaire : saisies ici, importées d\'un fichier Excel ou synchronisées depuis l\'Active Directory (menu « Plus »).',
+    'Cliquez sur un nom pour ouvrir sa fiche : sa signature, pourquoi cette personne la reçoit, et où en sont ses postes Outlook.',
+  ];
+  if (ads) help.push(plural(ads, 'personne est synchronisée', 'personnes sont synchronisées') + ' depuis l\'Active Directory (étiquette « AD »).');
+  return pageHeader({
+    title: 'Annuaire',
+    help,
+    actions: [
+      h('a', { class: 'btn-link primary', id: 'dir-add', href: '#/directory?nouvelle=1' }, icon('plus'), h('span', { text: 'Ajouter une personne' })),
+      moreMenu({
+        id: 'dir-actions', label: 'Plus d\'actions : importer un fichier, Active Directory, exporter',
+        items: [
+          { id: 'dir-menu-import', label: 'Importer un fichier', href: '#/directory/import' },
+          { id: 'dir-menu-ad', label: 'Active Directory', href: '#/directory/ad' },
+          { id: 'dir-menu-export', label: 'Exporter (Excel)', onSelect: () => download('/api/directory/export') },
+        ],
+      }),
+    ],
+  });
 }
 
 // ---------- liste ----------
@@ -132,7 +148,7 @@ function readFilters(params) {
   return f;
 }
 
-function renderPeople(container, params) {
+function renderPeople(main, params) {
   const f = readFilters(params);
   lastListHash = location.hash || '#/directory';
   let planned = null; // id → signature prévue (chargée à part : calcul des affectations)
@@ -176,13 +192,12 @@ function renderPeople(container, params) {
     name: (p) => fold(personName(p)),
     service: (p) => fold(field(p, 'department')),
     signature: (p) => fold(signatureText(p)),
-    state: (p) => (p.enabled === false ? 1 : 0),
   };
 
   const search = h('input', { type: 'search', class: 'dir-search', id: 'dir-search', placeholder: 'Rechercher un nom, une adresse, un service, un groupe…', 'aria-label': 'Rechercher dans l\'annuaire', value: f.q });
   const filterButton = h('button', { type: 'button', id: 'dir-filters', 'aria-haspopup': 'dialog' });
   const chips = h('div', { class: 'dir-active-filters', 'aria-label': 'Filtres actifs' });
-  const count = h('p', { class: 'muted small-text', id: 'dir-count', 'aria-live': 'polite' });
+  const count = h('p', { class: 'muted small-text dir-count', id: 'dir-count', 'aria-live': 'polite' });
   const tbody = h('tbody');
   const more = h('button', { type: 'button', class: 'dir-more', id: 'dir-more' });
   const headRow = h('tr');
@@ -200,6 +215,8 @@ function renderPeople(container, params) {
     }
     return k;
   };
+  const clearFilters = () => { for (const k of FILTER_KEYS) f[k] = ''; shown = PAGE; writeUrl(); draw(); };
+  const clearAll = () => { f.q = ''; search.value = ''; clearFilters(); search.focus(); };
 
   function drawHead() {
     const col = (key, label) => {
@@ -208,26 +225,29 @@ function renderPeople(container, params) {
         h('button', { type: 'button', class: 'sort-button', onclick: () => { sort = active ? { key, dir: -sort.dir } : { key, dir: 1 }; drawHead(); draw(); } },
           h('span', { text: label }), icon(active ? (sort.dir > 0 ? 'sort-asc' : 'sort-desc') : 'sort')));
     };
-    fill(headRow, col('name', 'Personne'), col('service', 'Service'), col('signature', 'Signature prévue aujourd\'hui'), col('state', 'État'));
+    fill(headRow, col('name', 'Personne'), col('service', 'Service'), col('signature', 'Signature prévue'));
+  }
+
+  function signatureCell(p) {
+    const s = plannedOf(p);
+    if (planned === null) return h('span', { class: 'muted', text: plannedFailed ? 'indisponible' : '…' });
+    if (s && !s.none) return h('span', { text: s.templateName || s.templateId });
+    // « désactivée » est déjà dit par l'étiquette à côté du nom : la raison n'est montrée que si elle apprend quelque chose.
+    const reason = s && s.reason && s.reason !== 'désactivée' ? s.reason : '';
+    return [h('span', { class: 'muted', text: 'Aucune' }), reason ? h('div', { class: 'muted small-text', text: reason }) : null];
   }
 
   function row(p) {
-    const s = plannedOf(p);
     const href = routeHref('directory', undefined, { personne: p.id });
     const link = contextLink({ href, text: personName(p), className: 'dir-name' });
+    const at = p.email.indexOf('@');
     const tr = h('tr', { class: 'selectable' + (p.enabled === false ? ' dir-disabled' : '') },
-      h('td', { class: 'dir-person' }, link,
-        h('div', { class: 'muted small-text dir-address' }, ...(p.email.includes('@') ? [p.email.slice(0, p.email.indexOf('@')), h('wbr'), p.email.slice(p.email.indexOf('@'))] : [p.email]))),
+      h('td', { class: 'dir-person' },
+        h('div', { class: 'dir-name-line' }, link, ...flags(p)),
+        h('div', { class: 'muted small-text dir-address' }, ...(at > 0 ? [p.email.slice(0, at), h('wbr'), p.email.slice(at)] : [p.email]))),
       h('td', {}, field(p, 'department') || h('span', { class: 'muted', text: '—' }),
         field(p, 'jobTitle') ? h('div', { class: 'muted small-text', text: field(p, 'jobTitle') }) : null),
-      h('td', { class: 'dir-signature' }, planned === null
-        ? h('span', { class: 'muted', text: plannedFailed ? 'indisponible' : '…' })
-        : s && !s.none ? h('span', { text: s.templateName || s.templateId })
-          : h('span', { class: 'muted', title: s && s.reason ? 'Raison : ' + s.reason : undefined, text: 'Aucune' + (s && s.reason ? ' (' + s.reason + ')' : '') })),
-      h('td', { class: 'dir-state' },
-        p.enabled === false ? badge('Désactivée', 'neutral') : badge('Active', 'ok'),
-        p.kind && p.kind !== 'User' ? badge(kindLabel(p.kind), 'info') : null,
-        p.source === 'ActiveDirectory' ? h('span', { class: 'pill dir-ad', title: 'Synchronisée depuis l\'Active Directory', text: 'AD' }) : null));
+      h('td', { class: 'dir-signature' }, signatureCell(p)));
     tr.addEventListener('click', (e) => { if (!e.target.closest('a, button')) link.click(); });
     return tr;
   }
@@ -236,26 +256,27 @@ function renderPeople(container, params) {
     const list = state.directory.filter(matches);
     const value = sortValue[sort.key];
     list.sort((a, b) => {
-      const va = value(a); const vb = value(b);
-      const order = typeof va === 'number' ? va - vb : String(va).localeCompare(String(vb), 'fr', { numeric: true });
+      const order = String(value(a)).localeCompare(String(value(b)), 'fr', { numeric: true });
       return order !== 0 ? order * sort.dir : fold(personName(a)).localeCompare(fold(personName(b)), 'fr');
     });
     const total = state.directory.length;
     count.textContent = list.length === total ? plural(total, 'personne', 'personnes') : plural(list.length, 'personne', 'personnes') + ' sur ' + total.toLocaleString('fr-FR');
     fill(tbody, ...list.slice(0, shown).map(row));
     if (list.length === 0) {
-      tbody.append(h('tr', {}, h('td', { colspan: 4, class: 'empty', text: total ? 'Aucune personne ne correspond à la recherche ou aux filtres.' : 'Annuaire vide : ajoutez une personne ou importez un fichier.' })));
+      tbody.append(h('tr', {}, h('td', { colspan: 3, class: 'dir-empty' }, total
+        ? [h('p', { text: 'Aucune personne ne correspond à la recherche ou aux filtres.' }), h('button', { type: 'button', class: 'small', text: 'Tout afficher', onclick: clearAll })]
+        : [h('p', { text: 'L\'annuaire est vide : ajoutez une personne ou importez un fichier.' }), h('a', { class: 'btn-link', href: '#/directory/import', text: 'Importer un fichier' })])));
     }
     more.hidden = list.length <= shown;
     more.textContent = 'Afficher ' + Math.min(PAGE, list.length - shown) + ' de plus (' + Math.min(shown, list.length) + ' affichées sur ' + list.length.toLocaleString('fr-FR') + ')';
     const n = activeFilters().length;
-    fill(filterButton, icon('settings'), h('span', { text: 'Filtres' }), n ? h('span', { class: 'dir-filter-count', 'aria-label': n + ' actif(s)', text: String(n) }) : null);
+    fill(filterButton, icon('settings'), h('span', { text: 'Filtres' }), n ? h('span', { class: 'dir-filter-count', 'aria-hidden': 'true', text: String(n) }) : null);
     filterButton.setAttribute('aria-label', 'Filtres' + (n ? ' (' + n + ' actif' + (n > 1 ? 's' : '') + ')' : ''));
     fill(chips, ...activeFilters().map((k) => h('button', {
       type: 'button', class: 'chip dir-chip', 'aria-label': 'Retirer le filtre ' + filterLabel(k),
       onclick: () => { f[k] = ''; shown = PAGE; writeUrl(); draw(); },
     }, h('span', { text: filterLabel(k) }), icon('close'))),
-    n > 1 ? h('button', { type: 'button', class: 'link-button small-text', text: 'Effacer les filtres', onclick: () => { for (const k of FILTER_KEYS) f[k] = ''; writeUrl(); draw(); } }) : null);
+    n > 1 ? h('button', { type: 'button', class: 'link-button small-text', text: 'Effacer les filtres', onclick: clearFilters }) : null);
     chips.hidden = n === 0;
   }
 
@@ -281,7 +302,6 @@ function renderPeople(container, params) {
     const result = h('p', { class: 'small-text', 'aria-live': 'polite', text: countText() });
     const panel = sidePanel({
       title: 'Filtres',
-      description: 'Ils s\'appliquent tout de suite et restent dans l\'adresse de la page.',
       body: [
         select('type', 'Type', Object.entries(KINDS), 'Tous les types'),
         select('etat', 'État', [['actives', 'Actives (reçoivent une signature)'], ['desactivees', 'Désactivées']], 'Actives et désactivées'),
@@ -292,23 +312,24 @@ function renderPeople(container, params) {
         result,
       ],
       footer: [
-        h('button', { type: 'button', text: 'Effacer les filtres', onclick: () => { for (const k of FILTER_KEYS) f[k] = ''; writeUrl(); draw(); panel.close(); } }),
+        h('button', { type: 'button', text: 'Effacer les filtres', onclick: () => { clearFilters(); panel.close(); } }),
         h('button', { type: 'button', class: 'primary', text: 'Voir la liste', onclick: () => panel.close() }),
       ],
     });
   }
 
   drawHead();
-  fill(container, 
+  const panel = h('div', { class: 'dir-panel' },
     h('div', { class: 'dir-toolbar' }, h('div', { class: 'search-box dir-search-box' }, icon('search'), search), filterButton),
-    chips, count,
+    h('div', { class: 'dir-list-status' }, count, chips),
     h('div', { class: 'table-wrap' }, h('table', { class: 'dir-table' }, h('thead', {}, headRow), tbody)),
     more);
+  fill(main, listHeader(), panel);
   draw();
 
   // Signature prévue de chaque personne : calcul des affectations du jour, chargé après l'affichage de la liste.
   api('GET', '/api/directory/signatures').then((r) => {
-    if (!container.isConnected) return;
+    if (!panel.isConnected) return;
     if (!r.ok || !Array.isArray(r.data)) { plannedFailed = true; planned = null; draw(); return; }
     planned = new Map(r.data.map((s) => [s.personId, s]));
     draw();
@@ -328,38 +349,57 @@ async function renderFiche(main, person) {
   const name = personName(p);
   returnLabel = 'fiche de ' + name;
   const editHref = routeHref('directory', undefined, { personne: p.id, modifier: 1 });
-  const actions = [h('a', { class: 'btn-link primary', id: 'dir-edit', href: editHref }, h('span', { text: 'Modifier les informations' }))];
-  if (!isManaged(p, 'enabled')) actions.push(h('button', { type: 'button', id: 'dir-toggle', text: p.enabled === false ? 'Réactiver' : 'Désactiver', onclick: () => toggleEnabled(p) }));
-  if (p.source !== 'ActiveDirectory') actions.push(h('button', { type: 'button', class: 'danger', id: 'dir-delete', text: 'Supprimer', onclick: () => removePerson(p) }));
+  const items = [];
+  if (!isManaged(p, 'enabled')) items.push({ id: 'dir-toggle', label: p.enabled === false ? 'Réactiver' : 'Désactiver…', onSelect: () => toggleEnabled(p) });
+  if (p.source !== 'ActiveDirectory') items.push({ id: 'dir-delete', label: 'Supprimer…', danger: true, onSelect: () => removePerson(p) });
+  const actions = [h('a', { class: 'btn-link primary', id: 'dir-edit', href: editHref }, h('span', { text: 'Modifier' }))];
+  if (items.length) actions.push(moreMenu({ id: 'dir-person-actions', label: 'Plus d\'actions pour ' + name, items }));
 
   const signatureCard = h('section', { class: 'card stack dir-sheet-signature', 'aria-labelledby': 'dir-sig-title' },
     h('h2', { id: 'dir-sig-title', text: 'Sa signature aujourd\'hui' }), loading('Calcul de sa signature…'));
-  const diffusionCard = h('section', { class: 'card stack dir-sheet-diffusion', 'aria-labelledby': 'dir-diff-title' },
-    h('h2', { id: 'dir-diff-title', text: 'Diffusion sur ses postes Outlook' }),
-    h('p', { class: 'muted small-text', text: 'Pour comprendre un écart : ce que la console prévoit, ce qui a été publié, et ce que ses postes ont signalé.' }));
-  const diag = h('div', { class: 'dir-diag', id: 'dir-diag' });
-  const postes = h('div', { class: 'stack', id: 'dir-postes' }, loading('Lecture des postes…'));
-  diffusionCard.append(diag, postes);
 
-  fill(main, 
+  // Diffusion : une ligne de conclusion ; « Détails » déplie prévu / publié / postes (ouverts d'office en cas d'écart).
+  const diag = h('div', { class: 'dir-diag', id: 'dir-diag' });
+  const postes = h('div', { class: 'stack', id: 'dir-postes' });
+  const line = h('div', { class: 'dir-diffusion-line', id: 'dir-diffusion-line', 'aria-live': 'polite' });
+  const toggleLabel = h('span', { text: 'Détails' });
+  const toggle = h('button', { type: 'button', class: 'dir-details-toggle', id: 'dir-diffusion-toggle', 'aria-expanded': 'false', 'aria-controls': 'dir-diffusion-details' }, toggleLabel, icon('chevron'));
+  const detailsBox = h('div', { class: 'stack dir-diffusion-details', id: 'dir-diffusion-details', hidden: true }, diag, postes);
+  const setOpen = (open) => {
+    detailsBox.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    toggleLabel.textContent = open ? 'Masquer les détails' : 'Détails';
+  };
+  let decided = false; // la personne a ouvert ou fermé les détails, ou ils ont déjà été ouverts d'office
+  toggle.addEventListener('click', () => { decided = true; setOpen(detailsBox.hidden); });
+  const diffusionCard = h('section', { class: 'card dir-sheet-diffusion', id: 'dir-diffusion', 'aria-labelledby': 'dir-diff-title' },
+    h('div', { class: 'dir-diffusion-head' }, h('h2', { id: 'dir-diff-title', text: 'Diffusion' }), line, toggle),
+    detailsBox);
+  diag.retryPostes = () => loadPostes(p, postes, diag);
+  diag.onUpdate = () => {
+    const { tone, settled } = drawDiffusionLine(diag, line);
+    diffusionCard.dataset.tone = tone;
+    if (settled && tone === 'warning' && !decided) { decided = true; setOpen(true); }
+  };
+
+  fill(main,
     h('div', { class: 'page-head dir-sheet-head' },
       h('div', {},
         h('p', { class: 'muted small-text dir-sheet-kicker' }, h('a', { href: lastListHash, id: 'dir-back-list', title: 'Revenir à la liste (recherche et filtres conservés)', text: 'Annuaire' }), ' › Fiche'),
         h('h1', { text: name }),
-        h('p', { class: 'dir-sheet-sub' }, h('span', { class: 'dir-sheet-mail', text: p.email }), ' ',
-          p.enabled === false ? badge('Désactivée', 'neutral') : badge('Active', 'ok'), ' ',
-          badge(kindLabel(p.kind), p.kind && p.kind !== 'User' ? 'info' : 'neutral'),
-          p.source === 'ActiveDirectory' ? h('span', { class: 'pill dir-ad', text: 'AD' }) : null)),
+        h('p', { class: 'dir-sheet-sub' }, h('span', { class: 'dir-sheet-mail', text: p.email }), ...flags(p))),
       h('div', { class: 'row page-actions' }, actions)),
     h('div', { class: 'dir-sheet' }, identityCard(p), signatureCard),
     diffusionCard);
+  drawDiag(diag);
 
   // Deux lectures indépendantes : un échec de l'une n'empêche pas l'autre (jamais « aucun poste » sur une panne).
   const details = loadDetails(p, signatureCard, diag);
-  loadPostes(p, postes, diag, details);
+  loadPostes(p, postes, diag);
   await details;
 }
 
+// Identité compacte : les coordonnées utiles à la signature ; le reste (société, adresse, origine…) est replié.
 function identityCard(p) {
   const item = (label, value) => (value ? [h('dt', { text: label }), h('dd', {}, value)] : []);
   const address = [field(p, 'street'), [field(p, 'postalCode'), field(p, 'city')].filter(Boolean).join(' '), field(p, 'country')].filter(Boolean).join(', ');
@@ -376,15 +416,19 @@ function identityCard(p) {
     h('dl', { class: 'dir-dl' },
       ...item('Fonction', field(p, 'jobTitle')),
       ...item('Service', field(p, 'department')),
-      ...item('Société', field(p, 'company')),
       ...item('Téléphone', field(p, 'telephone')),
       ...item('Mobile', field(p, 'mobile') || h('span', { class: 'muted', text: 'non renseigné' })),
-      ...item('Bureau', field(p, 'office')),
-      ...item('Adresse', address),
-      ...item('Autres adresses', (p.aliases || []).join(', ')),
-      ...item('Groupes', groups),
-      ...item('Origine des données', h('span', {}, origin, managed.length ? h('span', { class: 'muted small-text dir-managed', text: ' · tenus par l\'Active Directory : ' + managed.join(', ') }) : null)),
-      ...custom.flatMap(([k, v]) => item(k.slice(4), v))));
+      ...item('Groupes', groups)),
+    h('details', { class: 'dir-more-info', id: 'dir-more-info' },
+      h('summary', { text: 'Plus d\'informations' }),
+      h('dl', { class: 'dir-dl' },
+        ...item('Société', field(p, 'company')),
+        ...item('Bureau', field(p, 'office')),
+        ...item('Adresse', address),
+        ...item('Site web', field(p, 'website')),
+        ...item('Autres adresses', (p.aliases || []).join(', ')),
+        ...custom.flatMap(([k, v]) => item(k.slice(4), v)),
+        ...item('Origine des données', h('span', {}, origin, managed.length ? h('span', { class: 'muted small-text dir-managed', text: ' · tenus par l\'Active Directory : ' + managed.join(', ') }) : null)))));
 }
 
 async function loadDetails(p, card, diag) {
@@ -407,6 +451,7 @@ async function loadDetails(p, card, diag) {
   }
   parts.push(explanation(d.explanation, p));
   fill(card, ...parts);
+  delete diag.dataset.details;
   diag.details = d;
   drawDiag(diag);
   return d;
@@ -468,13 +513,16 @@ function unavailable(message, retry) {
 }
 
 // Postes Outlook qui ont signalé une adresse de la personne (compte Outlook, ou compte associé dans « Postes »).
-async function loadPostes(p, box, diag, detailsPromise) {
+async function loadPostes(p, box, diag) {
+  diag.agents = null;
+  drawDiag(diag);
   fill(box, loading('Lecture des postes…'));
   const r = await api('GET', '/api/agents');
   if (!r.ok || !r.data || !Array.isArray(r.data.agents)) {
+    // La ligne « Diffusion » affiche « Suivi indisponible » et « Réessayer » ; jamais « aucun poste ».
     diag.agents = 'failed';
+    fill(box);
     drawDiag(diag);
-    fill(box, unavailable('Suivi indisponible : la console n\'a pas pu lire l\'état des postes. Ce n\'est pas une absence de poste.', () => loadPostes(p, box, diag, detailsPromise)));
     return;
   }
   const data = r.data;
@@ -483,37 +531,41 @@ async function loadPostes(p, box, diag, detailsPromise) {
     || (a.persons || []).some((x) => mine.has(String(x).toLowerCase()))
     || (a.statuses || []).some((s) => s.appliedAddress && mine.has(String(s.appliedAddress).toLowerCase())));
   diag.agents = { list: agents, latest: data.latestVersion || 0, latestAt: data.latestPublishedAtUtc, staleHours: (data.settings && data.settings.staleHours) || 24 };
-  drawDiag(diag);
   if (!agents.length) {
     fill(box, h('div', { class: 'dir-no-postes', id: 'dir-no-postes' }, icon('info'),
       h('p', {}, h('strong', { text: 'Aucun poste n\'a encore remonté d\'information pour ' + [...mine].join(', ') + '.' }),
         ' L\'agent n\'est pas installé sur son PC, ou Outlook n\'y a pas encore été ouvert avec cette adresse. Voir ',
         ficheLink({ href: '#/agents', text: 'Postes Outlook' }), '.')));
+    drawDiag(diag);
     return;
   }
   const latest = diag.agents.latest;
   fill(box, h('div', { class: 'table-wrap' }, h('table', { class: 'dir-postes-table' },
-    h('thead', {}, h('tr', {}, ['Poste', 'Compte Outlook', 'Version appliquée', 'Dernier retour', 'État'].map((t) => h('th', { scope: 'col', text: t })))),
+    h('thead', {}, h('tr', {}, ['Poste', 'Version appliquée', 'Dernier retour', 'État'].map((t) => h('th', { scope: 'col', text: t })))),
     h('tbody', {}, agents.map((a) => {
       const accounts = (a.accounts || []).filter((x) => mine.has(String(x).toLowerCase()) || (a.persons || []).length);
       const statuses = (a.statuses || []).filter((s) => mine.has(String(s.account).toLowerCase()) || (s.appliedAddress && mine.has(String(s.appliedAddress).toLowerCase())));
       const stale = (a.alerts || []).some((x) => x.kind === 'Stale');
       return h('tr', {},
-        h('td', {}, ficheLink({ href: '#/agents/' + encodeURIComponent(a.agentId), text: a.machine, className: 'dir-name' }), h('div', { class: 'muted small-text', text: 'Session Windows : ' + a.user })),
-        h('td', {}, (statuses.length ? statuses.map((s) => s.account) : accounts).join(', ') || '—',
-          statuses.map((s) => h('div', { class: 'muted small-text', text: ACCOUNT_STATES[s.status] ? ACCOUNT_STATES[s.status](s) : s.detail || s.status }))),
+        h('td', {}, ficheLink({ href: '#/agents/' + encodeURIComponent(a.agentId), text: a.machine, className: 'dir-name' }),
+          h('div', { class: 'muted small-text', text: 'Session Windows : ' + a.user }),
+          // Compte Outlook et ce que le poste en a dit à son dernier retour.
+          statuses.length
+            ? statuses.map((s) => h('div', { class: 'muted small-text dir-account', text: s.account + ' — ' + (ACCOUNT_STATES[s.status] ? ACCOUNT_STATES[s.status](s) : s.detail || s.status) }))
+            : accounts.length ? h('div', { class: 'muted small-text dir-account', text: 'Compte Outlook : ' + accounts.join(', ') }) : null),
         h('td', {}, versionText(a.appliedVersion || 0, latest)),
         h('td', { class: stale ? 'dir-stale' : '' }, stale ? 'Aucun retour de ce poste depuis ' + whenText(a.lastSeenUtc) : 'Dernier retour ' + whenText(a.lastSeenUtc)),
         h('td', {}, (a.alerts || []).length ? h('span', { class: 'pill ' + (a.health === 'error' ? 'danger' : 'warning'), title: a.alerts.map((x) => x.message).join('\n'), text: a.alerts[0].message }) : badge('Aucune alerte', 'ok')));
     })))));
+  drawDiag(diag);
 }
 
 // État d'un compte Outlook tel que le poste l'a signalé à son dernier retour.
 const ACCOUNT_STATES = {
-  Installed: (s) => 'Signature « ' + (s.signatureName || '?') + ' » installée',
-  NoSignature: () => 'Aucune signature (affectation « aucune signature »)',
-  Unknown: () => 'Adresse pas encore reconnue par le poste à son dernier retour',
-  Error: (s) => 'Erreur sur le poste' + (s.detail ? ' : ' + s.detail : ''),
+  Installed: (s) => 'signature « ' + (s.signatureName || '?') + ' » installée',
+  NoSignature: () => 'aucune signature (affectation « aucune signature »)',
+  Unknown: () => 'adresse pas encore reconnue par le poste à son dernier retour',
+  Error: (s) => 'erreur sur le poste' + (s.detail ? ' : ' + s.detail : ''),
 };
 
 function versionText(applied, latest) {
@@ -523,7 +575,52 @@ function versionText(applied, latest) {
   return h('span', { class: 'dir-late' }, 'Version ' + applied + ' ', badge('en retard : la ' + latest + ' est publiée', 'warning'));
 }
 
-// Trois éléments côte à côte : prévu par la console, publié, signalé par les postes.
+// Ligne de conclusion de la diffusion (toujours visible). Renvoie le ton (ok, info, neutral, warning, unavailable,
+// loading) et si les deux lectures (signature et postes) sont terminées.
+function drawDiffusionLine(diag, line) {
+  const d = diag.details;
+  const a = diag.agents;
+  const detailsSettled = Boolean(d) || diag.dataset.details === 'failed';
+  if (a === 'failed') {
+    fill(line, unavailable('Suivi indisponible : la console n\'a pas pu lire l\'état des postes. Ce n\'est pas une absence de poste.', () => diag.retryPostes()));
+    return { tone: 'unavailable', settled: detailsSettled };
+  }
+  if (!a || !detailsSettled) {
+    fill(line, h('p', { class: 'dir-line muted', text: 'Vérification de la diffusion…' }));
+    return { tone: 'loading', settled: false };
+  }
+  const primary = d ? ((d.addresses || []).find((x) => x.primary) || (d.addresses || [])[0]) : null;
+  const parts = [];
+  let tone = 'ok';
+  const n = a.list.length;
+  if (!a.latest) { parts.push('rien n\'a encore été publié'); tone = 'neutral'; }
+  else if (!n) { parts.push('aucun poste Outlook n\'a encore signalé cette adresse'); tone = 'neutral'; }
+  else {
+    const late = a.list.filter((x) => (x.appliedVersion || 0) < a.latest).length;
+    const troubled = a.list.filter((x) => (x.alerts || []).some((al) => al.kind !== 'Outdated')).length;
+    if (late) {
+      tone = 'warning';
+      parts.push(n === 1 ? 'son poste Outlook n\'a pas encore la version ' + a.latest + ' publiée'
+        : late + (late > 1 ? ' postes sur ' + n + ' n\'ont' : ' poste sur ' + n + ' n\'a') + ' pas encore la version ' + a.latest + ' publiée');
+    } else {
+      parts.push((n === 1 ? 'à jour sur son poste Outlook' : 'à jour sur ses ' + n + ' postes Outlook') + ' (version ' + a.latest + ')');
+    }
+    if (troubled) {
+      tone = 'warning';
+      parts.push(n === 1 ? 'ce poste signale un problème' : troubled > 1 ? troubled + ' postes signalent un problème' : 'un poste signale un problème');
+    }
+  }
+  if (primary && primary.publication === 'pending') {
+    parts.push('sa signature changera à la prochaine publication');
+    if (tone === 'ok') tone = 'info';
+  }
+  const text = parts.join(' · ');
+  fill(line, h('p', { class: 'dir-line ' + tone }, icon(tone === 'ok' ? 'ok' : tone === 'warning' ? 'alert' : 'info'),
+    h('span', { text: text.charAt(0).toUpperCase() + text.slice(1) + '.' })));
+  return { tone, settled: true };
+}
+
+// Trois éléments côte à côte (dans « Détails ») : prévu par la console, publié, signalé par les postes.
 function drawDiag(diag) {
   const d = diag.details;
   const tile = (step, title, body, tone) => h('div', { class: 'dir-diag-tile ' + (tone || '') }, h('p', { class: 'dir-diag-step', text: step }), h('h3', { text: title }), body);
@@ -566,6 +663,7 @@ function drawDiag(diag) {
       a.latest > 0 && upToDate === a.list.length ? 'ok' : 'warning'));
   }
   fill(diag, ...tiles);
+  if (diag.onUpdate) diag.onUpdate();
 }
 
 async function toggleEnabled(p) {
@@ -596,7 +694,7 @@ async function removePerson(p) {
   location.hash = '#/directory';
 }
 
-// ---------- formulaire « Modifier les informations » / « Ajouter une personne » ----------
+// ---------- formulaire « Modifier » / « Ajouter une personne » ----------
 
 function splitList(text) {
   return text.split(/[\n,;|]/).map((s) => s.trim()).filter((s) => s.length > 0);
@@ -635,11 +733,12 @@ async function renderForm(main, person) {
   const aliases = h('textarea', { id: 'dir-aliases', rows: 2, placeholder: 'une adresse par ligne' });
   aliases.value = (p.aliases || []).join('\n');
   const groups = groupPicker({ id: 'dir-groups', label: 'Groupes', selected: p.groups || [], available: groupsInDirectory(), disabled: isManaged(p, 'groups'),
-    help: isManaged(p, 'groups') ? where('groups') : 'Tapez pour chercher un groupe existant, ou Entrée pour en créer un. Les groupes servent aux affectations.', onChange: () => refreshDirty() });
+    help: isManaged(p, 'groups') ? where('groups') : undefined, onChange: () => refreshDirty() });
   const fieldInputs = EDIT_FIELDS.map(([key, label]) => {
     const el = h('input', { type: 'text', id: 'dir-f-' + key, value: field(p, key) });
     return { key, el, wrap: control(key, label, el) };
   });
+  const byKey = Object.fromEntries(fieldInputs.map((f) => [f.key, f]));
   const custom = Object.entries(p.fields || {}).filter(([k]) => k.toLowerCase().startsWith('ext.'));
   const customBox = h('div', { class: 'stack' });
   const addCustom = (name = '', value = '') => {
@@ -668,7 +767,7 @@ async function renderForm(main, person) {
   const state1 = h('span', { class: 'save-state', 'aria-live': 'polite' });
   function refreshDirty() {
     const dirty = isDirty();
-    fill(state1, dirty ? badge('Modifications non enregistrées', 'warning') : h('span', { class: 'muted small-text', text: isNew ? '' : 'Aucune modification.' }));
+    fill(state1, dirty ? badge('Modifications non enregistrées', 'warning') : null);
     if (dirty) document.body.dataset.unsaved = '1'; else delete document.body.dataset.unsaved;
   }
 
@@ -677,10 +776,12 @@ async function renderForm(main, person) {
     for (const { el, error } of errors.values()) { error.hidden = true; el.removeAttribute('aria-invalid'); }
     groups.setError(null);
   };
+  // Une erreur sur un champ replié (« Plus d'informations ») déplie d'abord la section.
+  const reveal = (el) => { const box = el.closest('details'); if (box) box.open = true; };
   const showError = (message, key) => {
     const target = key ? errors.get(key) : null;
     if (key === 'groups') { groups.setError(message); groups.focusInput(); return; }
-    if (target) { target.error.textContent = message; target.error.hidden = false; target.el.setAttribute('aria-invalid', 'true'); target.el.focus(); return; }
+    if (target) { reveal(target.el); target.error.textContent = message; target.error.hidden = false; target.el.setAttribute('aria-invalid', 'true'); target.el.focus(); return; }
     fill(formError, h('p', { text: message }));
     formError.hidden = false;
     formError.scrollIntoView({ block: 'center' });
@@ -710,33 +811,41 @@ async function renderForm(main, person) {
   });
   setLeaveGuard(() => (isDirty() ? (isNew ? 'La nouvelle fiche n\'est pas enregistrée.' : 'Les informations de ' + personName(p) + ' ne sont pas enregistrées.') : null), { save });
 
+  const enabledField = h('div', { class: 'field dir-enabled-field' },
+    h('label', { class: 'check', for: 'dir-enabled' }, enabled, 'Reçoit une signature (fiche active)', isManaged(p, 'enabled') ? h('span', { class: 'dir-lock', text: 'AD' }) : null),
+    isManaged(p, 'enabled') ? h('p', { class: 'field-help dir-ad-help', text: where('enabled') }) : null);
+  // Le reste des informations, replié : rarement modifié (adresse postale, société, alias, type, champs personnalisés).
+  const moreBox = h('details', { class: 'dir-form-more', id: 'dir-form-more' },
+    h('summary', {}, 'Plus d\'informations', h('span', { class: 'muted dir-summary-hint', text: ' — société, adresse postale, site web, alias, type, champs personnalisés' })),
+    h('div', { class: 'stack dir-form-more-body' },
+      h('div', { class: 'grid-fields' }, EDIT_FIELDS.filter(([k]) => !MAIN_FIELDS.includes(k)).map(([k]) => byKey[k].wrap)),
+      h('div', { class: 'grid-fields' }, control('aliases', 'Autres adresses (alias)', aliases), control('kind', 'Type', kind), enabledField),
+      h('div', { class: 'stack dir-custom-fields' },
+        h('h3', { text: 'Champs personnalisés' }),
+        h('p', { class: 'muted small-text', text: 'Utilisables dans les modèles avec {{ext.nom}}.' }), customBox,
+        h('button', { type: 'button', class: 'small', text: 'Ajouter un champ', onclick: () => { addCustom(); refreshDirty(); } }))));
+
   const cancelHref = isNew ? '#/directory' : routeHref('directory', undefined, { personne: p.id });
   const form = h('form', { class: 'stack dir-form', novalidate: true, onsubmit: (e) => e.preventDefault(), oninput: () => refreshDirty(), onchange: () => refreshDirty() },
-    p.source === 'ActiveDirectory' ? h('div', { class: 'warning-box' }, icon('info'), h('p', { text: 'Fiche synchronisée depuis l\'Active Directory : les champs marqués « AD » se corrigent dans l\'Active Directory et seront repris à la prochaine synchronisation. Les autres champs se modifient ici.' })) : null,
+    p.source === 'ActiveDirectory' ? h('p', { class: 'dir-ad-note' }, h('span', { class: 'dir-lock', text: 'AD' }), ' Les champs marqués « AD » viennent de l\'Active Directory : ils se corrigent là-bas.') : null,
     formError,
-    h('section', { class: 'card stack' }, h('h2', { text: 'Adresse et état' }),
-      h('div', { class: 'grid-fields' },
-        control('email', 'Adresse e-mail', email),
-        control('kind', 'Type', kind),
-        h('div', { class: 'field' }, h('label', { class: 'check', for: 'dir-enabled' }, enabled, 'Reçoit une signature (fiche active)', isManaged(p, 'enabled') ? h('span', { class: 'dir-lock', text: 'AD' }) : null),
-          isManaged(p, 'enabled') ? h('p', { class: 'field-help dir-ad-help', text: where('enabled') }) : null)),
-      h('div', { class: 'grid-2' }, groups, control('aliases', 'Autres adresses (alias)', aliases, 'Une adresse par ligne.'))),
-    h('section', { class: 'card stack' }, h('h2', { text: 'Informations de la signature' }),
-      h('div', { class: 'grid-fields' }, fieldInputs.map((f) => f.wrap)),
-      h('details', { open: custom.length > 0 }, h('summary', { text: 'Champs personnalisés' }),
-        h('p', { class: 'muted small-text', text: 'Utilisables dans les modèles avec {{ext.nom}}.' }), customBox,
-        h('button', { type: 'button', class: 'small', text: 'Ajouter un champ', onclick: () => addCustom() }))),
+    h('section', { class: 'card stack', 'aria-label': 'Informations de la signature' },
+      h('div', { class: 'grid-fields dir-main-fields' }, control('email', 'Adresse e-mail', email), MAIN_FIELDS.map((k) => byKey[k].wrap)),
+      groups,
+      moreBox),
     h('div', { class: 'save-bar dir-save-bar' }, state1, h('div', { class: 'row' }, h('a', { class: 'btn-link', href: cancelHref, text: 'Annuler' }), saveButton)));
   if (isManaged(p, 'enabled')) enabled.disabled = true;
   if (isManaged(p, 'email')) email.readOnly = true;
 
-  fill(main, 
+  fill(main,
     h('div', { class: 'page-head' }, h('div', {},
       h('p', { class: 'muted small-text dir-sheet-kicker' }, h('a', { href: lastListHash, text: 'Annuaire' }), isNew ? ' › Nouvelle personne' : [' › ', h('a', { href: cancelHref, text: personName(p) }), ' › Modifier']),
       h('h1', { text: isNew ? 'Ajouter une personne' : 'Modifier les informations de ' + personName(p) }))),
     form);
   refreshDirty();
-  (isNew ? email : (fieldInputs.find((f) => !f.el.readOnly) || { el: email }).el).focus();
+  // Après la navigation (qui place le focus sur la zone principale) : premier champ à saisir.
+  const first = isNew ? email : (fieldInputs.find((f) => !f.el.readOnly && MAIN_FIELDS.includes(f.key)) || { el: email }).el;
+  setTimeout(() => { if (first.isConnected && !form.contains(document.activeElement)) first.focus(); }, 0);
 }
 
 // ---------- aperçu des changements (fichier ou Active Directory) ----------
@@ -748,11 +857,14 @@ function describeChange(c) {
   return (c.fields || []).map((f) => f.label + ' : ' + (f.before || '(vide)') + ' → ' + (f.after || '(vide)')).join(' ; ');
 }
 
-function renderChanges(preview, onApplied) {
+// Compteurs cliquables (seulement les catégories non vides), liste nom par nom, puis « Valider ces changements ».
+// onApplied : après validation ; onCancel : après « Annuler » (rien n'est modifié).
+function renderChanges(preview, onApplied, onCancel) {
   const box = h('div', { class: 'stack dir-review' });
   const issues = (preview.errors || []).map((e) => ({ where: 'Ligne ' + e.line, message: e.message, kind: 'error' }))
     .concat((preview.warnings || []).map((w) => ({ where: w.subject, message: w.message, kind: 'warning' })));
   const counts = { Added: preview.added || 0, Updated: preview.updated || 0, Disabled: preview.disabled || 0, Removed: preview.removed || 0 };
+  const total = preview.total || 0;
   // Changements chargés par catégorie (les premiers arrivent avec l'aperçu ; la suite se charge à la demande).
   const loaded = { Added: [], Updated: [], Disabled: [], Removed: [] };
   for (const c of preview.changes || []) if (loaded[c.kind]) loaded[c.kind].push(c);
@@ -760,26 +872,35 @@ function renderChanges(preview, onApplied) {
   let query = '';
   let shown = PAGE;
 
+  const facts = [
+    preview.unchanged ? plural(preview.unchanged, 'personne inchangée', 'personnes inchangées') : null,
+    (preview.ignoredColumns || []).length ? 'Colonnes ignorées : ' + preview.ignoredColumns.join(', ') : null,
+  ].filter(Boolean);
+  if (!total && !issues.length) {
+    box.append(h('p', { class: 'ok-box', text: 'Aucun changement : l\'annuaire est déjà à jour.' }), facts.length ? h('p', { class: 'muted small-text', text: facts.join(' · ') + '.' }) : null);
+    return box;
+  }
+
   const filters = [
-    ['all', 'Tous les changements', (preview.total || 0), ''],
+    ['all', 'Tous les changements', total, ''],
     ['Disabled', 'Désactivations', counts.Disabled, 'disabled'],
     ['Removed', 'Retraits', counts.Removed, 'removed'],
     ['Updated', 'Modifications', counts.Updated, 'updated'],
     ['Added', 'Ajouts', counts.Added, 'added'],
     ['issues', 'Lignes en erreur ou laissées de côté', issues.length, 'issues'],
-  ];
+  ].filter(([key, , n]) => key === 'all' || n > 0);
   const bar = h('div', { class: 'dir-review-filters', role: 'group', 'aria-label': 'Afficher' });
   const list = h('div', { class: 'stack' });
+  // Recherche seulement quand la liste est longue (sinon tout se lit d'un coup d'œil).
+  const searchable = total + issues.length > 20;
   const search = h('input', { type: 'search', class: 'dir-search', id: 'dir-review-search', placeholder: 'Rechercher un nom ou une adresse dans ces changements…', 'aria-label': 'Rechercher dans les changements' });
   search.addEventListener('input', () => { query = search.value; shown = PAGE; drawList(); });
 
   function drawBar() {
     fill(bar, ...filters.map(([key, label, n, cls]) => h('button', {
       type: 'button', class: 'dir-counter ' + cls + (selected === key ? ' selected' : ''), 'aria-pressed': String(selected === key), 'data-kind': key,
-      disabled: key !== 'all' && n === 0 ? true : undefined,
       onclick: () => { selected = key; shown = PAGE; drawBar(); drawList(); },
-    }, h('strong', { text: n.toLocaleString('fr-FR') }), h('span', { text: label }))),
-    h('div', { class: 'dir-counter unchanged', 'aria-label': (preview.unchanged || 0) + ' inchangées' }, h('strong', { text: String(preview.unchanged || 0) }), h('span', { text: 'inchangées' })));
+    }, h('strong', { text: n.toLocaleString('fr-FR') }), h('span', { text: label }))));
   }
 
   async function loadMore(kind) {
@@ -796,14 +917,14 @@ function renderChanges(preview, onApplied) {
       fill(list, rows.length ? h('div', { class: 'table-wrap dir-changes' }, h('table', {},
         h('thead', {}, h('tr', {}, ['Ligne ou personne', 'Raison'].map((t) => h('th', { scope: 'col', text: t })))),
         h('tbody', {}, rows.map((i) => h('tr', {}, h('td', {}, h('span', { class: 'pill ' + (i.kind === 'error' ? 'danger' : 'warning'), text: i.kind === 'error' ? 'Erreur' : 'Remarque' }), ' ', i.where), h('td', { text: i.message }))))))
-        : h('p', { class: 'muted', text: 'Aucune ligne en erreur.' }),
+        : h('p', { class: 'muted', text: 'Aucune ligne ne correspond à cette recherche.' }),
       h('p', { class: 'muted small-text', text: 'Ces lignes sont laissées de côté : le reste peut être validé. Corrigez le fichier puis relancez l\'aperçu pour les reprendre.' }));
       return;
     }
     const kinds = selected === 'all' ? CHANGE_ORDER : [selected];
     const rows = kinds.flatMap((k) => loaded[k]).filter((c) => !q || fold(c.displayName + ' ' + c.email).includes(q));
     const missing = kinds.filter((k) => loaded[k].length < counts[k]);
-    fill(list, 
+    fill(list,
       rows.length ? h('div', { class: 'table-wrap dir-changes' }, h('table', {},
         h('thead', {}, h('tr', {}, ['Changement', 'Personne', 'Détail'].map((t) => h('th', { scope: 'col', text: t })))),
         h('tbody', {}, rows.slice(0, shown).map((c) => h('tr', {},
@@ -821,7 +942,7 @@ function renderChanges(preview, onApplied) {
   }
   drawBar();
   box.append(bar);
-  if ((preview.ignoredColumns || []).length) box.append(h('p', { class: 'muted', text: 'Colonnes ignorées : ' + preview.ignoredColumns.join(', ') }));
+  if (facts.length) box.append(h('p', { class: 'muted small-text dir-review-facts', text: facts.join(' · ') + '.' }));
   if (counts.Disabled + counts.Removed > 0) {
     box.append(h('div', { class: 'warning-box dir-review-loss' }, icon('alert'), h('p', {},
       h('strong', { text: plural(counts.Disabled + counts.Removed, 'personne ne recevra plus', 'personnes ne recevront plus') + ' de signature' }),
@@ -829,21 +950,19 @@ function renderChanges(preview, onApplied) {
       h('button', { type: 'button', class: 'link-button', text: 'Voir ' + (counts.Disabled + counts.Removed > 1 ? 'les ' + (counts.Disabled + counts.Removed) : 'cette personne'),
         onclick: () => { selected = counts.Disabled ? 'Disabled' : 'Removed'; shown = PAGE; drawBar(); drawList(); list.scrollIntoView({ block: 'start' }); } }))));
   }
-  box.append(search, list);
+  if (searchable) box.append(search);
+  box.append(list);
   drawList();
 
-  if (!preview.token) {
-    box.append(h('div', { class: 'ok-box', text: 'Aucun changement : l\'annuaire est déjà à jour.' }));
-    return box;
-  }
+  if (!preview.token) return box;
 
   const confirm = h('input', { type: 'checkbox', id: 'dir-confirm' });
   if (preview.requiresConfirmation) {
     box.append(h('div', { class: 'warning-box stack' }, h('p', { text: preview.confirmationMessage || 'Changement important.' }),
       h('label', { class: 'check', for: 'dir-confirm' }, confirm, 'J\'ai vérifié la liste : appliquer quand même')));
   }
-  const apply = h('button', { type: 'button', class: 'primary', text: 'Valider ces changements' });
-  const cancel = h('button', { type: 'button', text: 'Annuler', onclick: () => { fill(box, h('p', { class: 'muted', text: 'Aperçu annulé : rien n\'a été modifié.' })); } });
+  const apply = h('button', { type: 'button', class: 'primary', id: 'dir-apply', text: 'Valider ces changements' });
+  const cancel = h('button', { type: 'button', text: 'Annuler', onclick: () => { fill(box, h('p', { class: 'muted', text: 'Aperçu annulé : rien n\'a été modifié.' })); if (onCancel) onCancel(); } });
   apply.addEventListener('click', async () => {
     if (preview.requiresConfirmation && !confirm.checked) { notify('Cochez la case de confirmation pour appliquer ces changements.', { kind: 'error' }); confirm.focus(); return; }
     apply.disabled = true;
@@ -854,57 +973,86 @@ function renderChanges(preview, onApplied) {
     await refreshStatus();
     await onApplied();
   });
-  box.append(h('div', { class: 'row' }, apply, cancel), h('p', { class: 'muted small-text', text: 'Rien n\'est modifié tant que vous n\'avez pas validé.' }));
+  box.append(h('div', { class: 'row dir-apply-row' }, apply, cancel, h('span', { class: 'muted small-text', text: 'Rien n\'est modifié tant que vous n\'avez pas validé.' })));
   return box;
 }
 
-// ---------- onglet Importer un fichier ----------
+// ---------- importer un fichier (#/directory/import) ----------
 
-function renderImport(container) {
-  const result = h('div', { class: 'stack', 'aria-live': 'polite' });
+function renderImport(main) {
+  const result = h('div', { class: 'stack', id: 'dir-import-result', 'aria-live': 'polite' });
   const fileInput = h('input', { type: 'file', id: 'dir-file', accept: '.csv,text/csv' });
   const mode = (value, title, text, checked) => h('label', { class: 'scenario' },
     h('input', { type: 'radio', name: 'dir-mode', value, checked }), h('span', {}, h('strong', { text: title }), h('span', { class: 'muted', text })));
   const modes = h('div', { class: 'scenarios', role: 'radiogroup', 'aria-label': 'Mode d\'import' },
     mode('merge', 'Ajouter et mettre à jour', 'Les personnes absentes du fichier sont conservées. Seules les colonnes du fichier sont modifiées.', true),
     mode('replace', 'Remplacer l\'annuaire', 'Les personnes absentes du fichier sont retirées (sauf celles de l\'Active Directory).', false));
-  const previewButton = h('button', { type: 'button', class: 'primary', text: 'Voir les changements' });
+  // Le mode d'import est replié (« Plus d'options ») ; le résumé rappelle le mode choisi.
+  const modeHint = h('span', { class: 'muted dir-summary-hint' });
+  const chosenMode = () => (modes.querySelector('input[name="dir-mode"]:checked') || { value: 'merge' }).value;
+  const drawModeHint = () => { modeHint.textContent = ' — mode : ' + (chosenMode() === 'replace' ? 'remplacer l\'annuaire' : 'ajouter et mettre à jour'); };
+  modes.addEventListener('change', drawModeHint);
+  drawModeHint();
+  const options = h('details', { class: 'dir-import-options', id: 'dir-import-options' }, h('summary', {}, 'Plus d\'options', modeHint), modes);
+
+  const previewButton = h('button', { type: 'button', class: 'primary', id: 'dir-preview', text: 'Voir les changements' });
   previewButton.addEventListener('click', async () => {
     const file = fileInput.files && fileInput.files[0];
-    if (!file) { toast('Choisissez d\'abord un fichier.', true); return; }
-    const chosen = container.querySelector('input[name="dir-mode"]:checked').value;
+    if (!file) { toast('Choisissez d\'abord un fichier.', true); fileInput.focus(); return; }
     previewButton.disabled = true;
-    const r = await api('POST', '/api/directory/import/preview?mode=' + chosen, await file.arrayBuffer(), true);
+    const r = await api('POST', '/api/directory/import/preview?mode=' + chosenMode(), await file.arrayBuffer(), true);
     previewButton.disabled = false;
     const data = r.data || {};
     if (!r.ok) {
       const errors = (data.errors || []).map((e) => ({ severity: 'Error', location: 'Ligne ' + e.line, message: e.message }));
-      fill(result, h('h3', { text: 'Fichier refusé' }), issuesList(errors.length ? errors : [{ severity: 'Error', message: 'Fichier illisible.' }]));
+      fill(result, h('section', { class: 'card stack' }, h('h2', { text: 'Fichier refusé' }), issuesList(errors.length ? errors : [{ severity: 'Error', message: 'Fichier illisible.' }])));
       return;
     }
-    fill(result, h('h3', { text: 'Aperçu des changements — ' + file.name }), renderChanges(data, async () => { location.hash = '#/directory'; await navigate(); }));
+    // Une seule action principale : une fois l'aperçu affiché, c'est « Valider ces changements ».
+    if (data.token) previewButton.classList.remove('primary');
+    fill(result, h('section', { class: 'card stack dir-result' }, h('h2', { text: 'Changements trouvés dans ' + file.name }),
+      renderChanges(data, async () => { location.hash = '#/directory'; await navigate(); }, () => previewButton.classList.add('primary'))));
   });
 
-  fill(container, h('div', { class: 'card stack' },
-    h('p', { text: 'Fichier Excel enregistré au format CSV (« CSV UTF-8 » ou « CSV séparateur point-virgule »). Une ligne par personne ; la colonne « Adresse e-mail » est obligatoire.' }),
-    h('div', { class: 'row' }, h('button', { type: 'button', onclick: downloadCsvTemplate, text: 'Télécharger un fichier exemple' }),
-      h('button', { type: 'button', onclick: () => download('/api/directory/export'), text: 'Exporter l\'annuaire actuel' })),
-    h('div', {}, h('label', { for: 'dir-file', text: 'Fichier à importer' }), fileInput),
-    modes, h('div', { class: 'row' }, previewButton)), h('div', { class: 'card dir-result' }, result));
-  result.append(h('p', { class: 'muted', text: 'Choisissez un fichier puis « Voir les changements » : vous pourrez tout vérifier, catégorie par catégorie, avant de valider.' }));
+  fill(main,
+    pageHeader({
+      title: 'Importer un fichier',
+      description: 'Un fichier Excel au format CSV, une ligne par personne.',
+      help: [
+        'Dans Excel : « Enregistrer sous » puis « CSV UTF-8 » ou « CSV (séparateur : point-virgule) ». La colonne « Adresse e-mail » est obligatoire ; les autres colonnes reconnues (Prénom, Nom, Fonction, Service, Téléphone, Groupes…) mettent à jour les fiches.',
+        h('p', {}, 'Pour partir de l\'annuaire actuel : ', h('button', { type: 'button', class: 'link-button', text: 'exportez-le', onclick: () => download('/api/directory/export') }), ', modifiez-le dans Excel, puis importez-le.'),
+        'Rien n\'est modifié avant votre validation : « Voir les changements » montre chaque ajout, modification ou désactivation, nom par nom. Par défaut, les personnes absentes du fichier sont conservées (« Plus d\'options » pour remplacer tout l\'annuaire).',
+      ],
+    }),
+    h('div', { class: 'dir-panel' },
+      h('section', { class: 'card stack dir-import' },
+        h('div', { class: 'field' }, h('label', { for: 'dir-file', text: 'Fichier à importer' }), fileInput,
+          h('p', { class: 'field-help' }, 'Pas encore de fichier ? ', h('button', { type: 'button', class: 'link-button', id: 'dir-csv-example', text: 'Télécharger un fichier exemple', onclick: downloadCsvTemplate }))),
+        options,
+        h('div', { class: 'row' }, previewButton)),
+      result));
 }
 
-// ---------- onglet Active Directory ----------
+// ---------- Active Directory (#/directory/ad) ----------
 
 const SECURITY = { Ldaps: 'LDAPS — connexion chiffrée (port 636, recommandé)', StartTls: 'StartTLS — chiffrement négocié (port 389)', None: 'Sans TLS (Windows : Kerberos signé et chiffré)' };
 const INTERVALS = { 0: 'Manuelle uniquement', 1: 'Toutes les heures', 2: 'Toutes les 2 heures', 4: 'Toutes les 4 heures', 6: 'Toutes les 6 heures', 12: 'Toutes les 12 heures', 24: 'Une fois par jour' };
-const OUTCOMES = { 'appliquée': 'ok', 'aucun changement': 'neutral', 'aperçu': 'neutral', 'non appliquée': 'warning', erreur: 'none' };
+const OUTCOMES = { 'appliquée': 'ok', 'aucun changement': 'neutral', 'aperçu': 'neutral', 'non appliquée': 'warning', erreur: 'danger' };
+// Réglages dépliés ou repliés : conservé quand l'écran se redessine après « Enregistrer » (pas d'une visite à l'autre).
+let adSettingsOpen = null;
 
-async function renderAd(container) {
+function changesText(e) {
+  const parts = [[e.added, 'ajout', 'ajouts'], [e.updated, 'modification', 'modifications'], [e.disabled, 'désactivation', 'désactivations']]
+    .filter(([n]) => n > 0).map(([n, one, many]) => plural(n, one, many));
+  return parts.length ? parts.join(', ') : 'aucun';
+}
+
+async function renderAd(main, { redraw = false } = {}) {
+  if (!redraw) adSettingsOpen = null;
   const r = await api('GET', '/api/directory/ad');
   const ad = r.data || {};
   const s = ad.settings || {};
-  const fieldBox = (id, label, el, help) => h('div', {}, h('label', { for: id, text: label }), el, help ? h('p', { class: 'muted small-text', text: help }) : null);
+  const fieldBox = (id, label, el, help) => h('div', { class: 'field' }, h('label', { for: id, text: label }), el, help ? h('p', { class: 'field-help', text: help }) : null);
   const text = (id, value, extra = {}) => h('input', { type: 'text', id, value: value == null ? '' : String(value), autocomplete: 'off', spellcheck: 'false', ...extra });
   const choice = (id, options, value) => h('select', { id }, Object.entries(options).map(([v, t]) => h('option', { value: v, text: t, selected: String(value) === v })));
 
@@ -957,11 +1105,11 @@ async function renderAd(container) {
   };
   const savedSettings = JSON.stringify(collect());
 
-  const feedback = h('div', { class: 'stack', 'aria-live': 'polite' });
-  const preview = h('div', { class: 'stack', 'aria-live': 'polite' });
+  const feedback = h('div', { class: 'stack', id: 'ad-feedback', 'aria-live': 'polite' });
+  const preview = h('div', { class: 'stack', id: 'ad-preview', 'aria-live': 'polite' });
   const showProblems = (data, fallback) => fill(feedback, issuesList(((data && data.problems) || [(data && data.message) || fallback]).map((m) => ({ severity: 'Error', message: m }))));
 
-  const testButton = h('button', { type: 'button', text: 'Tester la connexion' });
+  const testButton = h('button', { type: 'button', id: 'ad-test', text: 'Tester la connexion' });
   testButton.addEventListener('click', async () => {
     testButton.disabled = true;
     fill(feedback, h('p', { class: 'muted', text: 'Connexion à l\'annuaire…' }));
@@ -982,35 +1130,48 @@ async function renderAd(container) {
     if (!v.ok) { showProblems(v.data, 'Enregistrement impossible.'); return { ok: false, message: 'Réglages de l\'Active Directory non enregistrés : ' + ((v.data && v.data.message) || 'réglage invalide') + '.' }; }
     password.value = '';
     toast(v.data.adPasswordSet || auth.value === 'Windows' ? 'Réglages enregistrés.' : 'Réglages enregistrés. Saisissez le mot de passe du compte de lecture.');
-    await renderAd(container);
+    await renderAd(main, { redraw: true });
     return { ok: true };
   }
-  const saveButton = h('button', { type: 'button', class: 'primary', text: 'Enregistrer les réglages' });
+  // Une seule action principale : « Synchroniser maintenant » quand la synchronisation est activée, sinon l'enregistrement.
+  const saveButton = h('button', { type: 'button', class: s.enabled ? '' : 'primary', id: 'ad-save', text: 'Enregistrer les réglages' });
   saveButton.addEventListener('click', () => saveSettings());
   setLeaveGuard(() => (JSON.stringify(collect()) !== savedSettings || password.value ? 'Les réglages de l\'Active Directory ne sont pas enregistrés.' : null), { save: saveSettings });
 
-  const syncButton = h('button', { type: 'button', text: 'Synchroniser maintenant' });
-  syncButton.disabled = !s.enabled;
+  const syncButton = h('button', { type: 'button', class: 'primary', id: 'ad-sync', text: 'Synchroniser maintenant' });
   syncButton.addEventListener('click', async () => {
     syncButton.disabled = true;
     fill(preview, h('p', { class: 'muted', text: 'Lecture de l\'Active Directory…' }));
     const p = await api('POST', '/api/directory/ad/preview');
     syncButton.disabled = false;
     if (!p.ok) { fill(preview, issuesList([{ severity: 'Error', message: (p.data && p.data.message) || 'Synchronisation impossible.' }])); return; }
-    fill(preview, h('h3', { text: 'Aperçu de la synchronisation' }), renderChanges(p.data.preview, async () => { await renderAd(container); }));
+    if (p.data.preview && p.data.preview.token) syncButton.classList.remove('primary');
+    fill(preview, h('section', { class: 'card stack dir-result' }, h('h2', { text: 'Aperçu de la synchronisation' }),
+      renderChanges(p.data.preview, async () => { await renderAd(main, { redraw: true }); }, () => syncButton.classList.add('primary'))));
   });
 
+  // Résultat d'abord : état de la synchronisation et dernier passage ; un encadré seulement s'il y a un problème.
   const history = ad.history || [];
   const last = history[0];
-  const status = h('div', { class: 'card dir-ad-status' },
-    h('div', { class: 'row' }, h('span', { class: 'pill ' + (s.enabled ? 'ok' : 'neutral'), text: s.enabled ? 'Synchronisation activée' : 'Synchronisation désactivée' }),
-      s.enabled ? h('span', { class: 'muted', text: INTERVALS[s.syncIntervalHours || 0] }) : null,
-      h('span', { class: 'muted', text: s.auth === 'Windows' ? 'Compte Windows du service' : ad.adPasswordSet ? 'Mot de passe enregistré (protégé)' : 'Mot de passe non enregistré' })),
-    last ? h('p', { text: 'Dernière synchronisation : ' + frDateTime(last.atUtc) + ' — ' + last.outcome + (last.message ? ' : ' + last.message : '') }) : h('p', { class: 'muted', text: 'Aucune synchronisation pour l\'instant.' }));
+  const synced = state.directory.filter((x) => x.source === 'ActiveDirectory').length;
+  const sentence = (t) => (/[.!?…]$/.test(t) ? t : t + '.');
+  const lastLine = last ? sentence('Dernière synchronisation : ' + frDateTime(last.atUtc) + ' — ' + last.outcome + (last.message ? ' : ' + last.message : '')) : null;
+  const lastProblem = last && (last.outcome === 'erreur' || last.outcome === 'non appliquée');
+  const passwordMissing = s.enabled && s.auth !== 'Windows' && !ad.adPasswordSet;
+  const status = h('section', { class: 'card stack dir-ad-status', id: 'ad-status', 'aria-label': 'État de la synchronisation' },
+    s.enabled
+      ? h('p', { class: 'dir-line ok' }, icon('ok'), h('span', { text: 'Synchronisation activée — ' + INTERVALS[s.syncIntervalHours || 0].toLowerCase() + (synced ? ' · ' + plural(synced, 'personne synchronisée', 'personnes synchronisées') : '') + '.' }))
+      : h('p', { class: 'dir-line neutral' }, icon('info'), h('span', { text: s.server ? 'Synchronisation désactivée : cochez « Activer la synchronisation » dans les réglages.' : 'La synchronisation avec l\'Active Directory n\'est pas configurée.' })),
+    passwordMissing ? h('div', { class: 'warning-box' }, icon('alert'), h('p', { text: 'Mot de passe du compte de lecture non enregistré : la synchronisation ne peut pas se connecter.' })) : null,
+    lastLine ? (lastProblem ? h('div', { class: 'warning-box' }, icon('alert'), h('p', { text: lastLine })) : h('p', { class: 'muted small-text', text: lastLine })) : null);
 
-  fill(container, status,
-    h('div', { class: 'card stack' },
-      h('h2', { text: 'Connexion à l\'annuaire' }),
+  // Repliés quand la synchronisation tourne (le résultat d'abord) ; dépliés tant qu'elle n'est pas activée.
+  const open = adSettingsOpen !== null ? adSettingsOpen : !s.enabled;
+  adSettingsOpen = open;
+  const settings = h('details', { class: 'card dir-ad-settings', id: 'ad-settings', open },
+    h('summary', { class: 'dir-card-summary' }, h('span', { class: 'dir-card-summary-title', text: 'Réglages de la connexion' }),
+      s.server ? h('span', { class: 'muted dir-summary-hint', text: ' — ' + s.server }) : null),
+    h('div', { class: 'stack dir-ad-settings-body' },
       h('label', { class: 'check', for: 'ad-enabled' }, enabled, 'Activer la synchronisation avec l\'Active Directory'),
       h('div', { class: 'grid-fields' },
         fieldBox('ad-flavor', 'Type d\'annuaire', flavor),
@@ -1020,14 +1181,14 @@ async function renderAd(container) {
       h('div', { class: 'grid-fields' },
         fieldBox('ad-auth', 'Identification', auth),
         fieldBox('ad-user', 'Compte de lecture', bindUser, 'Un compte sans droit d\'écriture, réservé à cet usage.'),
-        fieldBox('ad-password', 'Mot de passe', password, 'Chiffré sur ce PC ; jamais affiché ni renvoyé.')),
+        fieldBox('ad-password', 'Mot de passe', password)),
       h('div', { class: 'grid-fields' },
-        fieldBox('ad-base', 'Racine de l\'annuaire', baseDn, 'Par exemple « DC=exemple,DC=fr ».'),
+        fieldBox('ad-base', 'Racine de l\'annuaire', baseDn),
         fieldBox('ad-ous', 'Unités d\'organisation à reprendre', ous, 'Une par ligne ; vide = toute la racine.'),
-        fieldBox('ad-group', 'Seulement les membres du groupe', requiredGroup, 'Groupes imbriqués compris.')),
+        fieldBox('ad-group', 'Seulement les membres du groupe', requiredGroup)),
       h('div', { class: 'grid-fields' },
-        fieldBox('ad-interval', 'Synchronisation automatique', interval, 'Appliquée d\'office, sauf si beaucoup de personnes seraient désactivées.'),
-        h('div', {}, h('label', { class: 'check', for: 'ad-ignore-disabled' }, ignoreDisabled, 'Ignorer les comptes désactivés dans l\'Active Directory'))),
+        fieldBox('ad-interval', 'Synchronisation automatique', interval),
+        h('div', { class: 'field dir-check-field' }, h('label', { class: 'check', for: 'ad-ignore-disabled' }, ignoreDisabled, 'Ignorer les comptes désactivés dans l\'Active Directory'))),
       h('details', {}, h('summary', { text: 'Réglages avancés : correspondance des champs, filtre, certificat' }),
         h('div', { class: 'stack dir-advanced' },
           h('p', { class: 'muted', text: 'Attribut LDAP lu pour chaque champ de la signature (vide : champ non repris de l\'annuaire, modifiable dans la console).' }),
@@ -1040,18 +1201,32 @@ async function renderAd(container) {
             fieldBox('ad-group-base', 'Emplacement des groupes', groupBase),
             fieldBox('ad-filter', 'Filtre LDAP supplémentaire', extraFilter),
             fieldBox('ad-pin', 'Empreinte SHA-256 du certificat à accepter', pin, 'Seulement si le certificat du serveur n\'est pas reconnu par Windows.')))),
-      h('div', { class: 'row' }, testButton, saveButton, syncButton),
-      feedback),
-    h('div', { class: 'card stack' }, h('h2', { text: 'Synchronisation' }),
-      h('p', { class: 'muted', text: '« Synchroniser maintenant » montre d\'abord les changements (ajouts, modifications, désactivations), consultables nominativement ; rien n\'est appliqué sans votre validation. Une personne qui quitte l\'Active Directory est désactivée, jamais supprimée.' }),
-      preview),
-    h('div', { class: 'card stack' }, h('h2', { text: 'Historique' }),
-      history.length ? h('div', { class: 'table-wrap' }, h('table', {},
-        h('thead', {}, h('tr', {}, ['Date', 'Déclenchement', 'Résultat', 'Ajouts', 'Modifications', 'Désactivations', 'Message'].map((t) => h('th', { scope: 'col', text: t })))),
-        h('tbody', {}, history.map((e) => h('tr', {},
-          h('td', { text: frDateTime(e.atUtc) }), h('td', { text: e.trigger }),
-          h('td', {}, h('span', { class: 'pill ' + (OUTCOMES[e.outcome] || 'neutral'), text: e.outcome })),
-          h('td', { text: String(e.added) }), h('td', { text: String(e.updated) }), h('td', { text: String(e.disabled) }),
-          h('td', { text: e.message || '' }))))))
-        : h('p', { class: 'empty', text: 'Aucune synchronisation pour l\'instant.' })));
+      h('div', { class: 'row' }, testButton, saveButton),
+      feedback));
+  settings.addEventListener('toggle', () => { adSettingsOpen = settings.open; });
+
+  const historyBox = h('details', { class: 'card dir-ad-history', id: 'ad-history' },
+    h('summary', { class: 'dir-card-summary' }, h('span', { class: 'dir-card-summary-title', text: 'Historique des synchronisations' }),
+      h('span', { class: 'muted dir-summary-hint', text: history.length ? ' — ' + plural(history.length, 'passage', 'passages') : ' — aucune pour l\'instant' })),
+    history.length ? h('div', { class: 'table-wrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Date', 'Résultat', 'Changements', 'Message'].map((t) => h('th', { scope: 'col', text: t })))),
+      h('tbody', {}, history.map((e) => h('tr', {},
+        h('td', {}, frDateTime(e.atUtc), h('div', { class: 'muted small-text', text: e.trigger })),
+        h('td', {}, h('span', { class: 'pill ' + (OUTCOMES[e.outcome] || 'neutral'), text: e.outcome })),
+        h('td', { text: changesText(e) }),
+        h('td', { text: e.message || '' }))))))
+      : h('p', { class: 'muted', text: 'Aucune synchronisation pour l\'instant.' }));
+
+  fill(main,
+    pageHeader({
+      title: 'Active Directory',
+      actions: s.enabled ? [syncButton] : [],
+      help: [
+        '« Synchroniser maintenant » montre d\'abord les changements (ajouts, modifications, désactivations), consultables nom par nom ; rien n\'est appliqué sans votre validation.',
+        'Une personne qui quitte l\'Active Directory est désactivée, jamais supprimée. Les champs repris de l\'Active Directory sont en lecture seule dans la console : ils se corrigent dans l\'Active Directory.',
+        'La synchronisation automatique s\'applique d\'office, sauf si beaucoup de personnes seraient désactivées : elle attend alors votre validation. « Seulement les membres du groupe » tient compte des groupes imbriqués.',
+        'Le mot de passe du compte de lecture est chiffré sur ce PC ; il n\'est jamais affiché ni renvoyé.',
+      ],
+    }),
+    h('div', { class: 'dir-panel' }, status, preview, settings, historyBox));
 }

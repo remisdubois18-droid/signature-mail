@@ -1,7 +1,9 @@
-// Parcours UX de l'annuaire (chantier UX Annuaire) : annuaire de 3 000 personnes, recherche et filtres reflétés dans
-// l'adresse, fiche de consultation (explication, aperçu, diffusion prévu / publié / postes), « Suivi indisponible »,
-// retour contextuel, formulaire (groupes, erreur à côté du champ, saisie conservée, enregistrement proposé avant de
-// publier), aperçu d'import avec 80 désactivations consultables, clavier, tablette.
+// Parcours UX de l'annuaire (chantiers UX Annuaire puis « Simple d'abord ») : annuaire de 3 000 personnes, recherche et
+// filtres reflétés dans l'adresse, menu « Plus » (importer, Active Directory, exporter) au clavier, fiche de consultation
+// (explication, aperçu, diffusion résumée en une ligne, détails prévu / publié / postes dépliés d'office en cas d'écart),
+// « Suivi indisponible », retour contextuel, formulaire (champs courants, « Plus d'informations » déplié par une erreur,
+// groupes, saisie conservée, enregistrement proposé avant de publier), aperçu d'import avec 80 désactivations
+// consultables, tablette.
 // Usage : node tests/e2e/ux-annuaire.cjs <url-console> <dossier-captures>
 const { chromium } = require('playwright');
 
@@ -48,6 +50,11 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   const agentId = 'c'.repeat(32);
   expect((await call('POST', '/api/agent/checkin', { agentId, machine: 'PC-CONSERVATOIRE-07', user: 'cmartin', officeVersion: '16.0', accounts: ['camille.martin@ville.example'], activeVersion: 0, agentVersion: '0.1.0' })).status === 200, 'Présentation du poste');
   expect((await call('POST', '/api/agent/report', { agentId, appliedVersion: 0, corrections: 0, message: 'en attente', accounts: [{ account: 'camille.martin@ville.example', appliedAddress: null, signatureName: null, status: 'Unknown', detail: '' }], agentVersion: '0.1.0', strictMode: false })).status === 200, 'Compte rendu du poste');
+  // Un poste à jour pour une autre personne du Conservatoire : sa diffusion se lit en une ligne, détails repliés.
+  const upToDate = conservatoire[0];
+  const okAgent = 'd'.repeat(32);
+  expect((await call('POST', '/api/agent/checkin', { agentId: okAgent, machine: 'PC-CONSERVATOIRE-02', user: 'agent02', officeVersion: '16.0', accounts: [upToDate], activeVersion: 1, agentVersion: '0.1.0' })).status === 200, 'Présentation du poste à jour');
+  expect((await call('POST', '/api/agent/report', { agentId: okAgent, appliedVersion: 1, corrections: 0, message: 'à jour', accounts: [{ account: upToDate, appliedAddress: upToDate, signatureName: 'Signature Manager', status: 'Installed', detail: 'signature installée' }], agentVersion: '0.1.0', strictMode: false })).status === 200, 'Compte rendu du poste à jour');
 
   const browser = await chromium.launch();
   const errors = [];
@@ -70,6 +77,26 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   await page.click('#dir-more');
   expect(await page.locator('.dir-table tbody tr').count() === 200, '« Afficher 100 de plus »');
   await page.screenshot({ path: shots + '/ux-annuaire-liste.png' });
+
+  // En-tête simplifié : un titre, « Ajouter une personne » et « Plus » ; plus d'onglets ni de paragraphe d'explication.
+  expect(await page.locator('[role="tablist"]').count() === 0, 'Plus d\'onglets sur l\'annuaire');
+  expect(await page.locator('.page-head p.muted').count() === 0, 'Pas de paragraphe d\'explication sous le titre');
+  expect(await page.locator('.dir-table thead th').count() === 3, 'Liste : trois colonnes');
+  expect(await page.locator('.dir-table tbody .pill:has-text("Active")').count() === 0, 'Pas d\'étiquette « Active » répétée sur chaque ligne');
+  // Menu « Plus » au clavier : flèche bas ouvre sur la première action, Échap referme et rend le focus au bouton.
+  await page.focus('#dir-actions');
+  await page.keyboard.press('ArrowDown');
+  expect(await page.evaluate(() => document.activeElement.id) === 'dir-menu-import', 'Menu « Plus » : focus sur « Importer un fichier »');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  expect(await page.evaluate(() => document.activeElement.id) === 'dir-menu-export', 'Menu « Plus » : flèches');
+  await page.screenshot({ path: shots + '/ux-annuaire-menu-plus.png' });
+  await page.keyboard.press('Escape');
+  expect(await page.isHidden('#dir-menu-import') && await page.evaluate(() => document.activeElement.id) === 'dir-actions', 'Échap ferme le menu');
+  // Exporter depuis le menu : le fichier est bien proposé au téléchargement.
+  await page.click('#dir-actions');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#dir-menu-export')]);
+  expect(/\.csv$/i.test(download.suggestedFilename()), 'Export depuis le menu : ' + download.suggestedFilename());
 
   // Recherche immédiate puis filtre dans le panneau, reflétés dans l'adresse.
   const t0 = Date.now();
@@ -104,12 +131,20 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   const explain = await page.textContent('#dir-explain');
   expect(explain.includes('Camille Martin reçoit la signature « Conservatoire » car Camille fait partie du groupe « Conservatoire »'), 'Explication : ' + explain);
   expect(explain.includes('est prioritaire sur « Tous les utilisateurs »'), 'Priorité expliquée');
+  // Poste en retard : la ligne « Diffusion » le dit et les détails s'ouvrent d'office.
   await page.waitForSelector('.dir-postes-table');
+  expect((await page.textContent('#dir-diffusion-line')).includes('Son poste Outlook n\'a pas encore la version 1 publiée'), 'Ligne de diffusion : ' + await page.textContent('#dir-diffusion-line'));
+  expect(await page.getAttribute('#dir-diffusion-toggle', 'aria-expanded') === 'true', 'Détails ouverts d\'office en cas d\'écart');
+  expect(await page.locator('.dir-sheet-sub .pill').count() === 0, 'Pas d\'étiquette « Active / Utilisateur » sur une fiche ordinaire');
   expect((await page.textContent('.dir-postes-table')).includes('Aucune version signalée (la version 1 est publiée)'), 'Version 0 : jamais « à jour »');
   expect((await page.textContent('#dir-diag')).includes('Version publiée n° 1'), 'Tuile « version publiée »');
   expect((await page.textContent('#dir-diag')).includes('Version 1 signalée par 0 sur 1'), 'Tuile « postes »');
   await page.waitForTimeout(300);
   await page.screenshot({ path: shots + '/ux-annuaire-fiche.png', fullPage: true });
+  // Identité compacte : société, adresse, origine… dans « Plus d'informations ».
+  expect(await page.isHidden('#dir-more-info dd'), 'Informations secondaires repliées');
+  await page.click('#dir-more-info summary');
+  expect((await page.textContent('#dir-more-info')).includes('Importée d\'un fichier'), 'Origine des données dans « Plus d\'informations »');
 
   // Lien vers l'affectation, puis retour à la fiche (contexte conservé).
   await page.click('#dir-explain a:has-text("Tous les utilisateurs")');
@@ -123,30 +158,47 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   await page.click('#dir-back-list');
   await page.waitForFunction(() => location.hash.includes('groupe=Conservatoire'));
 
-  // Lecture des postes en échec : « Suivi indisponible », jamais « aucun poste » ; « Réessayer » relit.
+  // Poste à jour : une ligne verte, détails repliés (consultables d'un clic).
+  await page.waitForSelector('.dir-table tbody tr');
+  await page.goto(base + '#/directory?personne=' + encodeURIComponent(upToDate));
+  await page.waitForSelector('#dir-diffusion-line .dir-line.ok');
+  expect((await page.textContent('#dir-diffusion-line')).includes('À jour sur son poste Outlook (version 1)'), 'Ligne verte : ' + await page.textContent('#dir-diffusion-line'));
+  expect(await page.isHidden('#dir-diag'), 'Détails repliés quand tout va bien');
+  await page.click('#dir-diffusion-toggle');
+  await page.waitForSelector('#dir-postes .dir-postes-table');
+  expect((await page.textContent('#dir-diag')).includes('Version 1 signalée par 1 sur 1'), 'Détails : version signalée');
+  await page.goto(base + '#/directory?groupe=Conservatoire');
+
+  // Lecture des postes en échec : « Suivi indisponible » visible dans la ligne, jamais « aucun poste » ; « Réessayer » relit.
   await page.waitForSelector('.dir-table a.dir-name:has-text("Camille Martin")');
   await page.route('**/api/agents', (route) => route.fulfill({ status: 500, body: 'panne' }));
   await page.click('.dir-table a.dir-name:has-text("Camille Martin")');
-  await page.waitForSelector('#dir-postes .unavailable-box', { timeout: 15000 }).catch(async (e) => {
+  await page.waitForSelector('#dir-diffusion-line .unavailable-box', { timeout: 15000 }).catch(async (e) => {
     throw new Error('Suivi indisponible non affiché (' + await page.evaluate(() => location.hash) + ') : ' + await page.textContent('main'));
   });
-  const unavailable = await page.textContent('#dir-postes');
+  const unavailable = await page.textContent('#dir-diffusion');
   expect(unavailable.includes('Suivi indisponible') && !unavailable.includes('Aucun poste'), 'Panne de lecture des postes : ' + unavailable);
   expect((await page.textContent('#dir-diag')).includes('Suivi indisponible'), 'Tuile postes : suivi indisponible');
+  expect((await page.textContent('#dir-explain')).includes('Camille Martin reçoit la signature'), 'La fiche reste lisible pendant la panne');
   await page.screenshot({ path: shots + '/ux-annuaire-suivi-indisponible.png' });
   await page.unroute('**/api/agents');
-  await page.click('#dir-postes button:has-text("Réessayer")');
+  await page.click('#dir-diffusion-line button:has-text("Réessayer")');
   await page.waitForSelector('.dir-postes-table');
 
   // Formulaire : erreur à côté du champ, saisie conservée ; « Publier » propose d'enregistrer d'abord.
   await page.click('#dir-edit');
   await page.waitForSelector('#dir-f-jobTitle');
   await page.fill('#dir-f-jobTitle', 'Professeure de piano et de solfège');
+  // Les alias sont dans « Plus d'informations » ; une erreur sur ce champ rouvre la section repliée.
+  expect(await page.isHidden('#dir-aliases'), 'Alias repliés dans « Plus d\'informations »');
+  await page.click('#dir-form-more summary');
   await page.fill('#dir-aliases', 'pas-un-alias');
+  await page.click('#dir-form-more summary');
   await page.fill('#dir-groups', 'Orch');
   await page.keyboard.press('Enter');
   await page.click('#dir-save');
   await page.waitForSelector('#dir-aliases-erreur:not([hidden])');
+  expect(await page.evaluate(() => document.activeElement.id) === 'dir-aliases', 'Focus sur le champ en erreur, section rouverte');
   expect((await page.textContent('#dir-aliases-erreur')).includes('Alias invalide'), 'Erreur à côté du champ alias');
   expect(await page.inputValue('#dir-f-jobTitle') === 'Professeure de piano et de solfège', 'Saisie conservée après une erreur');
   expect((await page.locator('.grp-chip').allTextContents()).some((t) => t.includes('Orch')), 'Groupe créé conservé');
@@ -166,11 +218,20 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   const disabled = lines.slice(3, 83).map((l) => l.split(';')[0]);
   for (const email of disabled) update.push(email + ';non');
   update.push('pas-une-adresse;oui', 'autre erreur;oui');
-  await page.goto(base + '#/directory/import');
+  // Importer : depuis le menu « Plus » de l'annuaire.
+  await page.goto(base + '#/directory');
+  await page.waitForSelector('.dir-table tbody tr');
+  await page.click('#dir-actions');
+  await page.click('#dir-menu-import');
+  await page.waitForFunction(() => location.hash === '#/directory/import');
+  await page.waitForSelector('#dir-file');
+  expect(await page.isHidden('input[name="dir-mode"][value="replace"]'), 'Mode d\'import replié dans « Plus d\'options »');
   await page.setInputFiles('#dir-file', { name: 'mise-a-jour.csv', mimeType: 'text/csv', buffer: Buffer.from('﻿' + update.join('\r\n') + '\r\n', 'utf8') });
   await page.click('button:has-text("Voir les changements")');
   await page.waitForSelector('.dir-review-filters');
   expect(await page.textContent('button.dir-counter.disabled strong') === '80', '80 désactivations');
+  expect(await page.locator('button.dir-counter.added').count() === 0, 'Compteurs vides masqués');
+  expect(await page.isVisible('#dir-apply.primary') && !(await page.getAttribute('#dir-preview', 'class')).includes('primary'), 'Une seule action principale : « Valider ces changements »');
   await page.click('.dir-review-loss button');
   await page.waitForFunction(() => document.querySelectorAll('.dir-changes tbody tr').length === 80);
   const listed = await page.locator('.dir-changes tbody tr td:nth-child(2) .muted').allTextContents();
@@ -191,12 +252,20 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   await tablet.screenshot({ path: shots + '/ux-annuaire-tablette-liste.png' });
   await tablet.goto(base + '#/directory?personne=' + encodeURIComponent('camille.martin@ville.example'));
   await tablet.waitForSelector('.dir-postes-table');
+  await tablet.click('#dir-person-actions');
+  await tablet.waitForSelector('#dir-toggle');
+  await noOverflow('menu de la fiche');
+  await tablet.keyboard.press('Escape');
   await noOverflow('fiche');
   await tablet.screenshot({ path: shots + '/ux-annuaire-tablette-fiche.png', fullPage: true });
   await tablet.click('#dir-edit');
   await tablet.waitForSelector('#dir-f-jobTitle');
+  await tablet.click('#dir-form-more summary');
   await noOverflow('formulaire');
   await tablet.screenshot({ path: shots + '/ux-annuaire-tablette-formulaire.png', fullPage: true });
+  await tablet.goto(base + '#/directory/ad');
+  await tablet.waitForSelector('#ad-server');
+  await noOverflow('Active Directory');
 
   await browser.close();
   if (errors.length) throw new Error('Erreurs dans la console du navigateur : ' + errors.join(' | '));
