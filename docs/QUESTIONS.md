@@ -1,6 +1,6 @@
 # Questions au commanditaire
 
-- **Mise à jour** : 2026-11-18 (Q-I20 tranchée).
+- **Mise à jour** : 2026-11-20 (questions Q-UX-01 à 04, Q-L1-09 modifiée).
 - Les identifiants sont **stables** : une question résolue garde son numéro et passe en « Résolues / closes ». Les nouvelles questions prennent les numéros suivants.
 - Sans réponse à une question IMPORTANTE ou NON BLOQUANTE, l'hypothèse indiquée s'applique (`docs/ASSUMPTIONS.md`).
 
@@ -18,7 +18,7 @@ Aucune ne bloque l'essai ; elles orientent les prochaines versions. Détails dan
 | Q-L1-06 | Délai d'alerte « poste sans nouvelles » | 24 h (réglable ; 72 h évite les alertes du lundi) |
 | Q-L1-07 | Alerte par e-mail au service informatique ; retrait automatique des postes non vus depuis 90 jours ? | non (écran seulement) |
 | Q-L1-08 | Icônes de réseaux sociaux fournies par le logiciel ? | non (droits sur les logos) : l'utilisateur ajoute les siennes |
-| Q-L1-09 | Quitter l'éditeur : enregistrement automatique ou question « Enregistrer ? » | enregistrement automatique (sans publier) |
+| Q-L1-09 | Quitter l'éditeur : enregistrement automatique ou question « Enregistrer ? » | **changé le 20/11** : la console demande « Enregistrer et continuer / Quitter sans enregistrer / Rester » (plus d'enregistrement silencieux) |
 | Q-L1-10 | Largeur maximale d'une bannière | 600 px |
 | Q-L1-11 | Lire directement les fichiers Excel `.xlsx` (nouvelle dépendance) ? | CSV (Excel « Enregistrer sous CSV ») |
 | Q-L1-12 | Active Directory multi-domaines, photos (`thumbnailPhoto`), Microsoft Entra ID / Google dès le lot 1 ? | un domaine, sans photo ; Entra ID et Google au lot 2 |
@@ -26,6 +26,17 @@ Aucune ne bloque l'essai ; elles orientent les prochaines versions. Détails dan
 | Q-L1-14 | Retour arrière : rétablir aussi l'annuaire de l'époque ? Durée de l'historique des versions ? | non ; pas de purge automatique |
 | Q-L1-15 | Export « Qui reçoit quoi » : CSV suffisant ou vrai `.xlsx` ? | CSV |
 | Q-L1-16 | Nom de l'organisation dans les signatures ; fuseau par défaut « France métropolitaine » ; « Tester la passerelle » dans le menu pendant le lot 1 ? | champ « Société » ; fuseau de l'ordinateur ; entrée secondaire |
+
+## Parcours UX (2026-11-20) — décisions à valider (choix actuel entre parenthèses)
+
+Aucune ne change qui reçoit quoi, l'ordre d'évaluation des affectations, les périodes, les exceptions, le verrouillage ni les droits de publication. Détails : `docs/chantiers/UX2.md` et `docs/chantiers/ux-*.md`.
+
+| N° | Question | Choix actuel |
+|---|---|---|
+| Q-UX-01 | « Publier » : la revue d'impact est-elle toujours affichée, ou peut-on la désactiver comme l'ancienne confirmation ? | toujours affichée (l'option « Demander une confirmation » des Paramètres est retirée) |
+| Q-UX-02 | Revue et vérification d'une affectation : une adresse « change de signature » quand le modèle reçu change ; un simple changement de contenu du même modèle est-il compté à part ? | revue d'impact : compté à part (« signature mise à jour ») ; formulaire d'affectation : seul le changement de modèle compte |
+| Q-UX-03 | Désactiver ou supprimer une affectation depuis la liste : enregistré après confirmation (bilan des personnes touchées), sans publier — ou passage obligé par le formulaire ? | enregistré après confirmation, sans publier |
+| Q-UX-04 | Publication pendant qu'un collègue modifie : la console refuse de publier une configuration modifiée après la vérification et actualise le bilan. Faut-il aussi un verrou « un seul administrateur à la fois » ? | pas de verrou ; bilan actualisé |
 
 ## Résolues le 2026-11-18
 

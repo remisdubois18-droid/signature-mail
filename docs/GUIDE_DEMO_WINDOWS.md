@@ -13,13 +13,12 @@ Le fichier téléchargé contient deux programmes. On les lance d'un double-clic
 
 Vous n'avez **jamais à taper votre adresse e-mail** : l'agent la lit dans votre Outlook.
 
-> **Nouveau dans cette version (lot 1, 19 novembre)** — la console a été entièrement repensée :
-> - un **tableau de bord** à l'ouverture, un menu par sections, l'état « publié / modifications non publiées » toujours visible (étape 1) ;
-> - un **éditeur de signatures** plus complet : logo à gauche et texte à droite, bannière, réseaux sociaux, lignes affichées seulement pour certaines personnes, aperçu ordinateur / téléphone (étape 2) ;
-> - un **annuaire** modifiable à la main, l'import Excel avec aperçu, et la **synchronisation Active Directory** (étape 3) ;
-> - des **règles** plus claires (exceptions, « pour qui », « pourquoi cette signature ») et le **retour arrière** d'une publication (étapes 4, 5 et 7) ;
-> - un écran **Postes** pour suivre tous les PC, avec alertes et mode strict par groupe (étape 8) ;
-> - la **console partagée** pour un client (installée une fois sur un serveur, avec identifiants) : décrite dans le guide d'installation client, pas nécessaire pour cet essai.
+> **Nouveau dans cette version (20 novembre) — parcours repensés pour le service communication :**
+> - un **tableau de bord** qui répond à trois questions : qu'est-ce qui attend d'être publié, la dernière diffusion s'est-elle bien passée, qu'est-ce qui demande mon intervention (étape 1) ;
+> - un **catalogue de modèles** qui dit qui reçoit chaque signature, une **création guidée** (points de départ) et un **éditeur** en deux volets avec aperçu toujours visible et « Annuler / Rétablir » (étape 2) ;
+> - un **annuaire** avec une **fiche de consultation** par personne : sa signature, pourquoi elle la reçoit, ses postes Outlook (étape 3) ;
+> - des **affectations** lisibles comme des phrases, un formulaire guidé qui explique qui recevra la signature et qui non, et la vérification d'une campagne à trois dates (étape 4) ;
+> - **Publier** montre d'abord le bilan (qui change de signature, qui la perd), puis le **suivi** de la publication sur les postes (étape 7).
 
 ## 1. Récupérer le fichier
 
@@ -48,53 +47,55 @@ Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une
 > **Vous aviez déjà essayé une version précédente ?** Le programme reprend vos anciennes données. Pour retrouver exactement les résultats décrits ci-dessous, fermez la fenêtre noire, supprimez le dossier `%LOCALAPPDATA%\SignatureManager\poste` (collez ce chemin dans la barre d'adresse de l'Explorateur), puis relancez.
 
 **Étape 1 — Se repérer : le tableau de bord**
-- À l'ouverture, vous arrivez sur le **tableau de bord**. En haut, une carte orange « Rien n'est encore publié ». Dessous : le nombre de personnes, de modèles, de règles et de postes à jour, les **alertes**, les **signatures temporaires** à venir et la liste **« Premiers pas »**, qui se coche toute seule au fur et à mesure.
-- Le **menu à gauche** regroupe les écrans : *Signatures* (Modèles, Règles, Qui reçoit quoi), *Personnes* (Annuaire), *Diffusion* (Postes, Publications) et *Administration* (Paramètres, Tester la passerelle).
-- En haut à droite, la **pastille** dit si tout est publié, et le bouton **Publier** envoie les signatures aux PC.
+- **À publier** : ce que vous avez modifié et pas encore envoyé aux PC, avec le bouton **Vérifier les changements**.
+- **Dernière diffusion** : la dernière version publiée, sa date, et combien de PC l'ont signalée (« Version 2 signalée par 18 postes sur 24 connus »).
+- **À traiter** : les points qui demandent une action ; chaque nombre ouvre la liste correspondante. S'il n'y a rien, une phrase le dit.
+- Le **menu à gauche** : *Signatures* (Modèles de signature, Affectations, Qui reçoit quoi), *Personnes* (Annuaire), *Diffusion* (Publications, Postes Outlook) et *Administration* (Paramètres, Tester la passerelle).
+- Quand un lien vous emmène vers un autre écran (par exemple « 3 bénéficiaires »), un bouton **« Retour : … »** apparaît en haut à gauche : il vous ramène exactement où vous étiez.
 
-**Étape 2 — Modifier une signature** (menu **Modèles**)
-1. Chaque carte montre à quoi ressemble la signature et **qui la reçoit**. Cliquez sur **Modifier** sous « Signature classique ».
-2. À droite, l'**aperçu** montre la signature exacte qui sera envoyée. Choisissez une personne dans « Pour : », et essayez les onglets **Ordinateur**, **Téléphone** et **Version texte**.
-3. À gauche, la signature est faite de **blocs**. Cliquez sur un bloc pour l'ouvrir. Pour changer l'ordre, faites glisser la poignée **⠿** (ou cliquez dessus puis utilisez les flèches du clavier). Les boutons à droite d'un bloc le **dupliquent** (⧉) ou le **suppriment** (✕) ; « Annuler la suppression » le remet.
-4. **Logo à gauche, texte à droite** : en bas, dans « Ajouter un bloc », cliquez sur **Colonnes**. Dans la colonne 1, ajoutez « Image / logo » et choisissez votre logo sur le PC ; donnez une largeur à la colonne 1 (par exemple 110). Vous pouvez faire glisser des blocs d'une colonne à l'autre.
-5. **Une ligne seulement pour certaines personnes** : ouvrez un bloc, dans « Affichage » choisissez **Afficher seulement si…** puis « Service » « vaut » « Ventes ». La console indique si le bloc est affiché ou masqué pour la personne de l'aperçu.
-6. **Bannière** et **Réseaux sociaux** : deux nouveaux blocs (image cliquable de campagne, liens vers vos pages).
-7. Cliquez sur **Enregistrer** (ou Ctrl+S). Les PC ne voient le changement qu'après **Publier**. Dans la liste des modèles : **Dupliquer**, **Renommer**, **Supprimer** (refusé, avec explication, si une règle utilise le modèle). L'onglet **Expert (HTML)** reste disponible pour modifier le code directement.
+**Étape 2 — Créer une signature** (menu **Modèles de signature**)
+1. Chaque carte montre la signature, son état (publiée, modifiée, jamais publiée) et **qui la reçoit** : cliquez sur le nombre de bénéficiaires pour voir les noms. « Plus » propose renommer, dupliquer, supprimer.
+2. **Créer un modèle** : choisissez un point de départ (institutionnelle avec logo, compacte, avec bannière, vierge), donnez un nom, **Continuer**. Rien n'est créé tant que vous n'avez pas cliqué sur **Enregistrer** : si vous fermez, aucun modèle vide n'apparaît.
+3. À gauche, la **structure** : cliquez sur un bloc (Logo, Identité, Coordonnées, Bannière…) pour ouvrir ses réglages. À droite, l'**aperçu** reste visible : choisissez « Aperçu pour… » une personne de l'annuaire ou un profil d'essai (nom long, sans téléphone, boîte partagée). Une ligne vide est masquée, et le bloc l'explique (« Ligne masquée car le mobile est vide »).
+4. **Annuler / Rétablir** (ou Ctrl+Z / Ctrl+Y) en haut. Les conditions et le HTML sont dans « Réglages avancés ».
+5. **Enregistrer** (ou Ctrl+S), puis **Affecter cette signature** pour choisir qui la reçoit. Les PC ne voient rien avant **Publier**.
 
 **Étape 3 — L'annuaire** (menu **Annuaire**)
-1. **Ajouter une personne** : remplissez l'adresse et les informations, puis « Ajouter ». Cliquez sur un nom pour le corriger ; « Désactiver » retire sa signature sans effacer sa fiche ; la croix rouge la supprime (après confirmation).
-2. **Import Excel** (onglet « Importer un fichier ») : téléchargez le fichier exemple, remplissez-le dans Excel, enregistrez-le en CSV et choisissez-le. **« Voir les changements »** montre qui sera ajouté ou modifié **sans rien changer** ; « Valider ces changements » applique. « Exporter (Excel) » donne l'annuaire actuel.
-3. **Active Directory** (onglet du même nom) : chez un client, son informaticien y remplit les réglages une fois et clique sur « Tester la connexion ». *Sur votre PC, il n'y a pas d'Active Directory : le test indiquera que le serveur est injoignable, c'est normal.*
+1. Cherchez une personne ; les autres filtres sont dans **Filtres**. Cliquez sur un nom : la **fiche** montre ses informations, l'aperçu de **sa** signature, **pourquoi** elle la reçoit (avec des liens vers le modèle et l'affectation), et ses **postes Outlook** (version appliquée, dernier retour).
+2. **Modifier les informations** ouvre le formulaire. Les groupes se choisissent dans une liste avec recherche.
+3. **Importer un fichier** : l'aperçu montre tout avant de valider ; les compteurs (ajouts, modifications, désactivations, erreurs) se cliquent pour voir les noms.
+4. **Active Directory** : chez un client uniquement. *Sur votre PC, le test indiquera que le serveur est injoignable, c'est normal.*
 
-**Étape 4 — Choisir qui reçoit quelle signature** (menu **Règles**)
-1. Les règles sont lues **de haut en bas** : la première qui concerne une personne décide ; « Tous les utilisateurs » reste en bas. Sous chaque règle, « → 2 personnes » : cliquez pour voir les noms.
-2. **Une signature pour une seule personne** : « + Ajouter une règle », « Pour qui » **Une personne** → **Emma Petit**, « Signature » **Équipe commerciale**, puis **Enregistrer les règles**.
-3. **Une exception** : sur la règle « Équipe commerciale », « Détails », choisissez « Une personne » → David Nguyen, « Ajouter l'exception » : David garde la signature normale.
-4. **Une signature temporaire** : une règle avec une **période** (date de début dans 2 jours, fin dans 4 jours). Elle s'applique et se retire toute seule aux bonnes dates, sans republier ; le tableau de bord l'affiche dans « Signatures temporaires ».
+**Étape 4 — Choisir qui reçoit quelle signature** (menu **Affectations**)
+1. Chaque ligne se lit comme une phrase : « Le groupe Ventes reçoit Équipe commerciale. », avec le nombre de bénéficiaires (cliquable) et la priorité. La première affectation de la liste qui concerne une personne décide.
+2. **Nouvelle affectation** : 1) la signature, 2) pour qui (tout le monde, un groupe, une personne), 3) une période si c'est une campagne, 4) des exceptions, 5) le nom et la priorité. À droite, la **vérification** dit combien de personnes la recevront et **pourquoi les autres non** (exception, autre affectation prioritaire, personne désactivée).
+3. Pour une campagne, **Vérifier 3 dates** montre la veille, le premier jour et le lendemain de la fin : la signature habituelle revient toute seule.
+4. Changer l'ordre (glisser, flèches ↑ ↓) : la console montre qui change de signature **avant** que vous validiez.
 
 **Étape 5 — Vérifier** (menu **Qui reçoit quoi**)
-- Tapez un nom ou choisissez une signature pour filtrer. Cliquez sur une personne : sous l'aperçu, **« Pourquoi cette signature ? »** explique quelle règle s'applique et pourquoi. « Exporter (Excel) » enregistre la liste.
+- Tapez un nom, choisissez une signature, une affectation ou une date. Cliquez sur une personne : l'aperçu et l'explication « Pourquoi cette signature ? ».
 
 **Étape 6 — Vos informations** (menu **Paramètres**)
 - Indiquez le nom de votre organisation et les **informations par défaut** (société, standard, site web, adresse) : elles complètent la signature des personnes dont la fiche est incomplète. **Enregistrer**.
 
-**Étape 7 — Publier, et revenir en arrière** (bouton **Publier**, menu **Publications**)
-1. La pastille en haut est orange (« Modifications non publiées ») et un bandeau le rappelle. Cliquez sur **Publier** : une fenêtre résume ce qui a changé ; confirmez.
-2. Menu **Publications** : chaque version dit **ce qui a changé** depuis la précédente, et « Postes par version » combien de PC l'ont reçue. **« Revenir à cette version »** republie une version précédente sous un **nouveau numéro** : rien n'est effacé, on peut revenir encore.
-3. Chaque version garde aussi son **kit passerelle** (pour le lot 2).
+**Étape 7 — Publier, suivre, revenir en arrière** (bouton **Publier**, menu **Publications**)
+1. Cliquez sur **Publier**. Si vous étiez en train de modifier quelque chose, la console propose d'abord de l'enregistrer.
+2. Le **bilan** s'affiche : ce qui a été modifié, les adresses qui **changent** de signature, celles qui vont la **perdre** (toujours visibles, nom par nom), et un exemple **avant / après**. Confirmez avec **Publier la version …**. Si un collègue a modifié quelque chose entre-temps, le bilan est actualisé avant que vous confirmiez.
+3. Vous arrivez sur le **suivi** : « Version 2 publiée aujourd'hui à 10 h 42 », puis « Version 2 signalée par … postes sur … connus » et la liste des PC qui ne l'ont pas encore signalée.
+4. Menu **Publications** : l'historique ; **« Revenir à cette version »** montre d'abord ce qui serait réappliqué avec l'annuaire d'aujourd'hui (y compris les personnes arrivées depuis), puis republie sous un **nouveau numéro**.
 
 **Étape 8 — Votre signature dans votre Outlook** (Outlook « classique » : celui qui a le menu **Fichier** en haut à gauche, comme votre Office 2019)
 
 Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (et votre logo si vous l'avez ajouté à l'étape 2), en bas de chaque nouveau message dans Outlook. Votre signature actuelle n'est **pas effacée**.
 
-1. La console est ouverte. Cliquez sur **Postes (Outlook)** dans le menu de gauche. Un encadré **« Essayer dans votre Outlook »** affiche 3 étapes ; il se met à jour tout seul.
+1. La console est ouverte. Cliquez sur **Postes Outlook** dans le menu de gauche. Un encadré **« Essayer dans votre Outlook »** affiche 3 étapes ; il se met à jour tout seul.
 2. Ouvrez le dossier où se trouve SignatureManager.exe et double-cliquez sur **SignatureManagerAgent.exe** (même avertissement Windows qu'au début : « Informations complémentaires » puis « Exécuter quand même »). Une deuxième fenêtre noire s'ouvre : **laissez-la ouverte** (vous pouvez la réduire).
    → Dans la console, l'étape 1 devient verte (« Agent connecté ») et **votre adresse e-mail apparaît toute seule**.
 3. Étape 2 de l'encadré : tapez **votre nom et prénom** (la fonction, la société et le téléphone sont facultatifs), puis cliquez sur **Installer dans mon Outlook**.
    → Une dizaine de secondes plus tard, l'encadré affiche **« Signature installée dans votre Outlook »**.
 4. **Fermez complètement Outlook, puis rouvrez-le.** Cliquez sur **Nouveau message** : votre signature est en bas. Elle est aussi utilisée quand vous répondez à un message.
 5. Facultatif — vérifier qu'elle est protégée : dans Outlook, **Fichier → Options → Courrier → Signatures**, modifiez « Signature Manager » et enregistrez. Quelques secondes plus tard, la fenêtre de l'agent indique « remise en place » : un nouveau message montre de nouveau la bonne signature.
-6. Facultatif — changer la signature : modifiez le modèle dans **Modèles** (par exemple la couleur), revenez dans **Postes (Outlook)** et cliquez de nouveau sur **Installer dans mon Outlook**, puis rouvrez Outlook.
+6. Facultatif — changer la signature : modifiez le modèle dans **Modèles de signature** (par exemple la couleur), **publiez**, revenez dans **Postes Outlook** et cliquez de nouveau sur **Installer dans mon Outlook**, puis rouvrez Outlook.
 7. Facultatif — **imposer la signature** : sous « Signature installée », cochez **Mode strict**, puis fermez et rouvrez Outlook.
    - Vos autres signatures disparaissent de la liste d'Outlook : on ne peut plus choisir l'ancienne. Elles ne sont **pas effacées** : elles sont mises de côté et reviennent quand vous décochez la case ou retirez l'agent.
    - **Contrôle à l'envoi** : la fenêtre de l'agent affiche « Contrôle à l'envoi actif ». Écrivez un message, **effacez la signature**, envoyez-vous-le : le message reçu contient la signature, et la fenêtre de l'agent indique « la signature avait été effacée, elle a été remise ». L'agent doit tourner : fenêtre ouverte, ou agent installé (point 8).
@@ -135,7 +136,7 @@ Dans `%LOCALAPPDATA%\SignatureManager\poste`. Pour **repartir de zéro** (donné
 | Rien ne s'ouvre | Vérifiez que vous avez bien extrait le zip, et non lancé le programme depuis l'intérieur du zip. |
 | Le navigateur affiche « Hôte non autorisé » | Utilisez exactement l'adresse indiquée dans la fenêtre noire (`127.0.0.1`). |
 | L'antivirus bloque le programme | Le programme n'est pas encore signé numériquement (prévu avant toute diffusion). Autorisez-le pour l'essai, ou attendez la version signée. |
-| « Corrigez d'abord ces erreurs » dans Tester la passerelle | Une règle ou un modèle contient une erreur : corrigez-la dans **Règles** ou **Modèles** (le message indique laquelle). |
+| « Corrigez d'abord ces erreurs » dans Tester la passerelle | Une règle ou un modèle contient une erreur : corrigez-la dans **Affectations** ou **Modèles de signature** (le message indique laquelle). |
 | Une version plus ancienne s'ouvre | Fermez toutes les fenêtres noires, puis relancez le nouveau fichier. |
 
 Envoyez-moi une capture d'écran et une description de ce que vous attendiez.

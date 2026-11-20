@@ -71,3 +71,11 @@ l'inscription d'un nouvel écran est permise (conflit trivial). Styles propres �
   ordinateur (1440×900) et tablette (820×1180). Mettre à jour les parcours existants touchés par le chantier.
 - Rapport `docs/chantiers/ux-<chantier>.md` : fait, décisions, points à valider (Outlook 2019, pilote), besoins hors périmètre.
 - Commits dans la branche du chantier, messages en français, avec les lignes d'attribution habituelles. Pas de push.
+
+## Bilan de la fusion (2026-11-20)
+
+- Chantiers A (annuaire), B (modèles), C (affectations) fusionnés sans conflit ; remarques intégrées au socle : retour
+  sur plusieurs niveaux et libellé de retour fourni par l'écran (A), adresse précédente lue dans l'événement de
+  navigation (C), retour gardé quand l'écran d'arrivée réécrit son adresse (B et parcours complet), ordre des
+  affectations comparé en relatif dans la revue (insérer une affectation ne « déplace » plus les autres).
+- Parcours complet `tests/e2e/ux-parcours-complet.cjs` vert ; décisions à valider : `docs/QUESTIONS.md` (Q-UX-01 à 04).
