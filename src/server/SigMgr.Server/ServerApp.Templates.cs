@@ -383,10 +383,11 @@ public sealed record TemplateUpcoming(DateOnly Date, int Persons);
 /// Utilisation réelle d'un modèle : bénéficiaires aujourd'hui (personnes actives), changements à venir (affectations
 /// temporaires), affectations qui le citent (avec leurs bénéficiaires aujourd'hui) et état par rapport à la dernière
 /// publication : « published » (identique), « modified » (modifié depuis), « new » (jamais publié) ; null si inconnu.
+/// SamplePersonId : une personne qui le reçoit (aperçu par défaut de l'éditeur), null si personne.
 /// </summary>
 public sealed record TemplateUsage(
     string Id, DateOnly Today, int Persons, IReadOnlyList<TemplateUpcoming> Upcoming, IReadOnlyList<TemplateRuleUsage> Rules,
-    string? State, long PublishedVersion);
+    string? State, long PublishedVersion, string? SamplePersonId);
 
 /// <summary>Utilisation de tous les modèles calculée en une passe (annuaire de plusieurs milliers de personnes).</summary>
 internal sealed class TemplateUsageIndex
@@ -398,6 +399,7 @@ internal sealed class TemplateUsageIndex
     private readonly Dictionary<string, int> today = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> perRule = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SignatureProfile> samples = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> sampleIds = new(StringComparer.Ordinal);
     private Dictionary<string, SignatureTemplate>? published;
     private SignatureProfile firstUser = new();
     private List<SignatureRule> rules = [];
@@ -431,6 +433,7 @@ internal sealed class TemplateUsageIndex
                 index.today[id] = index.today.GetValueOrDefault(id) + 1;
                 index.perRule[decision.RuleId] = index.perRule.GetValueOrDefault(decision.RuleId) + 1;
                 index.samples.TryAdd(id, entry.Profile);
+                index.sampleIds.TryAdd(id, entry.Person.Id);
             }
         }
 
@@ -443,6 +446,7 @@ internal sealed class TemplateUsageIndex
                 {
                     counts[id] = counts.GetValueOrDefault(id) + 1;
                     index.samples.TryAdd(id, entry.Profile);
+                    index.sampleIds.TryAdd(id, entry.Person.Id);
                 }
             }
 
@@ -482,7 +486,7 @@ internal sealed class TemplateUsageIndex
                 r.Id, r.Name.Length > 0 ? r.Name : r.Id, r.Enabled, r.Priority, r.Target.Kind.ToString(), r.Target.Value, TargetText(r.Target),
                 r.IsTemporary, r.ValidFrom, r.ValidUntil, perRule.GetValueOrDefault(r.Id)))
             .ToList();
-        return new TemplateUsage(templateId, day, now, next, used, State(templateId), publishedVersion);
+        return new TemplateUsage(templateId, day, now, next, used, State(templateId), publishedVersion, sampleIds.GetValueOrDefault(templateId));
     }
 
     private string TargetText(RuleTarget target) => target.Kind switch

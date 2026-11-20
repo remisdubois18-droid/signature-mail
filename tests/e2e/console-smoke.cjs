@@ -39,6 +39,9 @@ function png(width, height) {
   await page.waitForTimeout(900);
   const preview = await page.frameLocator('iframe.preview-frame').locator('body').innerText();
   if (!preview.includes('Votre texte')) throw new Error('Aperçu non mis à jour');
+  // Annuler l'ajout (Ctrl+Z) : rien à enregistrer, on peut quitter l'éditeur sans question (chantier UX 2).
+  await page.keyboard.press('Control+z');
+  await page.waitForSelector('#tpl-dirty', { state: 'hidden' });
 
   // Raccourci « Tester avec cette personne » depuis Qui reçoit quoi.
   await page.goto(base + '#/result'); // l'accueil est le tableau de bord (chantier admin-ux)
@@ -203,6 +206,7 @@ function png(width, height) {
   // Mode expert (HTML) sur le modèle « Boîte partagée » : HTML prérempli depuis les blocs, contenu dangereux retiré et signalé.
   await page.goto(base + '#/templates/boite-partagee');
   await page.waitForSelector('.block-card');
+  await page.click('#tpl-advanced > summary'); // le HTML est rangé dans les réglages avancés (chantier UX 2)
   await page.click('button.tab:has-text("Expert (HTML)")');
   await page.waitForFunction(() => (document.getElementById('expert-html') || {}).value && document.getElementById('expert-html').value.includes('{{displayName}}'), null, { timeout: 8000 });
   const expertHtml = await page.inputValue('#expert-html');
