@@ -4,6 +4,37 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Modifié (2026-11-20) — refonte « agir d'abord » de toute la console
+Conception et vocabulaire : `docs/chantiers/REFONTE.md` ; rapports `refonte-signatures.md`, `refonte-destinataires.md`,
+`refonte-personnes-envois.md`. Critère : ajouter une bannière de Noël, choisir destinataires et dates, vérifier et
+confirmer l'envoi sans documentation et sans les mots « modèle », « affectation », « publication ».
+- **Accueil « Que souhaitez-vous faire ? »** : Ajouter une bannière (en avant), Créer ou modifier une signature, Retirer
+  ou remplacer une image, Choisir qui reçoit une signature, recherche directe d'une personne ; « En cours » (brouillons
+  à reprendre, prêts à envoyer, programmés, en place, avec Reprendre / Envoyer / Modifier les dates / Arrêter) ;
+  « Dernier envoi » (confirmé par N PC sur M, problèmes qui ouvrent les PC concernés).
+- **Assistant « Ajouter une bannière »** continu : image montrée aussitôt sous un exemple de signature, destinataires
+  (tout le personnel, groupes, personnes, exceptions), période aux dates incluses, bilan chiffré en français courant
+  d'où l'on corrige chaque point, « Enregistrer pour plus tard » ou « Confirmer l'envoi aux PC ». **Assistant
+  « Retirer ou remplacer une image »** : image recherchée, certitude de la reconnaissance, ce qui est conservé,
+  avant / après.
+- **Une bannière s'ajoute sous la signature de chacun sans la remplacer** (signature de l'organisation ou personnelle),
+  plusieurs s'empilent ; « Chacun garde sa propre signature » distinct de « Aucune signature ».
+- **Envoi explicite et fiable** : enregistrer n'envoie jamais ; un brouillon reste hors de tout envoi, même celui d'un
+  collègue, jusqu'à ce qu'un envoi le nomme ; le bilan d'envoi montre ce que vous venez de préparer, « Cette diffusion
+  comprend aussi… » (avec l'auteur), les brouillons gardés à part, et le bouton dit ce qu'il fait (« Envoyer tous les
+  changements listés »). Contenu changé entre la relecture et la confirmation : bilan actualisé.
+- **Signatures et bannières** (catalogue en deux familles, dispositions de départ, réglages rapides : logo, coordonnées,
+  couleurs, bannière), **Destinataires et périodes** (phrases, bannières et brouillons à part, fiche de campagne avant /
+  pendant / après, Prolonger, Dupliquer, Arrêter), **Personnes et services** (fiche : signature prévue, raison,
+  coordonnées utilisées et leur source, son PC et ce qu'il faut faire ; lien direct vers un champ), **Envois aux PC**
+  (prêt à envoyer, historique, suivi en trois listes de PC), **PC équipés**, **Réglages**.
+- Serveur : couche « ajout » et brouillons dans le moteur, auteurs, révision de la liste des règles, API des bannières
+  (`/api/ajouts`, bilan, suppression), « en cours » (`/api/travaux`), actions sur une règle, suivi d'un envoi par PC ;
+  messages en mots simples. Paquet signé au même format pour les postes et la passerelle (T-86, T-87).
+- Tests : 533 tests .NET (dont brouillons à deux comptes, bannière empilée, logo remplacé jusqu'au poste) ; 14 parcours
+  Chromium, dont `refonte-parcours.cjs` (Noël repris le lendemain puis envoyé, logo remplacé, deux collègues) et
+  `refonte-personne.cjs` (signature d'une personne, PC en retard expliqué).
+
 ### Modifié (2026-11-20) — console simplifiée (« Simple d'abord »), aucune fonction retirée
 Charte commune `docs/chantiers/SIMPLE.md` (un titre court, une action principale, explications repliées dans « ? », détails dans « Détails » / « Plus d'options », menus ⋯, encadrés seulement en cas de problème) ; quatre chantiers fusionnés, rapports `simple-modeles.md`, `simple-affectations.md`, `simple-annuaire.md`.
 - **Structure** : plus de bandeau « Modifications non publiées » répété ; la pastille de l'en-tête ouvre le bilan. Menu sans intertitres ; « Tester la passerelle » rangé dans Paramètres → Outils. Fil d'Ariane seulement pour un élément ouvert.

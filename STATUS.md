@@ -1,6 +1,6 @@
 # STATUS
 
-**Dernière mise à jour : 2026-11-20 — console simplifiée (« Simple d'abord » : titres courts, une action principale par écran, explications et détails repliés, menus ⋯ ; aucune fonction retirée), complément sous la signature personnelle de chacun, corrections du premier essai (agent après remise à zéro de la console, fermeture de l'agent en mode strict). Avant : lot 1 « PC uniquement » fusionné le 2026-11-19.**
+**Dernière mise à jour : 2026-11-20 — refonte « agir d'abord » de toute la console : accueil « Que souhaitez-vous faire ? », assistant « Ajouter une bannière » de bout en bout (image, destinataires, dates, bilan, envoi confirmé), bannières ajoutées sous la signature de chacun sans la remplacer, brouillons jamais envoyés (même par un collègue), nouveaux mots (Signatures et bannières, Destinataires et périodes, Personnes et services, Envois aux PC, PC équipés, Réglages). Avant : simplification, complément sous la signature personnelle, lot 1.**
 
 ## Cadre en vigueur
 - Produit **multi-plateforme** (ADR-010) : remplissage des signatures dans les logiciels + blocage à l'envoi, ciblage **utilisateur / groupe / tous**, installé chez le client.
@@ -27,7 +27,7 @@
 | **Passerelle + Postfix 3.8.6 réel** (`tools/gateway-e2e.sh`, en CI) | 23/23 : signature, restauration, pièce jointe et S/MIME intacts, **DKIM vérifié par dkimpy** (y compris lignes de 997 à 5 000 caractères), refus sans jeton, jeton jamais délivré, passerelle arrêtée / bloquée → messages délivrés, 300 messages signés ; p50 1,7 ms / p99 5,4 ms avec DKIM |
 | **Image conteneur construite depuis le paquet** (`tools/gateway-container.sh`, en CI) | 28/28 : configuration fermée par défaut (5 refus dont relais ouvert et injection), compte de service, import, jeton, DKIM créé au démarrage, domaine étranger refusé, relance automatique du module, persistance, sonde de santé, arrêt propre, 2e instance avec secrets partagés |
 
-**Total : 518 tests automatisés (dont 8 contre OpenLDAP) + 12 parcours Chromium (dont le parcours complet « communication puis technicien ») + 51 vérifications de bout en bout (Postfix, image), 0 échec ; aucun paquet vulnérable connu.**
+**Total : 533 tests automatisés (dont 8 contre OpenLDAP) + 14 parcours Chromium (dont « Noël repris le lendemain puis envoyé », « logo remplacé », « deux collègues », « signature d'une personne et PC en retard », et le parcours complet « communication puis technicien ») + 51 vérifications de bout en bout (Postfix, image), 0 échec ; aucun paquet vulnérable connu.**
 
 Démonstration : page « Essais de la passerelle » (dix messages réels avant / après, capturés le 18/11 à travers Postfix + passerelle) publiée pour le commanditaire.
 

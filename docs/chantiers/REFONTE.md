@@ -124,3 +124,26 @@ besoins hors périmètre, captures (bloc-notes, dossier du chantier).
 Inscription d'un écran nouveau (ex. `view-campagne.js`) : le chantier exporte `renderCampagne(main, detail, params)` et
 le note dans son rapport ; le principal l'ajoute dans `app.js` et `index.html` à la fusion (dans la copie du chantier,
 l'ajouter localement pour tester est permis — ces deux lignes seront reprises telles quelles).
+
+## 7. Fusion et bilan (2026-11-20)
+
+- Fusionnés : socle serveur et coque (principal), R1 Signatures et bannières, R2 Destinataires et périodes (dont la
+  fiche de campagne `#/campagne/<id>`), R3 Personnes et services, Envois aux PC, PC équipés.
+- Suites traitées à la fusion : `GET /api/templates` donne `placement`, `removeImages`, `assets` ; « Choisir les
+  destinataires » d'une bannière ouvre l'assistant (`#/banniere?modele=`) en gardant une mise en page faite dans
+  l'éditeur ; `DELETE /api/ajouts/{id}` ; renommer une bannière renomme sa règle ; `/api/rules/summary` avec bannières ;
+  nouvelle ligne de signature placée avant « tout le personnel » ; messages serveur, alertes des PC et export en mots
+  simples ; accords et virgules des phrases ; styles des briques communes dans `ui-commun.css` (préfixe `uc-`) ;
+  conteneur propre à chaque écran (un écran quitté ne réécrit plus le suivant) ; zone d'actions stable dans l'assistant.
+- Parcours demandés, automatisés : 1. Noël préparé, navigateur fermé, repris le lendemain depuis l'accueil, date
+  modifiée, envoi confirmé, sans doublon (`refonte-parcours.cjs`) ; 2. ancien logo remplacé, texte et autres images
+  conservés (`refonte-parcours.cjs` et, jusqu'au poste, `ComplementSignatureTests`) ; 3. signature d'une personne et PC
+  en retard expliqué, correction ciblée (`refonte-personne.cjs`) ; 4. deux comptes : l'envoi d'Alice part avec le
+  changement de Bruno (signalé), le brouillon de Bruno reste intact (`refonte-parcours.cjs`, `BrouillonsEnvoiTests`).
+- Limites connues : l'heure de confirmation d'un envoi par un PC est déduite de ses 10 derniers comptes rendus ;
+  `PUT /api/rules/{id}` n'a pas de contrôle « modifiée entre-temps » ligne par ligne (l'écran relit la ligne avant
+  d'enregistrer) ; « Remplacer une image » ajoute la nouvelle image sous la signature (pas à l'emplacement exact de
+  l'ancienne).
+- À vérifier sur un vrai poste Outlook 2019 : rendu d'une bannière empilée sous la signature de l'organisation et sous une
+  signature personnelle ; retrait d'un logo réellement recopié et réenregistré par Outlook ; bannière remise par le
+  contrôle à l'envoi en mode strict ; début et fin d'une campagne appliqués par un PC resté éteint.
