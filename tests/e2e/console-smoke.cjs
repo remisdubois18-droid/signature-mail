@@ -107,18 +107,28 @@ function png(width, height) {
   await imageLoaded('iframe[title="Message reçu"]');
 
   // Étape 4 du guide : règle pour une seule personne (Emma → signature commerciale).
-  await page.goto(base + '#/rules');
-  await page.waitForSelector('tbody tr');
-  await page.click('button:has-text("+ Ajouter une règle")');
-  const index = await page.$$eval('tbody tr', (rows) => rows.findIndex((r) => (r.querySelector('input[type="text"]') || {}).value === 'Nouvelle règle'));
-  if (index < 0) throw new Error('Nouvelle règle introuvable');
-  const added = page.locator('tbody tr').nth(index);
-  await added.locator('input[type="text"]').fill('Emma — commerciale');
-  await added.locator('select').first().selectOption('User');
-  await added.locator('select').nth(1).selectOption('emma.petit@exemple.fr');
-  await added.locator('select[aria-label="Signature"]').selectOption('t:commercial');
-  await page.click('button:has-text("Enregistrer les règles")');
-  await page.waitForSelector('text=Règles enregistrées.');
+  // (écran « Affectations » : formulaire guidé — signature, population, période, nom.)
+  const newAssignment = async ({ name, person, group, from, until }) => {
+    await page.goto(base + '#/rules');
+    await page.waitForSelector('#assign-list .assign-row');
+    await page.click('#rule-new');
+    await page.waitForSelector('#step-sig');
+    await page.check('input[name="rule-signature"][value="t:commercial"]');
+    await page.check(person ? '#target-User' : '#target-Group');
+    await page.fill('#target-search', person || group);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#target-selected');
+    if (from) {
+      await page.check('#period-period');
+      await page.fill('#rule-from', from);
+      await page.fill('#rule-until', until);
+    }
+    await page.fill('#rule-name', name);
+    await page.click('#rule-save');
+    await page.waitForSelector('#assign-list .assign-row.recent:has-text("' + name + '")');
+  };
+  await newAssignment({ name: 'Emma — commerciale', person: 'emma.petit' });
   await page.goto(base + '#/simulator');
   await page.selectOption('#sim-sender', 'emma.petit@exemple.fr');
   await page.waitForFunction(() => {
@@ -128,18 +138,7 @@ function png(width, height) {
 
   // Signature temporaire : règle « Salon » (groupe Communication → signature commerciale), dans 2 à 4 jours.
   const iso = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-  await page.goto(base + '#/rules');
-  await page.waitForSelector('tbody tr');
-  await page.click('button:has-text("+ Ajouter une règle")');
-  const salonIndex = await page.$$eval('tbody tr', (rows) => rows.findIndex((r) => (r.querySelector('input[type="text"]') || {}).value === 'Nouvelle règle'));
-  const salon = page.locator('tbody tr').nth(salonIndex);
-  await salon.locator('input[type="text"]').fill('Salon');
-  await salon.locator('select').nth(1).selectOption('Communication');
-  await salon.locator('select[aria-label="Signature"]').selectOption('t:commercial');
-  await salon.locator('input[aria-label="Début de la période"]').fill(iso(2));
-  await salon.locator('input[aria-label="Fin de la période"]').fill(iso(4));
-  await page.click('button:has-text("Enregistrer les règles")');
-  await page.waitForSelector('text=Règles enregistrées.');
+  await newAssignment({ name: 'Salon', group: 'Communication', from: iso(2), until: iso(4) });
   await page.goto(base + '#/result');
   await page.waitForSelector('text=Signatures temporaires : changements le');
   await page.locator('a.date-link').first().click();
@@ -161,7 +160,7 @@ function png(width, height) {
   }, null, { timeout: 8000 });
 
   await page.goto(base + '#/rules');
-  await page.waitForSelector('tbody tr');
+  await page.waitForSelector('#assign-list .assign-row');
   await page.click('#publish-button');
   await page.click('#review-publish'); // revue d'impact avant publication
   await page.waitForSelector('#publication-summary >> text=Version 1 publiée', { timeout: 8000 });

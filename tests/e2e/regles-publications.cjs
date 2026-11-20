@@ -1,4 +1,4 @@
-// Parcours « Règles et publications » dans Chromium (Playwright requis).
+// Parcours « Affectations (règles) et publications » dans Chromium (Playwright requis).
 // Usage : node tests/e2e/regles-publications.cjs http://127.0.0.1:5092/ <dossier captures>
 // Console neuve (données de démonstration) : règles (ordre, exceptions, dupliquer, pour qui), qui reçoit quoi
 // (recherche, filtres, export, pourquoi), publications (historique, changements, postes, retour arrière).
@@ -18,55 +18,65 @@ const fail = (message) => { throw new Error(message); };
     const text = await r.text();
     return { status: r.status, text, json: () => JSON.parse(text) };
   };
-  const names = () => page.$$eval('.rules-table tbody tr', (rows) => rows.map((r) => r.querySelector('input[type="text"]').value));
+  const names = () => page.$$eval('#assign-list .assign-row', (rows) => rows.map((r) => r.querySelector('.assign-name').textContent));
   const row = async (name) => {
     const index = (await names()).indexOf(name);
-    if (index < 0) fail('Règle introuvable : ' + name);
-    return page.locator('.rules-table tbody tr').nth(index);
+    if (index < 0) fail('Affectation introuvable : ' + name);
+    return page.locator('#assign-list .assign-row').nth(index);
   };
 
-  // ---------- Règles ----------
+  // ---------- Affectations (anciennement « Règles ») : liste lisible, formulaire guidé ----------
   await page.goto(base + '#/rules');
-  await page.waitForSelector('text=Comment l\'ordre des règles fonctionne');
+  await page.waitForSelector('#assign-list .assign-row');
   const initial = await names();
   if (initial.join('|') !== 'Comptes techniques : aucune signature|Boîtes partagées|Équipe commerciale|Tous les utilisateurs') fail('Ordre initial inattendu : ' + initial);
-  // « Pour qui » : nombre de personnes calculé pour chaque règle.
+  await page.waitForSelector('#assign-list .assign-row:has-text("Le groupe Ventes reçoit Équipe commerciale.")');
+  // Bénéficiaires calculés pour chaque affectation.
   await page.waitForFunction(() => {
-    const r = [...document.querySelectorAll('.rules-table tbody tr')].find((tr) => tr.querySelector('input[type="text"]').value === 'Équipe commerciale');
-    return r && r.querySelector('.rule-who') && r.querySelector('.rule-who').textContent === '→ 2 personnes';
+    const r = [...document.querySelectorAll('#assign-list .assign-row')].find((li) => li.querySelector('.assign-name').textContent === 'Équipe commerciale');
+    return r && r.querySelector('.assign-who') && r.querySelector('.assign-who').textContent === '2 bénéficiaires';
   }, null, { timeout: 8000 });
 
-  // Détails : exception (David exclu de l'équipe commerciale), « pour qui » mis à jour avant même d'enregistrer.
-  await (await row('Équipe commerciale')).locator('button:has-text("Détails")').click();
-  await page.waitForSelector('#rule-detail:not([hidden]) >> text=Reçoivent cette signature : 2');
-  await page.selectOption('#exclusion-kind', 'User');
-  await page.selectOption('#exclusion-value', 'david.nguyen@exemple.fr');
-  await page.click('#exclusion-add');
-  await page.waitForSelector('#rule-detail >> text=Exclues par une exception : 1', { timeout: 8000 });
-  await page.waitForSelector('#rule-detail >> text=Reçoivent cette signature : 1');
-  if (!(await page.isVisible('#rule-detail li:has-text("David Nguyen")'))) fail('David devrait figurer parmi les exclus');
+  // Modifier : exception (David exclu de l'équipe commerciale), vérification mise à jour avant même d'enregistrer.
+  await (await row('Équipe commerciale')).locator('a:has-text("Modifier")').click();
+  await page.waitForSelector('#check-applied >> text=2');
+  await page.fill('#exclusion-search', 'david');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#exclusion-list >> text=David Nguyen');
+  await page.waitForSelector('#check-gap >> text=David Nguyen');
+  await page.waitForSelector('#check-gap >> text=exclu(e) par une exception');
+  await page.waitForFunction(() => document.querySelector('#check-applied strong') && document.querySelector('#check-applied strong').textContent === '1');
   await page.screenshot({ path: shots + '/regles-details-exceptions.png', fullPage: true });
+  await page.click('#rule-save');
+  await page.waitForSelector('#assign-list .assign-row.recent');
 
-  // Ordre au clavier : « Équipe commerciale » remonte d'un cran (poignée + flèche haut).
+  // Ordre au clavier : « Équipe commerciale » remonte d'un cran (poignée + flèche haut), puis validation après bilan.
   await (await row('Équipe commerciale')).locator('.drag-handle').focus();
   await page.keyboard.press('ArrowUp');
-  await page.waitForSelector('#rules-live:has-text("déplacée en position 2")');
+  await page.waitForSelector('#rules-live:has-text("priorité 2")');
   if ((await names())[1] !== 'Équipe commerciale') fail('Déplacement clavier non appliqué : ' + (await names()));
-  const focused = await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('drag-handle') && document.activeElement.closest('tr').querySelector('input[type="text"]').value);
-  if (focused !== 'Équipe commerciale') fail('Le focus doit suivre la règle déplacée');
+  const focused = await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('drag-handle') && document.activeElement.closest('li').querySelector('.assign-name').textContent);
+  if (focused !== 'Équipe commerciale') fail('Le focus doit suivre l\'affectation déplacée');
+  await page.waitForSelector('#order-panel:not([hidden]) >> text=Personne ne change de signature');
 
   // Ordre à la souris : glisser « Boîtes partagées » tout en haut.
-  await (await row('Boîtes partagées')).locator('.drag-handle').dragTo(page.locator('.rules-table tbody tr').first());
-  await page.waitForFunction(() => document.querySelector('.rules-table tbody tr input[type="text"]').value === 'Boîtes partagées', null, { timeout: 5000 });
+  await (await row('Boîtes partagées')).locator('.drag-handle').dragTo(page.locator('#assign-list .assign-row').first());
+  await page.waitForFunction(() => document.querySelector('#assign-list .assign-row .assign-name').textContent === 'Boîtes partagées', null, { timeout: 5000 });
+  await page.waitForSelector('#order-validate:not([disabled])');
+  await page.click('#order-validate');
+  await page.waitForSelector('#order-panel[hidden]', { state: 'attached' });
 
-  // Dupliquer, désactiver la copie.
-  await (await row('Équipe commerciale')).locator('button:has-text("Dupliquer")').click();
-  await page.waitForFunction(() => [...document.querySelectorAll('.rules-table tbody tr input[type="text"]')].some((i) => i.value === 'Équipe commerciale (copie)'));
-  await (await row('Équipe commerciale (copie)')).locator('input[aria-label="Règle active"]').uncheck();
-  await page.waitForFunction(() => [...document.querySelectorAll('.rules-table tbody tr')].some((tr) => tr.querySelector('input[type="text"]').value === 'Équipe commerciale (copie)' && tr.innerText.includes('Désactivée')));
+  // Dupliquer (menu secondaire) : formulaire prérempli, copie désactivée dans les réglages avancés.
+  await (await row('Équipe commerciale')).locator('.more-menu summary').click();
+  await page.click('.more-menu[open] button:has-text("Dupliquer")');
+  await page.waitForSelector('h1:has-text("Nouvelle affectation")');
+  if ((await page.inputValue('#rule-name')) !== 'Équipe commerciale (copie)') fail('Copie mal préremplie');
+  await page.click('details.advanced summary');
+  await page.uncheck('#rule-enabled');
+  await page.click('#rule-save');
+  await page.waitForSelector('#assign-list .assign-row.state-disabled:has-text("Équipe commerciale (copie)")');
 
-  await page.click('button:has-text("Enregistrer les règles")');
-  await page.waitForSelector('text=Règles enregistrées.');
   const saved = (await call('GET', '/api/rules')).json().rules;
   const order = saved.sort((a, b) => a.priority - b.priority).map((r) => r.name);
   if (order.join('|') !== 'Boîtes partagées|Comptes techniques : aucune signature|Équipe commerciale|Équipe commerciale (copie)|Tous les utilisateurs') fail('Ordre enregistré inattendu : ' + order);
@@ -75,7 +85,7 @@ const fail = (message) => { throw new Error(message); };
   const copy = saved.find((r) => r.name === 'Équipe commerciale (copie)');
   if (!copy || copy.enabled !== false || copy.id === 'ventes' || !copy.id) fail('Copie mal enregistrée');
   await page.reload();
-  await page.waitForSelector('.rules-table tbody tr');
+  await page.waitForSelector('#assign-list .assign-row');
   if ((await names())[0] !== 'Boîtes partagées') fail('Ordre perdu après rechargement');
   await page.screenshot({ path: shots + '/regles.png', fullPage: true });
 

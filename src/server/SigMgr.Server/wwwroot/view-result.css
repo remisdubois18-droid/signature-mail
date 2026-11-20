@@ -6,8 +6,13 @@
 .why-summary { margin: 8px 0; font-weight: 600; }
 .why-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 .why-step.applied { color: var(--success); }
-.why-step.applied strong::after { content: " ✓"; }
 .why-step.excluded { color: var(--warning); }
 .why-step.skipped { color: var(--muted); }
 /* Petit écran : la colonne du tableau ne doit pas élargir la page (le tableau défile dans son cadre). */
 @media (max-width: 900px) { .result-layout { grid-template-columns: minmax(0, 1fr); } }
+.result-date { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.result-person { font-weight: 700; }
+.why-links { margin: 0 0 8px; }
+.why-rule { font-weight: 700; }
+.why-step.applied .why-rule::after { content: " ✓"; }
+#result-more { justify-self: start; }
