@@ -1,6 +1,6 @@
 import {
   h, api, frDate, notify, issuesList, refreshStatus, navigate, momentText, lastContactText, unavailable, contextLink,
-  publishNow, icon, pageHeader, badge, state, partsText,
+  publishNow, icon, pageHeader, badge, state, partsText, helpTip,
 } from './core.js';
 import { impactView } from './view-publish.js';
 
@@ -108,10 +108,10 @@ function fleetCard(version, isLatest, intro = () => null) {
       meter(on, fleet.agents.length, on + ' postes sur ' + fleet.agents.length + ' ont signalé la version ' + version),
       late.length
         ? h('div', {}, h('h3', { text: plural(late.length, 'poste n\'a pas encore signalé', 'postes n\'ont pas encore signalé') + ' la version ' + version }),
-          h('ul', { class: 'fleet-late' }, rows),
-          h('p', { class: 'muted small-text', text: 'Un poste allumé applique la nouvelle version en quelques minutes ; un poste éteint l\'appliquera à son prochain démarrage.' }))
-        : h('div', { class: 'ok-box', text: isLatest ? 'Tous les postes connus ont signalé cette version.' : 'Tous les postes connus ont signalé cette version ou une plus récente.' }),
-      h('p', { class: 'muted small-text', text: 'Compteurs en postes (PC). Un poste peut porter plusieurs comptes Outlook, et une personne utiliser plusieurs postes.' }));
+          h('ul', { class: 'fleet-late' }, rows))
+        : h('p', { class: 'ok-line', text: isLatest ? '✓ Tous les postes connus ont signalé cette version.' : '✓ Tous les postes connus ont signalé cette version ou une plus récente.' }),
+      helpTip(['Un poste allumé applique la nouvelle version en quelques minutes ; un poste éteint l\'appliquera à son prochain démarrage.',
+        'Les nombres comptent des PC : un poste peut porter plusieurs comptes Outlook, et une personne utiliser plusieurs postes.'], { label: 'Comment lire ce suivi ?' }));
   };
   draw();
   box.refresh = draw;
@@ -137,18 +137,16 @@ async function renderFollowUp(main, version) {
   const withSignature = p.addresses - p.withoutSignature;
   const fleet = fleetCard(version, isLatest);
   main.replaceChildren(
-    pageHeader({ title: 'Suivi de la version ' + version, description: 'Ce que la console a publié, puis ce que les postes Outlook ont signalé.' }),
+    pageHeader({ title: 'Suivi de la version ' + version }),
     h('section', { class: 'card stack', id: 'publication-summary', 'aria-labelledby': 'pub-summary-title' },
       h('h2', { id: 'pub-summary-title' }, 'Version ' + version + ' publiée ' + momentText(p.publishedAtUtc).replace(/^le /, 'le ') + ' ',
         isLatest ? badge('En place', 'ok') : badge('Remplacée', 'neutral')),
       p.restoredFromVersion ? h('p', { text: 'Retour au contenu de la version ' + p.restoredFromVersion + '.' }) : null,
       !isLatest && newer ? h('p', {}, 'Remplacée par la ', h('a', { href: '#/publications/' + newer.version, text: 'version ' + newer.version }), ' publiée ' + momentText(newer.publishedAtUtc) + '.') : null,
-      h('dl', { class: 'pub-numbers' },
-        h('div', {}, h('dt', { text: 'Adresses d\'envoi' }), h('dd', { text: String(p.addresses) })),
-        h('div', {}, h('dt', { text: 'Avec signature' }), h('dd', { text: String(withSignature) })),
-        h('div', {}, h('dt', { text: 'Sans signature' }), h('dd', {}, p.withoutSignature ? contextLink({ href: '#/result/template:none', text: String(p.withoutSignature) }) : '0')),
-        h('div', {}, h('dt', { text: 'Changements programmés' }), h('dd', { text: (p.scheduledChanges || []).length ? p.scheduledChanges.map(frDate).join(', ') : 'aucun' }))),
-      h('details', { class: 'pub-changes', open: true },
+      h('p', { class: 'small-text' }, plural(withSignature, 'adresse avec signature', 'adresses avec signature'),
+        p.withoutSignature ? [' · ', contextLink({ href: '#/result/template:none', text: p.withoutSignature + ' sans signature' })] : null,
+        (p.scheduledChanges || []).length ? ' · campagne : changements le ' + p.scheduledChanges.map(frDate).join(', ') : null),
+      h('details', { class: 'pub-changes' },
         h('summary', { text: 'Ce qui a changé' + (p.changes && p.changes.comparedToVersion ? ' depuis la version ' + p.changes.comparedToVersion : '') }),
         changesView(p.changes, p.version))),
     fleet,
@@ -232,47 +230,64 @@ export async function renderPublications(main, detail) {
   const latest = items.length ? items[0].version : 0;
   const review = reviewRes.ok ? reviewRes.data : null;
 
-  // À publier.
-  const pending = h('section', { class: 'card stack', id: 'pending-changes', 'aria-labelledby': 'pending-title' }, h('h2', { id: 'pending-title', text: 'À publier' }));
+  // À publier : une phrase et le bouton.
+  const pending = h('section', { class: 'card pub-line', id: 'pending-changes', 'aria-labelledby': 'pending-title' }, h('h2', { id: 'pending-title', class: 'visually-hidden', text: 'À publier' }));
   if (!review) {
     pending.append(unavailable({ title: 'Bilan indisponible', text: 'la console n\'a pas pu calculer les changements.', onRetry: () => navigate() }));
   } else {
     const a = review.addresses;
-    if (!review.canPublish) pending.append(h('div', { class: 'error-box' }, h('p', { text: 'Des erreurs empêchent de publier.' })));
-    if (!latest) pending.append(h('p', { text: 'Rien n\'a encore été publié : la première publication enverra les signatures à ' + (a ? plural(a.withSignature, 'adresse', 'adresses') : 'toutes les adresses') + '.' }));
-    else if (review.hasUnpublishedChanges === false) pending.append(h('div', { class: 'ok-box', text: 'Tout est publié : la version ' + latest + ' correspond à la configuration enregistrée.' }));
+    const verify = h('button', { type: 'button', class: 'primary', id: 'pending-review', onclick: () => publishNow() }, icon('publish'), h('span', { text: 'Vérifier les changements' }));
+    let text;
+    if (!review.canPublish) text = 'Des erreurs empêchent de publier.';
+    else if (!latest) text = 'Rien n\'a encore été publié : la première publication enverra les signatures à ' + (a ? plural(a.withSignature, 'adresse', 'adresses') : 'toutes les adresses') + '.';
+    else if (review.hasUnpublishedChanges === false) text = 'Tout est publié : la version ' + latest + ' correspond à la configuration enregistrée.';
     else {
-      pending.append(h('p', { text: 'Modifié depuis la version ' + latest + ' : ' + (partsText(review.unpublishedParts) || 'la configuration') + '.' }));
-      if (a) pending.append(h('p', { class: 'small-text' }, [a.losingCount ? h('strong', { class: 'danger-text', text: plural(a.losingCount, 'adresse va perdre', 'adresses vont perdre') + ' sa signature' }) : null,
+      const impact = a ? [a.losingCount ? plural(a.losingCount, 'adresse va perdre', 'adresses vont perdre') + ' sa signature' : null,
         a.changedCount ? plural(a.changedCount, 'adresse change', 'adresses changent') + ' de signature' : null,
-        a.gainingCount ? plural(a.gainingCount, 'adresse reçoit', 'adresses reçoivent') + ' une signature' : null].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]))));
-      if (a && !a.losingCount && !a.changedCount && !a.gainingCount) pending.append(h('p', { class: 'small-text muted', text: 'Aucune adresse ne change de signature.' }));
+        a.gainingCount ? plural(a.gainingCount, 'adresse reçoit', 'adresses reçoivent') + ' une signature' : null].filter(Boolean) : [];
+      text = 'Modifié depuis la version ' + latest + ' : ' + (partsText(review.unpublishedParts) || 'la configuration') + (impact.length ? ' (' + impact.join(', ') + ').' : ' (aucune adresse ne change de signature).');
     }
-    pending.append(h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'pending-review', onclick: () => publishNow() }, icon('publish'), h('span', { text: 'Vérifier les changements' }))));
+    pending.append(h('p', { class: (!review.canPublish ? 'danger-text ' : '') + 'pub-line-text', text }));
+    if (!(review.hasUnpublishedChanges === false && latest)) pending.append(verify);
   }
 
-  // Dernière diffusion.
-  const lastCard = latest ? fleetCard(latest, true, () => h('p', {}, h('strong', { text: 'Version ' + latest + ' publiée ' + momentText(items[0].publishedAtUtc) }), ' · ', h('a', { href: '#/publications/' + latest, text: 'Suivre cette publication' }))) : null;
+  // Dernière diffusion : une ligne, le détail est dans le suivi.
+  let lastLine = null;
+  if (latest) {
+    lastLine = h('section', { class: 'card pub-line', id: 'publication-last', 'aria-label': 'Dernière diffusion' }, h('p', { class: 'pub-line-text' }, h('strong', { text: 'Version ' + latest + ' publiée ' + momentText(items[0].publishedAtUtc) }), h('span', { class: 'muted', id: 'publication-last-fleet', text: ' · lecture des postes…' })),
+      h('a', { class: 'button-link', href: '#/publications/' + latest, text: 'Suivre cette publication' }));
+    readFleet().then((fleet) => {
+      const target = document.getElementById('publication-last-fleet');
+      if (!target) return;
+      if (!fleet.ok) { target.textContent = ' · suivi des postes indisponible'; return; }
+      const on = fleet.agents.filter((x) => x.appliedVersion >= latest).length;
+      target.textContent = fleet.agents.length ? ' · signalée par ' + on + ' poste' + (on > 1 ? 's' : '') + ' sur ' + plural(fleet.agents.length, 'connu', 'connus') : ' · aucun poste n\'a encore contacté la console';
+    });
+  }
 
+  // Historique : une ligne par version ; actions rares dans « ⋯ » ; ce qui a changé replié.
   const entry = (p) => {
     const isLatest = p.version === latest;
-    return h('article', { class: 'card pub-entry' + (isLatest ? ' current' : ''), id: 'publication-' + p.version, 'aria-labelledby': 'pub-title-' + p.version },
+    const more = h('details', { class: 'row-menu' }, h('summary', { 'aria-label': 'Plus d\'actions pour la version ' + p.version, title: 'Plus d\'actions', text: '⋯' }),
+      h('div', { class: 'row-menu-list' },
+        isLatest ? null : h('button', { type: 'button', class: 'restore-button', text: 'Revenir à cette version', disabled: !p.canRestore || undefined, title: p.canRestore ? null : 'Version publiée avant l\'historique détaillé : retour impossible.', onclick: () => { more.open = false; openRestore(p); } }),
+        h('a', { class: 'button-link subtle', href: '/api/publications/' + p.version + '/kit', download: 'sigmgr-kit-passerelle-v' + p.version + '.zip', text: 'Télécharger le kit passerelle' })));
+    return h('article', { class: 'pub-entry' + (isLatest ? ' current' : ''), id: 'publication-' + p.version, 'aria-labelledby': 'pub-title-' + p.version },
       h('div', { class: 'pub-head' },
         h('h3', { id: 'pub-title-' + p.version }, h('a', { href: '#/publications/' + p.version, text: 'Version ' + p.version })),
         isLatest ? badge('En place', 'ok') : null,
         p.restoredFromVersion ? badge('Retour à la version ' + p.restoredFromVersion, 'warning') : null,
-        h('span', { class: 'muted small-text', text: 'publiée ' + momentText(p.publishedAtUtc) + ' · ' + plural(p.addresses, 'adresse', 'adresses') + ', dont ' + (p.addresses - p.withoutSignature) + ' avec signature' })),
-      h('details', { class: 'pub-changes' }, h('summary', { text: 'Ce qui a changé' + (p.changes && p.changes.comparedToVersion ? ' depuis la version ' + p.changes.comparedToVersion : '') }), changesView(p.changes, p.version)),
-      h('div', { class: 'row pub-actions' },
-        h('a', { class: 'button-link', href: '#/publications/' + p.version, text: 'Suivi' }),
-        isLatest ? null : h('button', { type: 'button', class: 'restore-button', text: 'Revenir à cette version', disabled: !p.canRestore || undefined, title: p.canRestore ? null : 'Version publiée avant l\'historique détaillé : retour impossible.', onclick: () => openRestore(p) }),
-        h('a', { class: 'button-link subtle', href: '/api/publications/' + p.version + '/kit', download: 'sigmgr-kit-passerelle-v' + p.version + '.zip', text: 'Kit passerelle' })));
+        h('span', { class: 'muted small-text pub-when', text: 'publiée ' + momentText(p.publishedAtUtc) }),
+        h('span', { class: 'pub-actions' }, h('a', { class: 'button-link small', href: '#/publications/' + p.version, text: 'Suivi' }), more)),
+      h('details', { class: 'pub-changes' }, h('summary', { text: 'Ce qui a changé' + (p.changes && p.changes.comparedToVersion ? ' depuis la version ' + p.changes.comparedToVersion : '') }), changesView(p.changes, p.version)));
   };
 
-  main.replaceChildren(
-    pageHeader({ title: 'Publications', description: 'Chaque publication est une version signée de toutes les signatures. Les postes Outlook appliquent la dernière version publiée ; « Revenir à cette version » republie une ancienne version sous un nouveau numéro.' }),
-    h('div', { class: 'grid-2 pub-overview' }, pending, lastCard || h('section', { class: 'card stack' }, h('h2', { text: 'Dernière diffusion' }), h('p', { class: 'muted', text: 'Aucune publication pour l\'instant.' }))),
+  // replaceChildren écrirait « null » : les parties absentes sont filtrées.
+  main.replaceChildren(...[
+    pageHeader({ title: 'Publications', description: 'Les versions envoyées aux postes Outlook.', help: ['Chaque publication est une version signée de toutes les signatures ; les postes appliquent la dernière.', '« Revenir à cette version » (menu ⋯ d\'une version) republie une ancienne version sous un nouveau numéro, après un bilan.'] }),
+    pending,
+    lastLine,
     items.length
-      ? h('div', { class: 'stack pub-history', id: 'publication-history' }, h('h2', { text: 'Historique' }), items.map(entry))
-      : h('p', { class: 'empty', text: 'Aucune publication pour l\'instant. Cliquez sur « Vérifier les changements » puis publiez.' }));
+      ? h('section', { class: 'card pub-history', id: 'publication-history', 'aria-labelledby': 'pub-history-title' }, h('h2', { id: 'pub-history-title', text: 'Historique' }), items.map(entry))
+      : null].filter(Boolean));
 }

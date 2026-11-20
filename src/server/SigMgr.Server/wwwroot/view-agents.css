@@ -63,3 +63,7 @@
 .diag-conclusion.warning { background: var(--warning-soft); color: var(--warning); }
 .diag-conclusion.neutral { background: var(--surface-2); color: var(--text); }
 @media (max-width: 700px) { .diag-lines li { grid-template-columns: 1fr; gap: 0; } }
+/* Simplification : ligne de synthèse, parties repliées de la fiche */
+.fleet-summary { margin: 0; font-weight: 600; }
+.fold-card > summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+.fold-card[open] > summary { margin-bottom: 10px; }

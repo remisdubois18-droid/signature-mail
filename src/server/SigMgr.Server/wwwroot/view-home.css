@@ -116,3 +116,9 @@ body[data-view="home"] .unpublished-banner { display: none !important; }
 @media (max-width: 900px) { .home-questions, .home-grid { grid-template-columns: minmax(0, 1fr); } }
 .home-impact-link { text-align: left; color: inherit; }
 .home-impact li.danger .home-impact-link { color: var(--danger); }
+/* Simplification : les trois questions côte à côte */
+.home-questions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.home-actions { margin-bottom: 0; }
+.home-lead { font-size: 16px; }
+.home-more > summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 6px; }
+@media (max-width: 1100px) { .home-questions { grid-template-columns: minmax(0, 1fr); } }

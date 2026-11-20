@@ -36,3 +36,18 @@
 .danger-text { color: var(--danger); }
 .back-link-inline { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 700px) { .fleet-late-item { grid-template-columns: 1fr; } }
+/* Simplification : lignes « à publier » et « dernière diffusion », historique compact, menu « ⋯ » */
+.pub-line { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.pub-line-text { margin: 0; flex: 1; min-width: 260px; }
+.pub-history { margin-top: 8px; }
+.pub-history .pub-entry { padding: 10px 0; border-top: 1px solid var(--border); display: grid; gap: 4px; }
+.pub-history .pub-entry:first-of-type { border-top: 0; }
+.pub-history .pub-entry.current { border-left: 0; }
+.pub-head .pub-when { flex: 1; }
+.pub-actions { display: inline-flex; align-items: center; gap: 6px; }
+.row-menu { position: relative; }
+.row-menu > summary { list-style: none; cursor: pointer; padding: 2px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-weight: 700; }
+.row-menu > summary::-webkit-details-marker { display: none; }
+.row-menu[open] > .row-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); padding: 6px; display: grid; gap: 4px; min-width: 240px; }
+.ok-line { margin: 0; color: var(--success); font-weight: 600; }
+.pub-changes > summary { cursor: pointer; font-size: 13px; color: var(--muted); }

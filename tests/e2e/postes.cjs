@@ -50,7 +50,7 @@ const fs = require('fs');
 
   // Mode strict imposé au groupe « Direction » ; le poste de direction signale un contrôle à l'envoi impossible.
   await page.goto(base + '#/agents');
-  await page.waitForSelector('#fleet-alerts');
+  await page.waitForSelector('#fleet-summary');
   await page.click('#fleet-settings > summary');
   await page.fill('#stale-hours', '48');
   await page.selectOption('#strict-group-add', 'Direction');
@@ -116,6 +116,8 @@ const fs = require('fs');
   await page.click('a.fleet-link:has-text("PC-ACCUEIL")');
   await page.waitForSelector('h1:has-text("PC-ACCUEIL — accueil")');
   await page.waitForSelector('#agent-alerts');
+  await page.waitForSelector('#agent-diagnostic');
+  await page.click('#agent-historique > summary'); // historique replié par défaut
   await page.waitForSelector('#agent-history');
   expect((await page.locator('#agent-history').innerText()).includes('1 compte inconnu de l\'annuaire'), 'Historique du poste absent');
   await page.selectOption('select[aria-label="Signature à utiliser pour accueil@perso.example"]', 'emma.petit@exemple.fr');
@@ -125,13 +127,15 @@ const fs = require('fs');
 
   // Agent ancien : version et contrôle à l'envoi inconnus, sans erreur d'affichage.
   await page.goto(base + '#/agents/' + id('5'));
+  await page.click('#agent-technique > summary'); // détails techniques repliés par défaut
   await page.waitForSelector('text=non transmise (agent ancien)');
 
   // Retrait d'un poste (confirmation), retour à la liste.
+  await page.click('#agent-retirer > summary');
   await page.click('#remove-agent');
   await page.click('dialog[open] button:has-text("Retirer le poste")'); // fenêtre de confirmation commune
   await page.waitForSelector('text=Poste retiré de la liste.');
-  await page.waitForSelector('#fleet-alerts');
+  await page.waitForSelector('#fleet-summary');
   await page.waitForFunction(() => document.querySelectorAll('.fleet-table tbody tr').length === 4);
   expect((await call('GET', '/api/agents')).data.agents.length === 4, 'Poste non retiré');
   const before = errors.length;
@@ -144,7 +148,7 @@ const fs = require('fs');
   // Petit écran : pas de débordement horizontal de la page (le tableau défile dans son cadre).
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base + '#/agents');
-  await page.waitForSelector('#fleet-alerts');
+  await page.waitForSelector('#fleet-summary');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow <= 1, 'Débordement horizontal sur petit écran : ' + overflow + ' px');
   await page.screenshot({ path: shots + '/postes-mobile.png', fullPage: true });

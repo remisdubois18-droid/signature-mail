@@ -165,14 +165,15 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
 
   // --- Tableau de bord après publication et étapes faites ---
   await page.goto(base + '#/home');
-  await page.waitForSelector('#home-first-steps');
-  assert((await page.textContent('#home-first-steps')).includes('3 sur 6'), 'Premiers pas : 3 sur 6 attendu (organisation, règles, publication)');
+  // Après la première publication, le guide « Premiers pas » laisse la place aux trois questions.
+  await page.waitForSelector('#home-pending');
+  assert(await page.isHidden('#home-first-steps'), 'Premiers pas encore affichés après publication');
 
   // --- Petit écran : menu repliable, accessible au clavier ---
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   phone.on('pageerror', (e) => errors.push('mobile : ' + e.message));
   await phone.goto(base + '#/home');
-  await phone.waitForSelector('#home-first-steps');
+  await phone.waitForSelector('#home-pending');
   assert(await phone.isHidden('#sidebar') || !(await phone.locator('#sidebar').isVisible()), 'Menu visible d\'emblée sur téléphone');
   const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert(overflow <= 0, 'Défilement horizontal sur téléphone : ' + overflow + ' px');

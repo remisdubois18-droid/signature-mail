@@ -141,6 +141,7 @@ const fail = (message) => { throw new Error(message); };
   await page.click('#review-publish');
   await page.waitForSelector('#publication-summary >> text=Version 2 publiée', { timeout: 8000 });
   await page.waitForSelector('#publication-summary >> text=Ce qui a changé depuis la version 1');
+  await page.click('#publication-summary .pub-changes > summary'); // détail replié
   await page.waitForSelector('#publication-summary >> text=Affectations : 1 modifié(s)');
 
   // Un poste encore en version 1 : « signalée par 0 poste sur 1 connu », et le poste en retard est nommé.
@@ -155,12 +156,14 @@ const fail = (message) => { throw new Error(message); };
 
   // Retour arrière : bilan avec l'annuaire actuel, puis la version 1 est republiée comme version 3.
   await page.goto(base + '#/publications');
+  await page.click('#publication-1 .row-menu > summary'); // actions rares dans le menu « ⋯ »
   await page.click('#publication-1 button:has-text("Revenir à cette version")');
   await page.waitForSelector('.review-dialog >> text=nouvelle version 3');
   await page.waitForSelector('.review-dialog >> text=l\'annuaire d\'aujourd\'hui');
   await page.screenshot({ path: shots + '/publications-retour-confirmation.png', fullPage: true });
   await page.click('.review-dialog button:has-text("Annuler")');
   if (await page.isVisible('.review-dialog')) fail('Annuler doit fermer le bilan du retour arrière');
+  await page.click('#publication-1 .row-menu > summary'); // actions rares dans le menu « ⋯ »
   await page.click('#publication-1 button:has-text("Revenir à cette version")');
   await page.click('#restore-confirm');
   await page.waitForSelector('#publication-summary >> text=Retour au contenu de la version 1', { timeout: 8000 });

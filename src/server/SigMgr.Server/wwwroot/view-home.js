@@ -165,12 +165,17 @@ function actionsCard(review, assignments, fleet) {
     box.append(h('p', { class: 'all-good' }, icon('ok'), h('span', { text: fleet.ok ? 'Tout va bien : rien ne demande votre intervention.' : 'Rien à signaler côté signatures et affectations.' })));
     return box;
   }
-  box.append(h('ul', { class: 'home-action-list' }, items.map((it) => {
+  const row = (it) => {
     const content = [h('strong', { class: 'home-action-count', text: String(it.n) }), h('span', { text: it.text }), icon('chevron')];
     return h('li', { class: 'home-action ' + it.tone },
       it.href ? contextLink({ href: it.href, className: 'home-action-link', children: content })
         : h('button', { type: 'button', class: 'home-action-link', onclick: it.onClick }, content));
-  })));
+  };
+  // Les trois points les plus importants d'abord ; les autres sur demande.
+  box.append(h('ul', { class: 'home-action-list' }, items.slice(0, 3).map(row)));
+  if (items.length > 3) {
+    box.append(h('details', { class: 'home-more' }, h('summary', { text: plural(items.length - 3, 'autre point', 'autres points') }), h('ul', { class: 'home-action-list' }, items.slice(3).map(row))));
+  }
   return box;
 }
 
@@ -201,7 +206,8 @@ function campaignsCard() {
           h('div', { class: 'row' }, contextLink({ href: '#/rules?regle=' + encodeURIComponent(r.id), text: r.name || 'Affectation sans nom', className: 'timeline-link' }), status),
           h('p', { class: 'muted small-text', text: targetText(r).replace(/^./, (c) => c.toUpperCase()) + ' reçoit ' + what + ' ' + period + '.' })));
     }))
-    : emptyState({ icon: 'calendar', title: 'Aucune campagne prévue', text: 'Salon, portes ouvertes, congés : créez une affectation avec une période ; la signature habituelle revient toute seule ensuite.' });
+    : null;
+  if (!body) return null; // pas de carte vide : les campagnes se créent dans « Affectations »
   return card({ title: 'Campagnes en cours et à venir', id: 'home-temporary', actions: [contextLink({ href: '#/rules', text: 'Affectations', className: 'button-link' })], body: [body] });
 }
 
@@ -219,7 +225,8 @@ function firstStepsCard(s, fleet, redraw) {
     { done: agents.some((ag) => ag.appliedVersion > 0), title: 'Installer sur un poste Outlook', text: 'Commencez par votre propre PC.', href: '#/agents' },
   ];
   const doneCount = steps.filter((st) => st.done).length;
-  if (doneCount === steps.length) return null;
+  // Guide de démarrage : seulement tant que rien n'est publié.
+  if (doneCount === steps.length || (s.lastPublishedVersion || 0) > 0) return null;
   if (storedFlag(HIDE_STEPS_KEY)) {
     return h('p', { class: 'small-text' }, h('button', { type: 'button', class: 'ghost small', onclick: () => { storeFlag(HIDE_STEPS_KEY, false); redraw(); }, text: 'Afficher les premiers pas (' + doneCount + '/' + steps.length + ')' }));
   }
@@ -251,11 +258,11 @@ export async function renderHome(main) {
   const publications = publicationsRes.ok && Array.isArray(publicationsRes.data) ? publicationsRes.data : null;
   const draw = () => {
     const s = state.status || {};
-    main.replaceChildren(
-      pageHeader({ title: 'Tableau de bord', description: s.organizationName ? 'Signatures de ' + s.organizationName + '.' : 'Ce qui attend d\'être publié, la dernière diffusion et ce qui demande votre intervention.' }),
-      h('div', { class: 'home-questions' }, pendingCard(review, s), lastDiffusionCard(publications, fleet)),
-      actionsCard(review, assignments, fleet),
-      h('div', { class: 'home-grid' }, campaignsCard(), firstStepsCard(s, fleet, draw)));
+    const extras = [campaignsCard(), firstStepsCard(s, fleet, draw)].filter(Boolean);
+    main.replaceChildren(...[
+      pageHeader({ title: 'Tableau de bord' }),
+      h('div', { class: 'home-questions' }, pendingCard(review, s), lastDiffusionCard(publications, fleet), actionsCard(review, assignments, fleet)),
+      extras.length ? h('div', { class: extras.length > 1 ? 'home-grid' : 'stack' }, extras) : null].filter(Boolean));
   };
   draw();
 }
