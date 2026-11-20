@@ -85,12 +85,14 @@ export async function renderResult(main, arg, params) {
     h('div', { class: 'field result-date-field' }, h('label', { for: 'result-date', text: 'À la date du' }),
       h('div', { class: 'row' }, dateInput, isToday ? null : h('button', { type: 'button', class: 'small', text: 'Aujourd\'hui', onclick: () => goDate(isoToday()) }))));
   const toggle = h('button', { type: 'button', id: 'result-filters-toggle', class: 'result-filters-toggle', 'aria-expanded': String(filtersOpen), 'aria-controls': 'result-filters' });
-  toggle.addEventListener('click', () => {
-    filtersOpen = panel.hidden;
-    panel.hidden = !filtersOpen;
-    toggle.setAttribute('aria-expanded', String(filtersOpen));
-    if (filtersOpen) templateSelect.focus();
-  });
+  const showPanel = (open) => {
+    filtersOpen = open;
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+  };
+  toggle.addEventListener('click', () => { showPanel(panel.hidden); if (filtersOpen) templateSelect.focus(); });
+  // Échap dans le panneau : le referme et revient au bouton « Filtres ».
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); showPanel(false); toggle.focus(); } });
   // Filtres actifs : une puce par filtre, retirable (la date n'apparaît que si ce n'est pas aujourd'hui).
   const active = h('div', { class: 'result-active', id: 'result-active' });
   const chip = (label, value, onRemove) => h('span', { class: 'filter-chip' },
@@ -103,7 +105,7 @@ export async function renderResult(main, arg, params) {
     if (filters.rule) chips.push(chip('Affectation', ruleOptions.get(filters.rule) || filters.rule, () => { ruleSelect.value = ''; shown = STEP; apply(); toggle.focus(); }));
     if (!isToday) chips.push(chip('Date', dayText(day, true), () => goDate(isoToday())));
     toggle.replaceChildren(h('span', { text: 'Filtres' }), ...(chips.length ? [h('span', { class: 'filter-count', text: String(chips.length) })] : []));
-    toggle.setAttribute('aria-label', chips.length ? 'Filtres (' + chips.length + ' actifs)' : 'Filtres');
+    toggle.setAttribute('aria-label', chips.length ? 'Filtres (' + chips.length + (chips.length > 1 ? ' actifs)' : ' actif)') : 'Filtres');
     const any = chips.length || filters.q.trim();
     active.replaceChildren(...chips, any ? reset : '');
     active.hidden = !any;

@@ -198,18 +198,27 @@ async function renderList(main, params) {
     }));
   }
 
-  // Ligne secondaire : état, nom, exceptions, verrouillage (sans répéter la phrase ni la priorité).
-  function subLine(rule, st, isDefault) {
+  // Ligne secondaire : état, nom, exceptions, verrouillage (sans répéter la phrase ni la priorité). Le nom n'est montré
+  // que s'il apporte quelque chose : « Direction » sous « Le groupe Direction reçoit… » serait un doublon.
+  function subLine(rule, st, isDefault, sentenceText) {
     const label = STATE_LABELS[st];
     const items = [];
+    const words = (t) => fold(t).split(/[^a-z0-9]+/).filter(Boolean);
+    const said = new Set(words(sentenceText));
+    const nameShown = !words(ruleLabel(rule)).every((w) => said.has(w));
+    if (nameShown) items.push(h('span', { class: 'assign-name', text: ruleLabel(rule) }));
     const exceptions = (rule.exclusions || []).length;
     if (exceptions) items.push(h('span', { text: plural(exceptions, 'exception', 'exceptions') }));
     if (rule.lock === 'FillOnly') items.push(h('span', { text: 'modifiable par la personne' }));
-    return h('p', { class: 'assign-sub' },
+    const pills = [
       label ? badge(label.text, label.kind) : null,
       isDefault ? h('span', { class: 'pill neutral', title: 'Pour toutes les personnes qu\'aucune affectation plus prioritaire ne concerne.', text: 'Par défaut' }) : null,
-      h('span', { class: 'assign-name', text: ruleLabel(rule) }),
-      items.map((item) => [h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }), item]).flat());
+    ].filter(Boolean);
+    return h('p', { class: 'assign-sub', hidden: !(pills.length || items.length) || undefined },
+      pills,
+      // Nom en doublon de la phrase : gardé dans la page (parcours, infobulle) mais pas affiché.
+      nameShown ? null : h('span', { class: 'assign-name', hidden: true, text: ruleLabel(rule) }),
+      items.map((item, i) => [i ? h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }) : null, item]).flat());
   }
 
   // ---------- lignes ----------
@@ -259,10 +268,11 @@ async function renderList(main, params) {
   function row(rule, index) {
     const st = stateOf(rule, today);
     const isDefault = rule.target.kind === 'All' && index === order.length - 1;
+    const phrase = sentence(rule);
     const li = h('li', { class: 'assign-row state-' + st + (rule.id && rule.id === recent ? ' recent' : ''), 'data-rule-id': rule.id || '' },
       ordering ? handleFor(rule, index) : null,
       h('span', { class: 'assign-rank', 'aria-hidden': 'true', title: 'Priorité ' + (index + 1), text: String(index + 1) }),
-      h('div', { class: 'assign-main' }, sentence(rule), subLine(rule, st, isDefault)),
+      h('div', { class: 'assign-main', title: 'Affectation « ' + ruleLabel(rule) + ' »' }, phrase, subLine(rule, st, isDefault, phrase.textContent)),
       whoCell(rule),
       h('div', { class: 'assign-actions' }, ordering ? moveButtons(rule, index) : [
         h('a', { class: 'btn-link', href: '#/rules?regle=' + encodeURIComponent(rule.id), 'aria-label': 'Modifier « ' + ruleLabel(rule) + ' »' }, h('span', { text: 'Modifier' })),

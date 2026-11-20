@@ -36,7 +36,7 @@
 .more-menu > summary:focus-visible { outline: 3px solid var(--accent-ring); outline-offset: 1px; }
 .more-menu[open] > summary { background: var(--surface-hover); }
 .menu-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 170px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); padding: 4px; display: grid; }
-.menu-item { border: none; background: none; text-align: left; padding: 8px 10px; border-radius: 4px; font-weight: 500; }
+.menu-item { border: none; background: none; text-align: left; justify-content: flex-start; padding: 8px 10px; border-radius: 4px; font-weight: 500; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--surface-hover); }
 .menu-item.danger { color: var(--danger); }
 

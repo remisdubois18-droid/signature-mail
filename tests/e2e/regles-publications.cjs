@@ -112,6 +112,11 @@ const fail = (message) => { throw new Error(message); };
   await page.click('#result-filters-toggle');
   await page.selectOption('#result-template', 'none');
   await page.waitForSelector('#result-active >> text=Aucune signature');
+  // Échap referme le panneau ; le filtre reste visible en puce.
+  await page.focus('#result-template');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#result-filters', { state: 'hidden' });
+  if (!(await page.evaluate(() => document.activeElement && document.activeElement.id === 'result-filters-toggle'))) fail('Échap : le focus doit revenir sur « Filtres »');
   const visible = await page.$$eval('tbody tr:not([hidden])', (rows) => rows.map((r) => r.innerText));
   if (visible.length !== 1 || !visible[0].includes('noreply@exemple.fr')) fail('Filtre « Aucune signature » : ' + visible);
   const href = await page.getAttribute('#result-export', 'href');
@@ -122,7 +127,7 @@ const fail = (message) => { throw new Error(message); };
   if (!csv.includes('noreply@exemple.fr') || csv.includes('alice.martin@exemple.fr')) fail('Export filtré incorrect');
   // Lien « voir dans qui reçoit quoi » depuis une règle : filtre par règle.
   await page.goto(base + '#/result/rule:ventes');
-  await page.waitForSelector('#result-rule');
+  await page.waitForSelector('#result-rule', { state: 'attached' }); // dans le panneau « Filtres » (replié)
   if ((await page.inputValue('#result-rule')) !== 'ventes') fail('Filtre par règle non prérempli');
   await page.waitForSelector('#result-active >> text=Équipe commerciale');
   const ruleRows = await page.$$eval('tbody tr:not([hidden])', (rows) => rows.map((r) => r.innerText));

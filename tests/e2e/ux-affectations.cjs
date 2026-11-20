@@ -150,7 +150,9 @@ const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() +
   if (!/^Le groupe Conservatoire reçoit Portes ouvertes du .+ inclus\.$/.test(sentence)) fail('Phrase inattendue : ' + sentence);
   await row.locator('.assign-who:has-text("42 bénéficiaires pendant la campagne")').waitFor();
   const meta = await row.locator('.assign-sub').innerText();
-  if (!meta.includes('1 exception') || !meta.includes('Portes ouvertes — Conservatoire')) fail('Ligne de détail inattendue : ' + meta);
+  if (!meta.includes('1 exception') || !meta.includes('À venir')) fail('Ligne de détail inattendue : ' + meta);
+  // Le nom « Portes ouvertes — Conservatoire » répète la phrase : il reste dans la page (infobulle) sans être affiché.
+  if ((await row.locator('.assign-name').textContent()) !== 'Portes ouvertes — Conservatoire' || await row.locator('.assign-name').isVisible()) fail('Nom en doublon de la phrase : masqué attendu');
   if ((await row.locator('.assign-rank').innerText()) !== '5') fail('Priorité 5 attendue');
   if (!(await row.innerText()).includes('À venir')) fail('État « À venir » attendu');
   await page.screenshot({ path: shots + '/ux-affectations-liste.png', fullPage: true });
