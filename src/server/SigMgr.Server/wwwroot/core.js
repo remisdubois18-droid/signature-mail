@@ -215,21 +215,37 @@ function writeSession(key, value) {
   try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* facultatif */ }
 }
 
+// Libellé du point de retour donné par l'écran courant (« fiche de Camille Rousseau »), remis à zéro à chaque écran.
+export function setPlaceLabel(label) { state.placeLabel = label || null; }
+
 export function currentPlaceLabel() {
+  if (state.placeLabel) return state.placeLabel;
   const { name, detail } = parseRoute();
   const meta = viewMeta[name] || viewMeta[state.currentView] || {};
   const detailLabel = detail && meta.detail ? meta.detail(detail) : null;
   return detailLabel ? (meta.label || '') + ' « ' + detailLabel + ' »' : (meta.label || 'l\'écran précédent');
 }
 
-// Retient l'écran courant comme point de retour pour l'adresse cible.
-export function rememberReturn(target, label) {
-  writeSession(RETURN_KEY, { to: target, from: location.hash || '#/home', label: label || currentPlaceLabel(), scroll: Math.round(window.scrollY) });
+// Pile des points de retour (plusieurs niveaux : liste → fiche → affectation → retour fiche → retour liste).
+function returnStack() {
+  const stored = readSession(RETURN_KEY);
+  return Array.isArray(stored) ? stored : [];
 }
 
-// Lien vers un autre écran qui garde la possibilité de revenir ici.
-export function contextLink({ href, text, className = 'date-link', title, children, attrs = {} }) {
-  return h('a', { href, class: className, title, onclick: () => rememberReturn(href), ...attrs }, text ? h('span', { text }) : null, ...(children || []));
+// Retient l'écran courant comme point de retour pour l'adresse cible.
+export function rememberReturn(target, label) {
+  const from = location.hash || '#/home';
+  // On repart de l'écran courant : les niveaux qui n'y mènent plus sont oubliés.
+  let stack = returnStack();
+  const here = stack.findIndex((e) => sameHash(e.to, from));
+  stack = here >= 0 ? stack.slice(0, here + 1) : [];
+  stack.push({ to: target, from, label: label || currentPlaceLabel(), scroll: Math.round(window.scrollY) });
+  writeSession(RETURN_KEY, stack.slice(-10));
+}
+
+// Lien vers un autre écran qui garde la possibilité de revenir ici (label : libellé du retour, sinon celui de l'écran).
+export function contextLink({ href, text, className = 'date-link', title, children, attrs = {}, label }) {
+  return h('a', { href, class: className, title, onclick: () => rememberReturn(href, label), ...attrs }, text ? h('span', { text }) : null, ...(children || []));
 }
 
 // Va vers un écran en gardant le retour (pour les boutons).
@@ -241,12 +257,14 @@ export function goWithReturn(href) {
 function renderBackLink() {
   const holder = document.getElementById('back-link');
   if (!holder) return;
-  const back = readSession(RETURN_KEY);
-  if (!back || !sameHash(back.to, location.hash)) { holder.replaceChildren(); holder.hidden = true; return; }
+  const stack = returnStack();
+  const index = stack.map((e) => sameHash(e.to, location.hash)).lastIndexOf(true);
+  if (index < 0) { holder.replaceChildren(); holder.hidden = true; return; }
+  const back = stack[index];
   holder.hidden = false;
   holder.replaceChildren(h('a', {
-    href: back.from, class: 'back-chip',
-    onclick: () => { writeSession(RESTORE_KEY, { hash: back.from, scroll: back.scroll }); writeSession(RETURN_KEY, null); },
+    href: back.from, class: 'back-chip', title: 'Revenir à ' + back.label,
+    onclick: () => { writeSession(RESTORE_KEY, { hash: back.from, scroll: back.scroll }); writeSession(RETURN_KEY, stack.slice(0, index)); },
   }, icon('arrow', { className: 'flip' }), h('span', { text: 'Retour : ' + back.label })));
 }
 
@@ -262,6 +280,7 @@ export async function navigate() {
   state.viewTimer = null;
   leaveGuard = null;
   leaveSave = null;
+  state.placeLabel = null;
   const token = ++navToken;
   const fallback = registry[DEFAULT_VIEW] ? DEFAULT_VIEW : 'result';
   const route = parseRoute(location.hash || '#/' + fallback);
