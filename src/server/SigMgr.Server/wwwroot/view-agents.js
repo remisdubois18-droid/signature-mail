@@ -430,8 +430,53 @@ function settingsCard(settings, onSaved) {
   return h('details', { class: 'card stack fleet-settings', id: 'fleet-settings' }, h('summary', { text: 'Réglages des postes (alertes, mode strict par groupe)' }), box);
 }
 
-// Fiche d'un poste : état détaillé, comptes et associations, derniers comptes rendus, retrait.
+// Diagnostic d'un compte du poste : ce que la console prévoit (enregistré), ce qui est publié, ce que le poste a signalé.
+// Calculé une fois à l'ouverture de la fiche (bouton « Actualiser ») : la compilation d'un grand annuaire prend du temps.
+function diagnosticCard() {
+  const box = h('section', { class: 'card stack', id: 'agent-diagnostic', 'aria-labelledby': 'agent-diag-title' });
+  let agentNow = null;
+  let latestNow = 0;
+  const line = (label, ...value) => h('li', {}, h('span', { class: 'diag-label', text: label }), h('span', { class: 'diag-value' }, ...value));
+  const sig = (side) => (side ? '« ' + (side.templateName || '?') + ' » — affectation « ' + (side.ruleName || '?') + ' »' : 'aucune signature');
+  const run = async () => {
+    const agent = agentNow;
+    box.replaceChildren(h('h2', { id: 'agent-diag-title', text: 'Diagnostic : d\'où vient un écart ?' }), h('p', { class: 'muted small-text', text: 'Calcul en cours…' }));
+    if (!agent || !agent.accounts.length) { box.replaceChildren(h('h2', { id: 'agent-diag-title', text: 'Diagnostic' }), h('p', { class: 'muted', text: 'Aucun compte Outlook sur ce poste : rien à comparer.' })); return; }
+    const parts = [];
+    for (const account of agent.accounts) {
+      const status = (agent.statuses || []).find((x) => x.account === account);
+      const address = (status && status.appliedAddress) || account;
+      const r = await api('GET', '/api/publications/review/example?address=' + encodeURIComponent(address));
+      const person = state.directory.find((p) => p.email.toLowerCase() === address.toLowerCase() || (p.aliases || []).some((a) => a.toLowerCase() === address.toLowerCase()));
+      const who = person ? contextLink({ href: '#/directory?personne=' + encodeURIComponent(person.id), text: personName(person) }) : h('span', { text: 'adresse absente de l\'annuaire' });
+      if (!r.ok && r.status !== 404) { parts.push(h('div', { class: 'diag-account' }, h('h3', { text: account }), unavailable({ title: 'Diagnostic indisponible', text: 'la console n\'a pas pu comparer.', onRetry: run }))); continue; }
+      const ex = r.ok ? r.data : { before: null, after: null };
+      const same = r.ok ? ex.same === true : true;
+      let conclusion; let tone;
+      if (latestNow === 0) { conclusion = 'Rien n\'est encore publié : aucun poste ne peut appliquer de signature.'; tone = 'warning'; }
+      else if (agent.appliedVersion < latestNow) { conclusion = 'L\'écart vient du poste : il n\'a pas encore appliqué la version ' + latestNow + ' (' + lastContactText(agent.lastSeenUtc).replace(/^Aucun retour de ce poste/, 'aucun retour') .replace(/^Dernier retour/, 'dernier retour') + '). Il la recevra à son prochain contact avec la console.'; tone = 'warning'; }
+      else if (!same) { conclusion = 'L\'écart vient de la publication : le poste est à jour, mais la signature prévue a changé depuis la version ' + latestNow + '. Publiez pour l\'envoyer.'; tone = 'warning'; }
+      else if (!ex.after) { conclusion = 'L\'affectation prévoit « aucune signature » pour cette adresse (ou elle est absente de l\'annuaire).'; tone = 'neutral'; }
+      else { conclusion = 'Tout concorde : Outlook doit afficher « ' + ex.after.templateName + ' ».'; tone = 'ok'; }
+      parts.push(h('div', { class: 'diag-account' },
+        h('h3', {}, account + ' · ', who),
+        h('ul', { class: 'diag-lines' },
+          line('Prévu par la console', sig(ex.after), !same && latestNow ? ' ' : null, !same && latestNow ? badge('pas encore publié', 'warning') : null),
+          line('Version publiée' + (latestNow ? ' n° ' + latestNow : ''), latestNow ? sig(ex.before) : 'rien de publié'),
+          line('Ce poste', agent.appliedVersion ? 'version ' + agent.appliedVersion + ' appliquée' : 'aucune version appliquée', ' · ' + lastContactText(agent.lastSeenUtc))),
+        h('p', { class: 'diag-conclusion ' + tone, text: conclusion })));
+    }
+    box.replaceChildren(h('div', { class: 'card-head' }, h('h2', { id: 'agent-diag-title', text: 'Diagnostic : d\'où vient un écart ?' }), h('button', { type: 'button', class: 'small', text: 'Actualiser', onclick: run })), ...parts);
+  };
+  box.update = (agent, latest) => { const first = !agentNow; agentNow = agent; latestNow = latest; if (first) run(); };
+  return box;
+}
+
+const badge = (text, kind) => h('span', { class: 'pill ' + kind, text });
+
+// Fiche d'un poste : état détaillé, diagnostic, comptes et associations, derniers comptes rendus, retrait.
 async function renderAgentDetail(main, id) {
+  const diag = diagnosticCard();
   const back = h('a', { href: '#/agents', class: 'back-link', text: '← Tous les postes' });
   const body = h('div', { class: 'stack' });
   main.replaceChildren(back, body);
@@ -453,6 +498,7 @@ async function renderAgentDetail(main, id) {
     }
     const agent = res.data;
     const latest = list.ok ? list.data.latestVersion : 0;
+    diag.update(agent, latest);
     const mappings = list.ok ? list.data.mappings : {};
     const skew = list.ok ? Date.now() - new Date(list.data.serverTimeUtc).getTime() : 0;
     const people = state.directory.filter((p) => p.enabled !== false);
@@ -513,6 +559,7 @@ async function renderAgentDetail(main, id) {
         info('Dernier contact', lastContactText(agent.lastSeenUtc) + ' (' + frDateTime(agent.lastSeenUtc) + ')'),
         info('Vu pour la première fois', frDateTime(agent.firstSeenUtc)),
         info('Signature remise en place', agent.corrections ? agent.corrections + ' fois' : 'jamais'))),
+      diag,
       h('div', { class: 'card stack' }, h('h2', { text: 'Comptes Outlook' }),
         accounts.length
           ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Compte Outlook', 'État', 'Signature à utiliser'].map((t) => h('th', { text: t })))), h('tbody', {}, accounts)))

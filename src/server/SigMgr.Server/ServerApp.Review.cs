@@ -37,7 +37,8 @@ public sealed record RestorePreview(
     IReadOnlyList<string> PendingReplaced, IReadOnlyList<string> PendingPublished, IReadOnlyList<string> TemplatesKept);
 
 /// <summary>Exemple avant / après pour une adresse.</summary>
-public sealed record ReviewExample(string Address, string Name, ReviewExampleSide? Before, ReviewExampleSide? After);
+/// <param name="Same">Vrai si la prochaine publication ne change rien pour cette adresse (même signature, même calendrier).</param>
+public sealed record ReviewExample(string Address, string Name, ReviewExampleSide? Before, ReviewExampleSide? After, bool Same);
 
 public sealed record ReviewExampleSide(string? TemplateName, string? RuleName, string Html);
 
@@ -72,7 +73,8 @@ public static partial class ServerApp
                 address,
                 names.Person(after?.PersonId ?? before?.PersonId, address),
                 beforeVariant is null ? null : new ReviewExampleSide(names.Template(before!.TemplateId), names.Rule(before.RuleId), beforeVariant.Html),
-                afterVariant is null ? null : new ReviewExampleSide(names.Template(after!.TemplateId), names.Rule(after.RuleId), afterVariant.Html)));
+                afterVariant is null ? null : new ReviewExampleSide(names.Template(after!.TemplateId), names.Rule(after.RuleId), afterVariant.Html),
+                before is not null && after is not null ? PublicationComparer.SameSignature(before, after) : before is null && after is null));
         });
     }
 

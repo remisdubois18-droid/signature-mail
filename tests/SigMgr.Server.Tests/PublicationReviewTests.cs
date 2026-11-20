@@ -97,6 +97,8 @@ public sealed class PublicationReviewTests
         Assert.Equal("Équipe commerciale", example["before"]!["templateName"]!.GetValue<string>());
         Assert.Equal("Signature classique", example["after"]!["templateName"]!.GetValue<string>());
         Assert.Contains("Bruno Leroy", example["after"]!["html"]!.GetValue<string>(), System.StringComparison.Ordinal);
+        Assert.False(example["same"]!.GetValue<bool>());
+        Assert.True((await Json(await client.GetAsync("/api/publications/review/example?address=alice.martin%40exemple.fr")))["same"]!.GetValue<bool>());
     }
 
     [Fact]

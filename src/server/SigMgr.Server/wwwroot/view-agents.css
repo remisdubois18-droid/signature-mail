@@ -52,3 +52,14 @@
   .agent-facts { grid-template-columns: 1fr; }
   .agent-facts dd { margin-bottom: 6px; }
 }
+/* Diagnostic d'un poste */
+.diag-account + .diag-account { border-top: 1px solid var(--border); padding-top: 12px; }
+.diag-account h3 { font-size: 15px; margin: 0 0 6px; overflow-wrap: anywhere; }
+.diag-lines { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.diag-lines li { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 10px; }
+.diag-label { color: var(--muted); font-size: 13px; }
+.diag-conclusion { margin: 0; padding: 8px 12px; border-radius: var(--radius-sm); font-weight: 600; }
+.diag-conclusion.ok { background: var(--success-soft); color: var(--success); }
+.diag-conclusion.warning { background: var(--warning-soft); color: var(--warning); }
+.diag-conclusion.neutral { background: var(--surface-2); color: var(--text); }
+@media (max-width: 700px) { .diag-lines li { grid-template-columns: 1fr; gap: 0; } }
