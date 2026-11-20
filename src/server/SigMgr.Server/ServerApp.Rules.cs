@@ -299,7 +299,7 @@ public static partial class ServerApp
             Dictionary<string, SignatureTemplate> templates = store.GetTemplates();
             string search = (q ?? string.Empty).Trim();
             var csv = new System.Text.StringBuilder();
-            csv.Append(CsvLine(["Nom", "Adresse", "Affectation", "Signature", "Verrouillage", "Signatures temporaires"]));
+            csv.Append(CsvLine(["Nom", "Adresse", "Destinataires (ligne qui décide)", "Signature", "Modifiable par la personne", "Signatures temporaires"]));
             foreach (PublishedAssignment a in result!.Assignments)
             {
                 string display = people.TryGetValue(a.PersonId, out DirectoryRecord? p) ? p.DisplayName : a.PersonId;
@@ -327,14 +327,14 @@ public static partial class ServerApp
                     a.Address,
                     rules.TryGetValue(a.RuleId, out SignatureRule? r) ? RuleLabel(r) : a.RuleId,
                     TemplateLabel(a.Action, a.TemplateId, templates),
-                    a.Action == RuleAction.NoSignature ? string.Empty : a.Lock == LockLevel.Enforced ? "Imposée" : "Remplie seulement",
+                    a.Action == RuleAction.NoSignature ? string.Empty : a.Lock == LockLevel.Enforced ? "Non" : "Oui",
                     periods,
                 ]));
             }
 
             byte[] bom = System.Text.Encoding.UTF8.GetPreamble();
             byte[] body = System.Text.Encoding.UTF8.GetBytes(csv.ToString());
-            return Results.File([.. bom, .. body], "text/csv; charset=utf-8", "qui-recoit-quoi-" + on.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".csv");
+            return Results.File([.. bom, .. body], "text/csv; charset=utf-8", "signature-de-chacun-" + on.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ".csv");
         });
     }
 

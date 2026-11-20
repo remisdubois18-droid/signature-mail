@@ -259,12 +259,12 @@ public sealed class RulesPublicationsTests
         HttpResponseMessage response = await client.GetAsync("/api/assignments/export?date=2026-11-19");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("text/csv", response.Content.Headers.ContentType!.MediaType);
-        Assert.Contains("qui-recoit-quoi-2026-11-19.csv", response.Content.Headers.ContentDisposition!.ToString(), StringComparison.Ordinal);
+        Assert.Contains("signature-de-chacun-2026-11-19.csv", response.Content.Headers.ContentDisposition!.ToString(), StringComparison.Ordinal);
         byte[] bytes = await response.Content.ReadAsByteArrayAsync();
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
         string csv = Encoding.UTF8.GetString(bytes[3..]);
         string[] lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        Assert.StartsWith("\"Nom\";\"Adresse\";\"Affectation\"", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("\"Nom\";\"Adresse\";\"Destinataires (ligne qui décide)\"", lines[0], StringComparison.Ordinal);
         Assert.Contains("\"'=HYPERLINK(\"\"http://x\"\")\"", csv, StringComparison.Ordinal);
         Assert.DoesNotContain(";\"=", csv, StringComparison.Ordinal);
 

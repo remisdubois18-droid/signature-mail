@@ -168,7 +168,24 @@ public static partial class ServerApp
 
                 if (rule.Priority <= 0)
                 {
-                    rule.Priority = rules.Where(r => r.Layer == rule.Layer).Select(r => r.Priority).DefaultIfEmpty(0).Max() + 1;
+                    // Nouvelle ligne sans place choisie : une signature passe juste avant « tout le personnel » (sinon elle
+                    // ne concernerait personne) ; une bannière s'empile sous les autres.
+                    SignatureRule? fallback = rule.Layer == RuleLayer.Signature
+                        ? rules.Where(r => SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.Target?.Kind == TargetKind.All && r.Exclusions.Count == 0 && !r.IsTemporary && (r.AlsoTargets?.Count ?? 0) == 0)
+                            .OrderBy(r => r.Priority).FirstOrDefault()
+                        : null;
+                    if (fallback is not null && !(rule.Target?.Kind == TargetKind.All && rule.Exclusions.Count == 0 && !rule.IsTemporary))
+                    {
+                        rule.Priority = fallback.Priority;
+                        foreach (SignatureRule other in rules.Where(r => r.Layer == RuleLayer.Signature && r.Priority >= fallback.Priority))
+                        {
+                            other.Priority++;
+                        }
+                    }
+                    else
+                    {
+                        rule.Priority = rules.Where(r => r.Layer == rule.Layer).Select(r => r.Priority).DefaultIfEmpty(0).Max() + 1;
+                    }
                 }
                 else if (!rule.Draft && rules.Any(r => !r.Draft && r.Layer == rule.Layer && r.Priority == rule.Priority))
                 {

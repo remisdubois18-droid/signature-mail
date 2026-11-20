@@ -160,9 +160,11 @@ export function ruleSentence(rule, { tag = 'p', className = 'rule-sentence', id 
     return h(tag, { class: className, id }, 'La bannière ', h('strong', { text: '« ' + templateName(rule.templateId) + ' »' }), ' est ajoutée sous la signature ', h('strong', { text: audienceText(rule, { of: true }) }), tail);
   }
   const subject = h('strong', { text: capital(who) });
-  if (rule.action === 'NoSignature') return h(tag, { class: className, id }, subject, ' ne reçoit aucune signature', tail);
-  if (rule.action === 'KeepPersonal') return h(tag, { class: className, id }, subject, ' garde sa propre signature (écrite dans Outlook)', tail);
-  return h(tag, { class: className, id }, subject, ' reçoit la signature ', h('strong', { text: '« ' + (rule.templateId ? templateName(rule.templateId) : '…') + ' »' }), tail);
+  // Accord : « Les groupes Ventes et Direction reçoivent… », « Le groupe Ventes et Camille Rousseau gardent… ».
+  const many = targetsOf(rule).filter((t) => t.kind !== 'All' && t.value).length > 1;
+  if (rule.action === 'NoSignature') return h(tag, { class: className, id }, subject, many ? ' ne reçoivent aucune signature' : ' ne reçoit aucune signature', tail);
+  if (rule.action === 'KeepPersonal') return h(tag, { class: className, id }, subject, many ? ' gardent leur propre signature (écrite dans Outlook)' : ' garde sa propre signature (écrite dans Outlook)', tail);
+  return h(tag, { class: className, id }, subject, many ? ' reçoivent la signature ' : ' reçoit la signature ', h('strong', { text: '« ' + (rule.templateId ? templateName(rule.templateId) : '…') + ' »' }), tail);
 }
 
 // ---------- états ----------
@@ -207,7 +209,7 @@ export function audiencePicker({ value, onChange, idPrefix = 'aud' }) {
   let current = clone(value || { target: { kind: 'All' }, alsoTargets: null, exclusions: [] });
   const targets = targetsOf(current);
   let mode = !targets.length || targets.some((t) => t.kind === 'All') ? 'all' : targets.every((t) => t.kind === 'Group') ? 'groups' : 'people';
-  let chosen = mode === 'all' ? [] : targets.map((t) => ({ kind: t.kind, value: t.value }));
+  let chosen = mode === 'all' ? [] : targets.filter((t) => t.value).map((t) => ({ kind: t.kind, value: t.value }));
   let excluded = (current.exclusions || []).map((t) => ({ kind: t.kind, value: t.value }));
 
   const emit = () => {

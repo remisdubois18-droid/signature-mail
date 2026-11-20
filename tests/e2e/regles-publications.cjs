@@ -123,7 +123,7 @@ const fail = (message) => { throw new Error(message); };
   const href = await page.getAttribute('#result-export', 'href');
   if (!href.includes('template=none')) fail('Export sans le filtre : ' + href);
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#result-export')]);
-  if (!/^qui-recoit-quoi-\d{4}-\d{2}-\d{2}\.csv$/.test(download.suggestedFilename())) fail('Nom d\'export inattendu : ' + download.suggestedFilename());
+  if (!/^signature-de-chacun-\d{4}-\d{2}-\d{2}\.csv$/.test(download.suggestedFilename())) fail('Nom d\'export inattendu : ' + download.suggestedFilename());
   const csv = await (await call('GET', href)).text;
   if (!csv.includes('noreply@exemple.fr') || csv.includes('alice.martin@exemple.fr')) fail('Export filtré incorrect');
   // Lien « Voir ces personnes » depuis une ligne : filtre par ligne.

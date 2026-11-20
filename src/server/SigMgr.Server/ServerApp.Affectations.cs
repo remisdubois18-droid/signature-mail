@@ -45,9 +45,13 @@ public static partial class ServerApp
             List<(DirectoryRecord Record, DirectoryPerson Person)> people = Population(store);
             List<DirectoryPerson> enabled = [.. people.Where(p => p.Record.Enabled && !string.IsNullOrWhiteSpace(p.Person.PrimaryAddress)).Select(p => p.Person)];
             var references = draft.Rules.Select(r => ReferenceDate(r, today)).ToList();
+            // Signatures et bannières (ajouts) : chacune dans son propre ordre.
             var byDate = references.Distinct().ToDictionary(d => d, d => RulesExplainer.Coverage(draft.Internal, enabled, d)
+                .Concat(RulesExplainer.AdditionCoverage(draft.Internal, enabled, d))
                 .ToDictionary(c => DraftEvaluation.IndexOf(c.RuleId), c => c));
-            Dictionary<string, int> position = draft.Ordered.Select((r, i) => (r.Id, i)).ToDictionary(p => p.Id, p => p.i + 1, StringComparer.Ordinal);
+            Dictionary<string, int> position = draft.Ordered.Select((r, i) => (r.Id, i))
+                .Concat(RulesExplainer.AdditionOrder(draft.Internal).Select((r, i) => (r.Id, i)))
+                .ToDictionary(p => p.Id, p => p.i + 1, StringComparer.Ordinal);
 
             return Results.Ok(draft.Rules.Select((rule, index) =>
             {
