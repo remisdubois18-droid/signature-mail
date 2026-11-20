@@ -1,7 +1,8 @@
 // Parcours « Affectations (règles) et publications » dans Chromium (Playwright requis).
 // Usage : node tests/e2e/regles-publications.cjs http://127.0.0.1:5092/ <dossier captures>
-// Console neuve (données de démonstration) : règles (ordre, exceptions, dupliquer, pour qui), qui reçoit quoi
-// (recherche, filtres, export, pourquoi), publications (historique, changements, postes, retour arrière).
+// Console neuve (données de démonstration) : destinataires et périodes (ordre, exceptions, dupliquer en brouillon, pour
+// qui), signature de chacun (recherche, filtres, export, pourquoi), publications (historique, changements, postes,
+// retour arrière). La partie « destinataires » suit la refonte (chantier R2) ; la partie envois relève du chantier R3.
 const { chromium } = require('playwright');
 
 const fail = (message) => { throw new Error(message); };
@@ -21,29 +22,30 @@ const fail = (message) => { throw new Error(message); };
   const names = () => page.$$eval('#assign-list .assign-row', (rows) => rows.map((r) => r.querySelector('.assign-name').textContent));
   const row = async (name) => {
     const index = (await names()).indexOf(name);
-    if (index < 0) fail('Affectation introuvable : ' + name);
+    if (index < 0) fail('Ligne introuvable : ' + name);
     return page.locator('#assign-list .assign-row').nth(index);
   };
 
-  // ---------- Affectations (anciennement « Règles ») : liste lisible, formulaire guidé ----------
+  // ---------- Destinataires et périodes (anciennement « Affectations ») : liste lisible, formulaire guidé ----------
   await page.goto(base + '#/rules');
   await page.waitForSelector('#assign-list .assign-row');
   const initial = await names();
   if (initial.join('|') !== 'Comptes techniques : aucune signature|Boîtes partagées|Équipe commerciale|Tous les utilisateurs') fail('Ordre initial inattendu : ' + initial);
-  await page.waitForSelector('#assign-list .assign-row:has-text("Le groupe Ventes reçoit Équipe commerciale.")');
-  // Bénéficiaires calculés pour chaque affectation.
+  await page.waitForSelector('#assign-list .assign-row:has-text("Le groupe Ventes reçoit la signature « Équipe commerciale ».")');
+  // Nombre de personnes calculé pour chaque ligne.
   await page.waitForFunction(() => {
     const r = [...document.querySelectorAll('#assign-list .assign-row')].find((li) => li.querySelector('.assign-name').textContent === 'Équipe commerciale');
-    return r && r.querySelector('.assign-who') && r.querySelector('.assign-who').textContent === '2 bénéficiaires';
+    return r && r.querySelector('.assign-who') && r.querySelector('.assign-who').textContent === '2 personnes';
   }, null, { timeout: 8000 });
 
   // Modifier : exception (David exclu de l'équipe commerciale), vérification mise à jour avant même d'enregistrer.
   await (await row('Équipe commerciale')).locator('a:has-text("Modifier")').click();
   await page.waitForSelector('#check-applied >> text=2');
-  await page.fill('#exclusion-search', 'david');
-  await page.keyboard.press('ArrowDown');
+  await page.click('#target-exceptions > summary');
+  await page.fill('#target-except', 'david');
+  await page.waitForSelector('#target-except-list:not([hidden]) >> text=David Nguyen');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('#exclusion-list >> text=David Nguyen');
+  await page.waitForSelector('#audience-box ul.chips[aria-label="Exceptions"] >> text=David Nguyen');
   await page.waitForSelector('#check-gap >> text=David Nguyen');
   await page.waitForSelector('#check-gap >> text=exclu(e) par une exception');
   await page.waitForFunction(() => document.querySelector('#check-applied strong') && document.querySelector('#check-applied strong').textContent === '1');
@@ -57,7 +59,7 @@ const fail = (message) => { throw new Error(message); };
   await page.click('#order-mode');
   await (await row('Équipe commerciale')).locator('.drag-handle').focus();
   await page.keyboard.press('ArrowUp');
-  await page.waitForSelector('#rules-live:has-text("priorité 2")');
+  await page.waitForSelector('#rules-live:has-text("2e sur")');
   if ((await names())[1] !== 'Équipe commerciale') fail('Déplacement clavier non appliqué : ' + (await names()));
   const focused = await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('drag-handle') && document.activeElement.closest('li').querySelector('.assign-name').textContent);
   if (focused !== 'Équipe commerciale') fail('Le focus doit suivre l\'affectation déplacée');
@@ -70,42 +72,41 @@ const fail = (message) => { throw new Error(message); };
   await page.click('#order-validate');
   await page.waitForSelector('#order-panel[hidden]', { state: 'attached' });
 
-  // Dupliquer (menu secondaire) : formulaire prérempli, copie désactivée dans les réglages avancés.
+  // Dupliquer (menu secondaire) : formulaire prérempli, copie gardée pour plus tard (brouillon, jamais envoyé).
   await (await row('Équipe commerciale')).locator('.more-menu summary').click();
   await page.click('.more-menu[open] button:has-text("Dupliquer")');
-  await page.waitForSelector('h1:has-text("Nouvelle affectation")');
-  if ((await page.inputValue('#rule-name')) !== 'Équipe commerciale (copie)') fail('Copie mal préremplie');
-  await page.click('details.advanced summary');
-  await page.uncheck('#rule-enabled');
-  await page.click('#rule-save');
-  await page.waitForSelector('#assign-list .assign-row.state-disabled:has-text("Équipe commerciale (copie)")');
+  await page.waitForSelector('h1:has-text("Choisir qui reçoit une signature")');
+  if ((await page.inputValue('#rule-name')) !== 'Copie de Équipe commerciale') fail('Copie mal préremplie');
+  await page.click('#rule-save-draft');
+  await page.waitForSelector('#draft-list .assign-row.recent:has-text("Le groupe Ventes")');
+  await page.waitForSelector('#rules-done >> text=Brouillon enregistré');
 
   const saved = (await call('GET', '/api/rules')).json().rules;
   const order = saved.sort((a, b) => a.priority - b.priority).map((r) => r.name);
-  if (order.join('|') !== 'Boîtes partagées|Comptes techniques : aucune signature|Équipe commerciale|Équipe commerciale (copie)|Tous les utilisateurs') fail('Ordre enregistré inattendu : ' + order);
+  if (order.join('|') !== 'Boîtes partagées|Comptes techniques : aucune signature|Équipe commerciale|Copie de Équipe commerciale|Tous les utilisateurs') fail('Ordre enregistré inattendu : ' + order);
   const ventes = saved.find((r) => r.id === 'ventes');
   if (!ventes || ventes.exclusions.length !== 1 || ventes.exclusions[0].value !== 'david.nguyen@exemple.fr') fail('Exception non enregistrée');
-  const copy = saved.find((r) => r.name === 'Équipe commerciale (copie)');
-  if (!copy || copy.enabled !== false || copy.id === 'ventes' || !copy.id) fail('Copie mal enregistrée');
+  const copy = saved.find((r) => r.name === 'Copie de Équipe commerciale');
+  if (!copy || copy.draft !== true || copy.id === 'ventes' || !copy.id) fail('Copie mal enregistrée');
   await page.reload();
   await page.waitForSelector('#assign-list .assign-row');
   if ((await names())[0] !== 'Boîtes partagées') fail('Ordre perdu après rechargement');
   await page.screenshot({ path: shots + '/regles.png', fullPage: true });
 
-  // ---------- Qui reçoit quoi ----------
+  // ---------- Signature de chacun (anciennement « Qui reçoit quoi ») ----------
   await page.goto(base + '#/result');
   await page.waitForSelector('#result-search');
   await page.fill('#result-search', 'bruno');
-  await page.waitForSelector('#result-count:has-text("1 adresse(s) sur")');
+  await page.waitForSelector('#result-count:has-text("1 adresse sur")');
   // Pourquoi (replié) : David passe à la règle par défaut à cause de l'exception.
   await page.fill('#result-search', 'david');
-  await page.waitForSelector('#result-count:has-text("1 adresse(s) sur")');
+  await page.waitForSelector('#result-count:has-text("1 adresse sur")');
   await page.locator('tbody tr:not([hidden])').first().focus();
   await page.keyboard.press('Enter');
   await page.waitForSelector('#result-detail h2:has-text("David Nguyen")');
   await page.click('#result-why summary');
   await page.waitForSelector('#result-why >> text=David Nguyen reçoit la signature « Signature classique »');
-  await page.waitForSelector('#result-why .why-step.excluded:has-text("une exception l\'exclut")');
+  await page.waitForSelector('#result-why .why-step.excluded:has-text("en est exclue (exception)")');
   await page.screenshot({ path: shots + '/qui-recoit-quoi-pourquoi.png', fullPage: true });
   // Filtre « Aucune signature » (panneau « Filtres ») et export correspondant.
   await page.fill('#result-search', '');
@@ -125,7 +126,7 @@ const fail = (message) => { throw new Error(message); };
   if (!/^qui-recoit-quoi-\d{4}-\d{2}-\d{2}\.csv$/.test(download.suggestedFilename())) fail('Nom d\'export inattendu : ' + download.suggestedFilename());
   const csv = await (await call('GET', href)).text;
   if (!csv.includes('noreply@exemple.fr') || csv.includes('alice.martin@exemple.fr')) fail('Export filtré incorrect');
-  // Lien « voir dans qui reçoit quoi » depuis une règle : filtre par règle.
+  // Lien « Voir ces personnes » depuis une ligne : filtre par ligne.
   await page.goto(base + '#/result/rule:ventes');
   await page.waitForSelector('#result-rule', { state: 'attached' }); // dans le panneau « Filtres » (replié)
   if ((await page.inputValue('#result-rule')) !== 'ventes') fail('Filtre par règle non prérempli');
