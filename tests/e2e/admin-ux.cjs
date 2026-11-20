@@ -1,4 +1,4 @@
-// Parcours « administration » (chantier admin-ux) : coque, tableau de bord, paramètres, publication, composants, petit écran.
+// Parcours « administration » : coque, accueil, réglages, envoi aux PC, composants, petit écran (refonte « agir d'abord »).
 // Usage : node tests/e2e/admin-ux.cjs http://127.0.0.1:5092/ <dossier captures>  (console neuve, données de démonstration)
 const { chromium } = require('playwright');
 
@@ -13,29 +13,26 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
   page.on('pageerror', (e) => errors.push(e.message));
   const status = async () => (await page.evaluate(async () => (await fetch('/api/status')).json()));
 
-  // --- Tableau de bord : écran d'accueil par défaut ---
+  // --- Accueil : un point de départ pour agir ---
   await page.goto(base);
-  await page.waitForSelector('h1:has-text("Tableau de bord")');
-  await page.waitForSelector('#home-first-steps');
-  assert(await page.getAttribute('.nav-item[data-view="home"]', 'aria-current') === 'page', 'Menu : tableau de bord non sélectionné');
-  assert((await page.textContent('#status-line')).includes('Rien de publié'), 'En-tête : état « Rien de publié » attendu');
-  assert((await page.textContent('#home-first-steps')).includes('0 sur 6'), 'Premiers pas : 0 sur 6 attendu');
-  // Trois questions : à publier, dernière diffusion, à traiter.
-  for (const id of ['#home-pending', '#home-last', '#home-alerts']) assert(await page.isVisible(id), 'Tableau de bord : ' + id + ' attendu');
-  assert((await page.textContent('#home-pending')).includes('Rien n\'est encore publié'), 'À publier : « Rien n\'est encore publié » attendu');
-  assert((await page.textContent('#home-last')).includes('Aucune version publiée'), 'Dernière diffusion : « Aucune version publiée » attendu');
+  await page.waitForSelector('h1:has-text("Que souhaitez-vous faire ?")');
+  assert(await page.getAttribute('.nav-item[data-view="home"]', 'aria-current') === 'page', 'Menu : accueil non sélectionné');
+  assert((await page.textContent('#status-line')).includes('Rien n\'est encore envoyé'), 'En-tête : « Rien n\'est encore envoyé » attendu');
+  for (const id of ['#home-banner', '#home-signature', '#home-image', '#home-recipients', '#home-person', '#home-en-cours', '#home-dernier-envoi']) assert(await page.isVisible(id), 'Accueil : ' + id + ' attendu');
+  assert((await page.textContent('#home-dernier-envoi')).includes('Rien n\'a encore été envoyé aux PC'), 'Dernier envoi : « Rien n\'a encore été envoyé » attendu');
+  const menu = (await page.$$eval('.sidenav .nav-item span', (els) => els.map((e) => e.textContent))).join(' | ');
+  assert(menu === 'Accueil | Signatures et bannières | Destinataires et périodes | Personnes et services | Envois aux PC | PC équipés | Réglages', 'Menu inattendu : ' + menu);
   await page.screenshot({ path: shots + '/admin-tableau-de-bord.png', fullPage: true });
 
   // --- Fil d'Ariane et titre ---
-  // Le menu indique l'écran : fil d'Ariane seulement pour un élément ouvert (« Modèles de signature › Signature classique »).
+  // Le menu indique l'écran : fil d'Ariane seulement pour un élément ouvert (« Signatures et bannières › Signature classique »).
   await page.click('.nav-item[data-view="templates"]');
   await page.waitForSelector('.nav-item[data-view="templates"][aria-current="page"]');
   assert(await page.isHidden('#breadcrumb'), 'Fil d\'Ariane inutile sur une liste');
   await page.goto(base + '#/templates/classique');
-  await page.waitForSelector('.block-card');
   await page.waitForSelector('#breadcrumb [aria-current="page"]:has-text("Signature classique")');
-  assert((await page.textContent('#breadcrumb')).includes('Modèles de signature'), 'Fil d\'Ariane : retour aux modèles absent');
-  assert((await page.title()).startsWith('Modèles'), 'Titre de l\'onglet inattendu : ' + await page.title());
+  assert((await page.textContent('#breadcrumb')).includes('Signatures et bannières'), 'Fil d\'Ariane : retour aux signatures absent');
+  assert((await page.title()).startsWith('Signatures et bannières'), 'Titre de l\'onglet inattendu : ' + await page.title());
 
   // --- Paramètres : enregistrement, garde « non enregistré », accessibilité des champs ---
   await page.goto(base + '#/settings');
@@ -56,28 +53,28 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
   await page.selectOption('#settings-timezone', 'Europe/Paris');
   await page.screenshot({ path: shots + '/admin-parametres.png', fullPage: true });
   await page.click('#settings-save');
-  await page.waitForSelector('text=Paramètres enregistrés.');
+  await page.waitForSelector('text=Réglages enregistrés');
   await page.waitForFunction(() => document.getElementById('org-name').textContent === 'Exemple SA');
   const saved = await page.evaluate(async () => (await fetch('/api/settings')).json());
   assert(saved.settings.defaults.telephone === '+33 1 99 88 77 66' && saved.settings.timeZone === 'Europe/Paris', 'Paramètres non enregistrés');
   const bruno = await page.evaluate(async () => (await fetch('/api/signature?address=bruno.leroy%40exemple.fr')).json());
   assert(bruno.html.includes('+33 1 99 88 77 66'), 'Téléphone par défaut absent de la signature de Bruno');
 
-  // --- Publication : confirmation, annulation, puis publication ---
+  // --- Envoi aux PC : bilan, annulation, puis envoi ---
   await page.goto(base + '#/home');
-  await page.waitForSelector('#home-first-steps');
+  await page.waitForSelector('#home-first-send');
   await page.click('#publish-button');
-  await page.waitForSelector('dialog[open]:has-text("Vérifier avant la première publication")');
+  await page.waitForSelector('dialog[open]:has-text("Vérifier avant le premier envoi aux PC")');
   await page.waitForTimeout(300); // fin de l'animation d'ouverture
   await page.screenshot({ path: shots + '/admin-confirmation-publication.png' });
   await page.click('dialog[open] button:has-text("Annuler")');
   await page.waitForSelector('dialog[open]', { state: 'detached' });
-  assert((await status()).lastPublishedVersion === 0, 'Annuler ne doit pas publier');
-  await page.click('[data-publish]');
+  assert((await status()).lastPublishedVersion === 0, 'Annuler ne doit rien envoyer');
+  await page.click('#home-first-send');
   await page.click('#review-publish');
-  await page.waitForSelector('#publication-summary >> text=Version 1 publiée');
-  await page.waitForFunction(() => location.hash === '#/publications/1');
-  await page.waitForFunction(() => document.getElementById('status-line').textContent === 'Tout est publié');
+  await page.waitForSelector('#publication-summary >> text=Envoyé aux PC');
+  await page.waitForFunction(() => location.hash.startsWith('#/publications/1'));
+  await page.waitForFunction(() => document.getElementById('status-line').textContent === 'Tout est envoyé');
   assert(await page.isHidden('#unpublished-banner'), 'Bandeau visible alors que tout est publié');
 
   // --- Modification après publication : bandeau et état « non publié » ---
@@ -88,16 +85,16 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
   });
   // Un seul rappel : la pastille de l'en-tête (cliquable : ouvre le bilan), plus de bandeau répété sur chaque écran.
   await page.goto(base + '#/rules');
-  await page.waitForFunction(() => document.getElementById('status-line').textContent === 'Modifications non publiées');
+  await page.waitForFunction(() => document.getElementById('status-line').textContent === '1 changement prêt');
   assert(await page.isHidden('#unpublished-banner'), 'Bandeau jaune encore affiché');
   await page.click('#publish-state');
   await page.waitForSelector('.review-dialog');
   await page.click('.review-dialog button:has-text("Annuler")');
   await page.goto(base + '#/home');
-  await page.waitForSelector('#home-pending');
-  assert((await page.textContent('#status-line')) === 'Modifications non publiées', 'En-tête : état « non publié » attendu');
-  assert((await page.textContent('#home-pending')).includes('Modifications en attente : 1 affectation modifiée'), 'Tableau de bord : « À publier » incorrect');
-  assert((await page.textContent('#home-last')).includes('Version 1'), 'Tableau de bord : dernière diffusion absente');
+  await page.waitForSelector('#home-ready');
+  assert((await page.textContent('#status-line')) === '1 changement prêt', 'En-tête : « 1 changement prêt » attendu');
+  assert((await page.textContent('#home-ready')).includes('1 changement est prêt à partir'), 'Accueil : changement prêt non signalé');
+  assert((await page.textContent('#home-dernier-envoi')).includes('envoi n° 1'), 'Accueil : dernier envoi absent');
   await page.screenshot({ path: shots + '/admin-modifications-non-publiees.png', fullPage: true });
 
   // --- Composants du système de design (utilisables par tous les écrans) ---
@@ -157,23 +154,22 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
   assert(components.panelOpen && components.panelRemoved, 'Panneau latéral');
   assert(components.notification === 'Notification de test', 'Notification');
 
-  // --- Publication : la revue d'impact est toujours affichée ---
+  // --- Envoi : le bilan est toujours affiché ---
   await page.click('#publish-button');
   await page.waitForSelector('.review-dialog');
   await page.click('#review-publish');
-  await page.waitForSelector('#publication-summary >> text=Version 2 publiée');
+  await page.waitForSelector('#publication-summary >> text=Envoyé aux PC');
 
-  // --- Tableau de bord après publication et étapes faites ---
+  // --- Accueil après l'envoi : rien en attente ---
   await page.goto(base + '#/home');
-  // Après la première publication, le guide « Premiers pas » laisse la place aux trois questions.
-  await page.waitForSelector('#home-pending');
-  assert(await page.isHidden('#home-first-steps'), 'Premiers pas encore affichés après publication');
+  await page.waitForSelector('#home-en-cours');
+  assert(await page.locator('#home-ready').count() === 0, 'Changement encore « prêt » après l\'envoi');
 
   // --- Petit écran : menu repliable, accessible au clavier ---
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   phone.on('pageerror', (e) => errors.push('mobile : ' + e.message));
   await phone.goto(base + '#/home');
-  await phone.waitForSelector('#home-pending');
+  await phone.waitForSelector('#home-banner');
   assert(await phone.isHidden('#sidebar') || !(await phone.locator('#sidebar').isVisible()), 'Menu visible d\'emblée sur téléphone');
   const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert(overflow <= 0, 'Défilement horizontal sur téléphone : ' + overflow + ' px');
@@ -191,7 +187,7 @@ const assert = (condition, message) => { if (!condition) throw new Error(message
   await phone.goto(base + '#/settings');
   await phone.waitForSelector('#settings-organisation');
   const settingsOverflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  assert(settingsOverflow <= 0, 'Paramètres : défilement horizontal sur téléphone : ' + settingsOverflow + ' px');
+  assert(settingsOverflow <= 0, 'Réglages : défilement horizontal sur téléphone : ' + settingsOverflow + ' px');
   await phone.screenshot({ path: shots + '/admin-telephone-parametres.png', fullPage: true });
 
   await browser.close();

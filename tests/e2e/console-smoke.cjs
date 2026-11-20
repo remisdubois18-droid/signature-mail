@@ -29,7 +29,7 @@ function png(width, height) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
 
-  await page.goto(base + '#/result'); // l'accueil est le tableau de bord (chantier admin-ux)
+  await page.goto(base + '#/result'); // l'accueil est « Que souhaitez-vous faire ? »
   await page.waitForSelector('tbody tr');
   await page.screenshot({ path: shots + '/console-resultat.png', fullPage: true });
 
@@ -45,7 +45,7 @@ function png(width, height) {
   await page.waitForSelector('#tpl-dirty', { state: 'hidden' });
 
   // Raccourci « Tester avec cette personne » depuis Qui reçoit quoi.
-  await page.goto(base + '#/result'); // l'accueil est le tableau de bord (chantier admin-ux)
+  await page.goto(base + '#/result'); // l'accueil est « Que souhaitez-vous faire ? »
   await page.waitForSelector('tbody tr');
   await page.locator('tbody tr', { hasText: 'Bruno Leroy' }).click();
   await page.click('a:has-text("Tester avec cette personne")');
@@ -107,7 +107,7 @@ function png(width, height) {
   await imageLoaded('iframe.preview-frame');
   await page.screenshot({ path: shots + '/console-logo-pc.png', fullPage: true });
   await page.click('button.primary:has-text("Enregistrer")');
-  await page.waitForSelector('text=Modèle enregistré.');
+  await page.waitForSelector('text=Signature enregistrée.');
   await page.goto(base + '#/simulator');
   await verdict('Signature ajoutée');
   await imageLoaded('iframe[title="Message reçu"]');
@@ -120,13 +120,13 @@ function png(width, height) {
     await page.click('#rule-new');
     await page.waitForSelector('#step-sig');
     await page.check('input[name="rule-signature"][value="t:commercial"]');
-    await page.check(person ? '#target-User' : '#target-Group');
+    await page.check(person ? '#target-people' : '#target-groups');
     await page.fill('#target-search', person || group);
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
-    await page.waitForSelector('#target-selected');
+    await page.waitForSelector('#target-search-list li');
+    await page.keyboard.press('Enter'); // Entrée choisit la première proposition
+    await page.waitForSelector('#audience-box ul.uc-chips');
     if (from) {
-      await page.check('#period-period');
+      await page.check('#rule-period');
       await page.fill('#rule-from', from);
       await page.fill('#rule-until', until);
     }
@@ -146,7 +146,7 @@ function png(width, height) {
   const iso = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   await newAssignment({ name: 'Salon', group: 'Communication', from: iso(2), until: iso(4) });
   await page.goto(base + '#/result');
-  await page.waitForSelector('text=Signatures temporaires : changements le');
+  await page.waitForSelector('text=Changements prévus le');
   await page.locator('a.date-link').first().click();
   await page.waitForFunction(() => document.getElementById('result-date') && document.getElementById('result-date').value !== '' && [...document.querySelectorAll('tbody tr')].some((r) => r.innerText.includes('Alice Martin') && r.innerText.includes('Salon')), null, { timeout: 8000 });
   await page.screenshot({ path: shots + '/console-signature-temporaire.png', fullPage: true });
@@ -168,8 +168,8 @@ function png(width, height) {
   await page.goto(base + '#/rules');
   await page.waitForSelector('#assign-list .assign-row');
   await page.click('#publish-button');
-  await page.click('#review-publish'); // revue d'impact avant publication
-  await page.waitForSelector('#publication-summary >> text=Version 1 publiée', { timeout: 8000 });
+  await page.click('#review-publish'); // bilan avant l'envoi aux PC
+  await page.waitForSelector('#publication-summary >> text=Envoyé aux PC', { timeout: 8000 });
   await page.goto(base + '#/publications');
   await page.click('#publication-1 .row-menu > summary'); // actions rares dans le menu « ⋯ »
   await page.waitForSelector('#publication-1 a:has-text("kit passerelle")');
@@ -223,7 +223,7 @@ function png(width, height) {
   if (/<script/i.test(previewHtml) || !previewHtml.includes('Mode expert OK')) throw new Error('Aperçu expert incorrect');
   await page.screenshot({ path: shots + '/console-mode-expert.png', fullPage: true });
   await page.click('button.primary:has-text("Enregistrer")');
-  await page.waitForSelector('text=Modèle enregistré.');
+  await page.waitForSelector('text=Signature enregistrée.');
   await page.goto(base + '#/simulator/contact%40exemple.fr');
   await page.waitForFunction(() => {
     const f = document.querySelector('iframe[title="Message reçu"]');

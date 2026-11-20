@@ -58,24 +58,23 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
   await page.click('#tpl-next #tpl-assign');
 
   // ---------- affectation au groupe Conservatoire pour deux semaines, boîte partagée exclue ----------
-  await page.waitForSelector('h1:has-text("Nouvelle affectation")');
+  await page.waitForSelector('h1:has-text("Choisir qui reçoit une signature")');
   const start = new Date(); start.setDate(start.getDate() + 7);
   const end = new Date(start); end.setDate(end.getDate() + 13);
-  await page.click('#target-Group');
+  await page.click('#target-groups');
   await page.fill('#target-search', 'conserv');
-  await page.waitForSelector('#target-search-liste:not([hidden]) >> text=Conservatoire');
-  await page.keyboard.press('ArrowDown');
+  await page.waitForSelector('#target-search-list:not([hidden]) >> text=Conservatoire');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('#target-selected >> text=Groupe Conservatoire');
-  await page.click('#period-period');
+  await page.waitForSelector('#audience-box ul.uc-chips >> text=Groupe Conservatoire');
+  await page.click('#rule-period');
   await page.fill('#rule-from', iso(start));
   await page.fill('#rule-until', iso(end));
-  await page.waitForSelector('#rule-sentence >> text=Le groupe Conservatoire reçoit Portes ouvertes');
-  await page.fill('#exclusion-search', 'accueil');
-  await page.waitForTimeout(400);
-  await page.keyboard.press('ArrowDown');
+  await page.waitForSelector('#rule-sentence >> text=Le groupe Conservatoire reçoit la signature « Portes ouvertes »');
+  await page.click('#target-exceptions > summary');
+  await page.fill('#target-except', 'accueil');
+  await page.waitForSelector('#target-except-list li');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('#exclusion-list >> text=Conservatoire — Accueil');
+  await page.waitForSelector('#audience-box ul.uc-chips[aria-label="Exceptions"] >> text=Conservatoire — Accueil');
   await page.waitForSelector('#check-population >> text=45 personnes');
   await page.waitForFunction(() => document.querySelector('#check-applied strong') && document.querySelector('#check-applied strong').textContent === '42', null, { timeout: 10000 });
   const gap = await page.innerText('#check-gap');
@@ -83,12 +82,12 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
     if (!gap.includes(expected)) fail('Écart 45 → 42 mal expliqué, attendu « ' + expected + ' » : ' + gap);
   }
   await page.click('#check-dates');
-  await page.waitForSelector('#timeline-verdict.ok-box >> text=la signature habituelle revient toute seule');
+  await page.waitForSelector('#timeline-verdict >> text=chacun retrouve sa signature d\'avant');
   await page.screenshot({ path: shots + '/parcours-2-affectation.png', fullPage: true });
   await page.click('#rule-save');
-  await page.waitForSelector('#assign-list .assign-row:has-text("Le groupe Conservatoire reçoit Portes ouvertes")');
+  await page.waitForSelector('#assign-list .assign-row:has-text("Le groupe Conservatoire reçoit la signature « Portes ouvertes »")');
   const row = page.locator('#assign-list .assign-row:has-text("Portes ouvertes")');
-  await row.locator('.assign-who:has-text("42 bénéficiaires")').waitFor({ timeout: 15000 });
+  await row.locator('.assign-who:has-text("42 personnes")').waitFor({ timeout: 15000 });
   await page.screenshot({ path: shots + '/parcours-3-affectations.png', fullPage: true });
 
   // Vérifier les bénéficiaires (Qui reçoit quoi, au premier jour), puis revenir.
@@ -108,13 +107,13 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
   await page.waitForTimeout(300);
   await page.screenshot({ path: shots + '/parcours-5-revue.png' });
   await page.click('#review-publish');
-  await page.waitForSelector('#publication-summary >> text=Version 2 publiée', { timeout: 10000 });
-  await page.waitForSelector('#publication-fleet >> text=Version 2 signalée par 0 poste sur 2 connus');
+  await page.waitForSelector('#publication-summary >> text=Envoyé aux PC', { timeout: 10000 });
+  await page.waitForSelector('#publication-fleet >> text=0 PC sur 2 a confirmé cet envoi');
 
   // Le poste de Camille Rousseau applique la version 2 ; celui de Camille Martin reste en version 1.
   await data.simulateAgent(base, { id: 'a'.repeat(32), machine: 'PC-CONSERV-01', user: 'crousseau', accounts: ['camille.rousseau@' + data.DOMAIN], appliedVersion: 2 });
   await page.reload();
-  await page.waitForSelector('#publication-fleet >> text=Version 2 signalée par 1 poste sur 2 connus');
+  await page.waitForSelector('#publication-fleet >> text=1 PC sur 2 a confirmé cet envoi');
   await page.waitForSelector('#publication-fleet >> text=PC-CONSERV-07');
   await page.screenshot({ path: shots + '/parcours-6-suivi.png', fullPage: true });
 
@@ -122,13 +121,13 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
   await page.click('#publication-fleet a:has-text("PC-CONSERV-07")');
   await page.waitForSelector('#agent-diagnostic .diag-conclusion', { timeout: 15000 });
   const diagnostic = await page.innerText('#agent-diagnostic');
-  if (!diagnostic.includes('L\'écart vient du poste') || !diagnostic.includes('version 1 appliquée')) fail('Diagnostic du poste : ' + diagnostic);
+  if (!diagnostic.includes('L\'écart vient du PC') || !diagnostic.includes('l\'envoi n° 1')) fail('Diagnostic du PC : ' + diagnostic);
   await page.screenshot({ path: shots + '/parcours-7-poste.png', fullPage: true });
   await page.click('#agent-diagnostic a:has-text("Camille Martin")');
   await page.waitForSelector('#dir-diag');
   await page.waitForSelector('#dir-postes .dir-postes-table');
   const fiche = await page.innerText('#view');
-  for (const expected of ['Version publiée n° 2', 'Version 2 signalée par 0 sur 1', 'PC-CONSERV-07']) {
+  for (const expected of ['Dernier envoi (n° 2)', 'Envoi n° 2 confirmé par 0 PC sur 1', 'PC-CONSERV-07']) {
     if (!fiche.includes(expected)) fail('Fiche de Camille Martin, attendu « ' + expected + ' »');
   }
   await page.screenshot({ path: shots + '/parcours-8-fiche-personne.png', fullPage: true });
@@ -140,7 +139,7 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
 
   // ---------- tableau de bord ----------
   await page.goto(base + '#/home');
-  await page.waitForSelector('#home-last >> text=Version 2 signalée par 1 poste sur 2 connus');
+  await page.waitForSelector('#home-confirmed >> text=Confirmé par 1 PC sur 2');
   await page.screenshot({ path: shots + '/parcours-9-tableau-de-bord.png', fullPage: true });
 
   if (errors.length) fail('Erreurs dans la page : ' + errors.join(' | '));

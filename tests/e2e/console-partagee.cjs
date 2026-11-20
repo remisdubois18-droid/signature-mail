@@ -48,7 +48,7 @@ function waitForHttps(url, timeoutMs) {
   await poste.goto(base + '#/result'); // l'accueil est le tableau de bord (coque commune)
   await poste.waitForSelector('tbody tr');
   await poste.click('#publish-button');
-  await poste.click('dialog[open] button:has-text("Publier")'); // confirmation avant publication (coque commune)
+  await poste.click("#review-publish"); // bilan avant l'envoi aux PC (coque commune)
   await poste.waitForFunction(() => location.hash.startsWith('#/publications'), null, { timeout: 15000 });
   await poste.close();
 
@@ -90,7 +90,7 @@ function waitForHttps(url, timeoutMs) {
 
     // Modification protégée par le jeton de la session : publication.
     await page.click('#publish-button');
-    await page.click('dialog[open] button:has-text("Publier")'); // confirmation avant publication (coque commune)
+    await page.click("#review-publish"); // bilan avant l'envoi aux PC (coque commune)
     await page.waitForFunction(() => location.hash.startsWith('#/publications'), null, { timeout: 15000 });
 
     // Écran Administration : commande d'installation de l'agent prête à copier.
