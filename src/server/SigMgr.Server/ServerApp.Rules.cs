@@ -60,6 +60,7 @@ public static partial class ServerApp
         });
 
         MapRulesExplanationApi(api);
+        MapAffectationsApi(api);
 
         api.MapGet("/assignments", (string? date, WorkspaceStore store) =>
         {
@@ -104,7 +105,8 @@ public static partial class ServerApp
 
     public const int MaxExclusionsPerRule = 200;
 
-    public sealed record CoverageRequest(List<SignatureRule>? Rules, string? Date);
+    /// <param name="Limit">Nombre maximal de personnes citées par liste (les compteurs restent complets) ; absent : toutes.</param>
+    public sealed record CoverageRequest(List<SignatureRule>? Rules, string? Date, int? Limit = null);
 
     private static void MapRulesExplanationApi(RouteGroupBuilder api)
     {
@@ -124,18 +126,37 @@ public static partial class ServerApp
             IReadOnlyList<RuleCoverage> coverage = RulesExplainer.Coverage(rules, store.GetDirectory().Select(p => p.ToEntry().Person), on);
             Dictionary<string, int> position = RulesExplainer.EvaluationOrder(rules).Select((r, i) => (r.Id, i)).ToDictionary(p => p.Id, p => p.i + 1, StringComparer.Ordinal);
 
-            object Person(string id) => new { Id = id, Name = people.TryGetValue(id, out DirectoryRecord? p) ? p.DisplayName : id, Email = people.TryGetValue(id, out DirectoryRecord? q) ? q.Email : string.Empty };
+            Dictionary<string, SignatureTemplate> templates = store.GetTemplates();
+            int limit = request.Limit is { } l ? Math.Clamp(l, 0, 100_000) : int.MaxValue;
+            object Person(string id) => people.TryGetValue(id, out DirectoryRecord? p)
+                ? new { Id = id, Name = p.DisplayName, p.Email, Kind = p.Kind.ToString() }
+                : new { Id = id, Name = id, Email = string.Empty, Kind = nameof(PersonKind.User) };
             int Index(string? internalId) => internalId is null ? -1 : int.Parse(internalId[(internalId.LastIndexOf('\u0001') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
             string? NameOf(string? internalId) => internalId is null ? null : RuleLabel(draft[Index(internalId)]);
+            string? SignatureOf(string? internalId) => internalId is null ? null : SignatureLabel(draft[Index(internalId)], templates);
 
-            return Results.Ok(coverage.Select(c => new
+            // Personnes visées mais désactivées dans l'annuaire : jamais de signature (écart expliqué dans l'écran).
+            List<DirectoryRecord> disabled = [.. store.GetDirectory().Where(p => !p.Enabled && !string.IsNullOrWhiteSpace(p.Email))];
+            List<DirectoryPerson> disabledPersons = [.. disabled.Select(p => p.ToEntry().Person)];
+
+            return Results.Ok(coverage.Select(c =>
             {
-                Index = Index(c.RuleId),
-                Position = position[c.RuleId],
-                c.Active,
-                Applied = c.Applied.Select(Person),
-                Shadowed = c.Shadowed.Select(s => new { Person = Person(s.PersonId), DecidedByIndex = s.DecidedByRuleId is null ? -1 : Index(s.DecidedByRuleId), DecidedBy = NameOf(s.DecidedByRuleId) }),
-                Excluded = c.Excluded.Select(Person),
+                SignatureRule rule = draft[Index(c.RuleId)];
+                List<string> off = [.. disabled.Where((p, i) => RulesExplainer.Targets(rule, disabledPersons[i])).Select(p => p.Id)];
+                return new
+                {
+                    Index = Index(c.RuleId),
+                    Position = position[c.RuleId],
+                    c.Active,
+                    Applied = c.Applied.Take(limit).Select(Person),
+                    Shadowed = c.Shadowed.Take(limit).Select(s => new { Person = Person(s.PersonId), DecidedByIndex = s.DecidedByRuleId is null ? -1 : Index(s.DecidedByRuleId), DecidedBy = NameOf(s.DecidedByRuleId), DecidedBySignature = SignatureOf(s.DecidedByRuleId) }),
+                    Excluded = c.Excluded.Take(limit).Select(Person),
+                    Disabled = off.Take(limit).Select(Person),
+                    AppliedCount = c.Applied.Count,
+                    ShadowedCount = c.Shadowed.Count,
+                    ExcludedCount = c.Excluded.Count,
+                    DisabledCount = off.Count,
+                };
             }).OrderBy(c => c.Index));
         });
 
@@ -170,6 +191,7 @@ public static partial class ServerApp
                     step.Position,
                     step.Status,
                     Signature = SignatureLabel(rule, templates),
+                    TemplateId = rule.Action == RuleAction.ApplyTemplate ? rule.TemplateId : null,
                     Text = StepText(step, rule, name),
                 };
             }).ToList();
@@ -182,23 +204,29 @@ public static partial class ServerApp
             }
             else if (applied is null)
             {
-                summary = "Aucune règle ne concerne " + name + " à cette date : ajoutez une règle « Tous les utilisateurs ».";
+                summary = "Aucune affectation ne concerne " + name + " à cette date : ajoutez une affectation « Tout le monde ».";
             }
             else
             {
                 SignatureRule rule = byId[applied.RuleId];
                 string reason = TargetReason(rule.Target, name);
                 summary = rule.Action == RuleAction.NoSignature
-                    ? name + " ne reçoit aucune signature à cause de la règle n° " + applied.Position + " « " + RuleLabel(rule) + " » : " + reason + "."
-                    : name + " reçoit la signature « " + SignatureLabel(rule, templates) + " » grâce à la règle n° " + applied.Position + " « " + RuleLabel(rule) + " » : " + reason
-                        + (applied.Position > 1 ? ", et aucune règle placée avant ne s'applique à cette personne." : ".");
+                    ? name + " ne reçoit aucune signature à cause de l'affectation « " + RuleLabel(rule) + " » (priorité " + applied.Position + ") : " + reason + "."
+                    : name + " reçoit la signature « " + SignatureLabel(rule, templates) + " » grâce à l'affectation « " + RuleLabel(rule) + " » (priorité " + applied.Position + ") : " + reason
+                        + (applied.Position > 1 ? ", et aucune affectation prioritaire ne la concerne." : ".");
             }
 
+            SignatureRule? decided = applied is null ? null : byId[applied.RuleId];
             return Results.Ok(new
             {
                 Person = new { record.Id, Name = name, record.Email, record.Groups, record.Enabled },
                 Date = on,
                 RuleId = applied?.RuleId,
+                RuleName = decided is null ? null : RuleLabel(decided),
+                Position = applied?.Position,
+                TemplateId = decided is { Action: RuleAction.ApplyTemplate } ? decided.TemplateId : null,
+                Signature = decided is null ? null : SignatureLabel(decided, templates),
+                Reason = decided is null ? null : TargetReason(decided.Target, name),
                 Summary = summary,
                 Steps = steps,
             });
@@ -333,7 +361,7 @@ public static partial class ServerApp
     private static Dictionary<string, DirectoryRecord> PeopleById(WorkspaceStore store) =>
         store.GetDirectory().Where(p => !string.IsNullOrEmpty(p.Id)).GroupBy(p => p.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-    private static string RuleLabel(SignatureRule rule) => string.IsNullOrWhiteSpace(rule.Name) ? (string.IsNullOrEmpty(rule.Id) ? "Nouvelle règle" : rule.Id) : rule.Name;
+    private static string RuleLabel(SignatureRule rule) => string.IsNullOrWhiteSpace(rule.Name) ? (string.IsNullOrEmpty(rule.Id) ? "Nouvelle affectation" : rule.Id) : rule.Name;
 
     private static string SignatureLabel(SignatureRule rule, Dictionary<string, SignatureTemplate> templates) => TemplateLabel(rule.Action, rule.TemplateId, templates);
 
@@ -344,7 +372,7 @@ public static partial class ServerApp
 
     private static string TargetText(RuleTarget? target) => target?.Kind switch
     {
-        TargetKind.All => "tous les utilisateurs",
+        TargetKind.All => "tout le monde",
         TargetKind.Group => "le groupe « " + target.Value + " »",
         TargetKind.User => target.Value ?? string.Empty,
         _ => "?",
@@ -352,7 +380,7 @@ public static partial class ServerApp
 
     private static string TargetReason(RuleTarget target, string name) => target.Kind switch
     {
-        TargetKind.All => "elle concerne tous les utilisateurs",
+        TargetKind.All => "elle concerne tout le monde",
         TargetKind.Group => name + " fait partie du groupe « " + target.Value + " »",
         _ => "elle vise directement " + target.Value,
     };
@@ -363,14 +391,14 @@ public static partial class ServerApp
             + (rule.ValidUntil is { } u ? " au " + u.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : ", sans fin");
         return step.Status switch
         {
-            RuleTraceStatus.Disabled => "Règle désactivée : ignorée.",
+            RuleTraceStatus.Disabled => "Affectation désactivée : ignorée.",
             RuleTraceStatus.OutsidePeriod => "Signature temporaire (" + period + ") : ignorée à cette date.",
             RuleTraceStatus.NotTargeted => "Ne concerne pas " + name + " (elle vise " + TargetText(rule.Target) + ").",
             RuleTraceStatus.Excluded => "Concerne " + name + ", mais une exception l'exclut (" + TargetText(step.MatchedExclusion) + ").",
             RuleTraceStatus.Applied => "S'applique : " + TargetReason(rule.Target, name) + ".",
             RuleTraceStatus.NotReached => step.Targets
-                ? "Concernerait aussi " + name + ", mais une règle placée avant elle a déjà décidé."
-                : "Sans effet : une règle placée avant elle a déjà décidé.",
+                ? "Concernerait aussi " + name + ", mais une affectation prioritaire a déjà décidé."
+                : "Sans effet : une affectation prioritaire a déjà décidé.",
             _ => string.Empty,
         };
     }

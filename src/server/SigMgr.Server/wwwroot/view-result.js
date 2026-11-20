@@ -1,26 +1,35 @@
-import { state, h, api, issuesList, previewFrame, isoToday, frDate, navigate } from './core.js';
+import { state, h, api, issuesList, previewFrame, isoToday, frDate, contextLink, routeHref } from './core.js';
 
 // ---------- vue : qui reçoit quoi ----------
-// Argument facultatif dans l'adresse : #/result/rule:<id> ou #/result/template:<id> (filtre prérempli).
+// Adresse : #/result[/rule:<id> | /template:<id> | /template:none][?date=aaaa-mm-jj&q=…&template=…&rule=…]
+// Les filtres choisis sont recopiés dans l'adresse : un « Retour » depuis une fiche ou une affectation les retrouve.
+// Liste affichée par paquets (annuaire volumineux) ; explication cliquable (modèle, affectation, personne).
 
-const filters = { q: '', template: '', rule: '' };
+const STEP = 200;
 
-export async function renderResult(main, arg) {
-  if (arg && arg.startsWith('rule:')) { filters.rule = arg.slice(5); filters.template = ''; filters.q = ''; }
-  if (arg && arg.startsWith('template:')) { filters.template = arg.slice(9); filters.rule = ''; filters.q = ''; }
-  const day = state.previewDate || isoToday();
+export async function renderResult(main, arg, params) {
+  const p = params || new URLSearchParams();
+  const filters = { q: p.get('q') || '', template: p.get('template') || '', rule: p.get('rule') || '' };
+  if (arg && arg.startsWith('rule:')) { filters.rule = arg.slice(5); filters.template = filters.template || ''; }
+  if (arg && arg.startsWith('template:')) { filters.template = arg.slice(9); }
+  // La date vient de l'adresse (aujourd'hui sinon) : un lien partagé ou un « Retour » montre la même chose.
+  const requestedDate = p.get('date');
+  const day = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : isoToday();
+  state.previewDate = day === isoToday() ? '' : day;
   const dateQuery = '&date=' + day;
   const res = await api('GET', '/api/assignments?' + dateQuery.slice(1));
-  const detail = h('div', { class: 'card stack', id: 'result-detail' }, h('p', { class: 'muted', text: 'Cliquez sur une personne pour voir sa signature.' }));
+  const detail = h('div', { class: 'card stack', id: 'result-detail' }, h('p', { class: 'muted', text: 'Cliquez sur une personne pour voir sa signature et pourquoi elle la reçoit.' }));
   const dateInput = h('input', { type: 'date', id: 'result-date', value: day });
-  dateInput.addEventListener('change', () => { state.previewDate = dateInput.value; navigate(); });
+  const goDate = (value) => { state.previewDate = value; location.hash = routeHref('result', null, { ...currentParams(), date: value === isoToday() ? '' : value }); };
+  dateInput.addEventListener('change', () => goDate(dateInput.value || isoToday()));
   const changes = (res.data && res.data.scheduledChanges) || [];
   const head = h('div', { class: 'page-head' },
-    h('div', {}, h('h1', { text: 'Qui reçoit quoi' }),
-      h('p', { class: 'muted', text: 'Résultat des règles actuelles, avant publication. Rien n\'est envoyé tant que vous n\'avez pas publié.' }),
+    h('div', { class: 'page-head-text' }, h('h1', { text: 'Qui reçoit quoi' }),
+      h('p', { class: 'muted', text: 'Résultat des affectations enregistrées, adresse par adresse, avant publication. Rien n\'est envoyé aux postes tant que vous n\'avez pas publié.' }),
       changes.length ? h('p', { class: 'small-text' }, 'Signatures temporaires : changements le ',
-        changes.flatMap((c, i) => [i ? ', ' : '', h('a', { href: '#/result', class: 'date-link', onclick: (e) => { e.preventDefault(); state.previewDate = c; navigate(); }, text: frDate(c) })])) : null),
-    h('div', {}, h('label', { for: 'result-date', text: 'À la date du' }), dateInput));
+        changes.flatMap((c, i) => [i ? ', ' : '', h('a', { href: '#/result', class: 'date-link', onclick: (e) => { e.preventDefault(); goDate(c); }, text: frDate(c) })])) : null),
+    h('div', { class: 'result-date' }, h('label', { for: 'result-date', text: 'À la date du' }), dateInput,
+      day !== isoToday() ? h('button', { type: 'button', class: 'small', text: 'Aujourd\'hui', onclick: () => goDate(isoToday()) }) : null));
   if (!res.data || !res.data.ok) {
     main.replaceChildren(head, h('div', { class: 'card stack' }, h('h2', { text: 'Corrections nécessaires avant publication' }), issuesList(res.data && res.data.issues)));
     return;
@@ -29,6 +38,8 @@ export async function renderResult(main, arg) {
   const rows = res.data.rows;
   const tbody = h('tbody');
   const count = h('span', { class: 'muted small-text', id: 'result-count', 'aria-live': 'polite' });
+  const moreButton = h('button', { type: 'button', class: 'small', id: 'result-more', hidden: true });
+  let shown = STEP;
 
   // ---------- filtres ----------
   const search = h('input', { type: 'search', id: 'result-search', placeholder: 'Nom ou adresse…', value: filters.q, 'aria-label': 'Rechercher une personne ou une adresse' });
@@ -44,13 +55,17 @@ export async function renderResult(main, arg) {
     h('option', { value: '', text: 'Toutes les signatures' }),
     [...templateOptions].sort(byLabel).map(([id, name]) => h('option', { value: id, text: name })),
     hasNone ? h('option', { value: 'none', text: 'Aucune signature' }) : null);
-  const ruleSelect = h('select', { id: 'result-rule', 'aria-label': 'Filtrer par règle' },
-    h('option', { value: '', text: 'Toutes les règles' }),
+  const ruleSelect = h('select', { id: 'result-rule', 'aria-label': 'Filtrer par affectation' },
+    h('option', { value: '', text: 'Toutes les affectations' }),
     [...ruleOptions].sort(byLabel).map(([id, name]) => h('option', { value: id, text: name })));
   templateSelect.value = templateOptions.has(filters.template) || filters.template === 'none' ? filters.template : '';
   ruleSelect.value = ruleOptions.has(filters.rule) ? filters.rule : '';
   const exportLink = h('a', { class: 'button-link', id: 'result-export', text: 'Exporter (Excel)' });
-  const reset = h('button', { type: 'button', class: 'small', text: 'Effacer les filtres', onclick: () => { search.value = ''; templateSelect.value = ''; ruleSelect.value = ''; apply(); } });
+  const reset = h('button', { type: 'button', class: 'small', text: 'Effacer les filtres', onclick: () => { search.value = ''; templateSelect.value = ''; ruleSelect.value = ''; shown = STEP; apply(); } });
+
+  function currentParams() {
+    return { q: filters.q.trim(), template: filters.template, rule: filters.rule, date: day === isoToday() ? '' : day };
+  }
 
   const matches = (row) => {
     const q = filters.q.trim().toLocaleLowerCase('fr');
@@ -61,60 +76,69 @@ export async function renderResult(main, arg) {
     return true;
   };
 
+  let selectedAddress = null;
+  function rowElement(row) {
+    const person = row.personId ? contextLink({ href: '#/directory?personne=' + encodeURIComponent(row.personId), text: row.displayName, className: 'result-person', attrs: { title: 'Ouvrir la fiche de ' + row.displayName } }) : h('strong', { text: row.displayName });
+    const tr = h('tr', { class: 'selectable' + (row.address === selectedAddress ? ' selected' : ''), tabindex: '0', 'data-address': row.address, 'aria-label': row.displayName + ', ' + row.address + ' : voir sa signature' },
+      h('td', {}, person, h('div', { class: 'muted small-text', text: row.address })),
+      h('td', { class: 'small-text' }, contextLink({ href: '#/rules?regle=' + encodeURIComponent(row.ruleId), text: row.ruleName, attrs: { title: 'Ouvrir l\'affectation « ' + row.ruleName + ' »' } })),
+      h('td', {}, row.action === 'NoSignature' ? h('span', { class: 'pill none', text: 'Aucune signature' }) : contextLink({ href: '#/templates/' + encodeURIComponent(row.templateId), text: row.templateName || row.templateId, attrs: { title: 'Ouvrir le modèle' } })),
+      h('td', {}, row.action === 'NoSignature' ? '' : h('span', { class: 'pill' + (row.lock === 'Enforced' ? ' enforced' : ''), text: row.lock === 'Enforced' ? 'Imposée' : 'Modifiable' })));
+    tr.addEventListener('click', (e) => { if (!e.target.closest('a')) select(row, tr); });
+    tr.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === tr) { e.preventDefault(); select(row, tr); } });
+    return tr;
+  }
+
   function apply() {
     filters.q = search.value;
     filters.template = templateSelect.value;
     filters.rule = ruleSelect.value;
-    let shown = 0;
-    tbody.querySelectorAll('tr').forEach((tr, i) => {
-      const visible = matches(rows[i]);
-      tr.hidden = !visible;
-      if (visible) shown++;
-    });
-    count.textContent = shown === rows.length ? rows.length + ' adresse(s)' : shown + ' adresse(s) sur ' + rows.length;
-    const params = new URLSearchParams({ date: day });
-    if (filters.q.trim()) params.set('q', filters.q.trim());
-    if (filters.template) params.set('template', filters.template);
-    if (filters.rule) params.set('rule', filters.rule);
-    exportLink.href = '/api/assignments/export?' + params.toString();
+    const visible = rows.filter(matches);
+    tbody.replaceChildren(...visible.slice(0, shown).map(rowElement));
+    moreButton.hidden = visible.length <= shown;
+    moreButton.textContent = 'Afficher ' + Math.min(STEP, visible.length - shown) + ' de plus (' + visible.length + ' au total)';
+    count.textContent = visible.length === rows.length ? rows.length + ' adresse(s)' : visible.length + ' adresse(s) sur ' + rows.length;
+    const query = new URLSearchParams({ date: day });
+    if (filters.q.trim()) query.set('q', filters.q.trim());
+    if (filters.template) query.set('template', filters.template);
+    if (filters.rule) query.set('rule', filters.rule);
+    exportLink.href = '/api/assignments/export?' + query.toString();
     exportLink.setAttribute('download', 'qui-recoit-quoi-' + day + '.csv');
     reset.hidden = !filters.q && !filters.template && !filters.rule;
-    empty.hidden = shown > 0;
+    empty.hidden = visible.length > 0;
+    // Filtres dans l'adresse (sans recharger l'écran) : le « Retour » d'une fiche ou d'une affectation les retrouve.
+    const target = routeHref('result', null, currentParams());
+    if (location.hash !== target) history.replaceState(null, '', target);
+    return visible;
   }
 
+  moreButton.addEventListener('click', () => { shown += STEP; apply(); });
   const empty = h('p', { class: 'empty', text: 'Aucune adresse ne correspond à ces filtres.', hidden: true });
 
   // ---------- détail : signature + pourquoi ----------
-  for (const row of rows) {
-    const tr = h('tr', { class: 'selectable', tabindex: '0' },
-      h('td', {}, h('strong', { text: row.displayName }), h('div', { class: 'muted small-text', text: row.address })),
-      h('td', { class: 'small-text', text: row.ruleName }),
-      h('td', {}, row.action === 'NoSignature' ? h('span', { class: 'pill none', text: 'Aucune signature' }) : row.templateName),
-      h('td', {}, row.action === 'NoSignature' ? '' : h('span', { class: 'pill' + (row.lock === 'Enforced' ? ' enforced' : ''), text: row.lock === 'Enforced' ? 'Imposée' : 'Remplie seulement' })));
-    const select = async () => {
-      tbody.querySelectorAll('tr').forEach((r) => r.classList.remove('selected'));
-      tr.classList.add('selected');
-      const [sig, why] = await Promise.all([
-        api('GET', '/api/signature?address=' + encodeURIComponent(row.address) + dateQuery),
-        api('GET', '/api/rules/explain?address=' + encodeURIComponent(row.address) + dateQuery),
-      ]);
-      detail.replaceChildren(
-        h('div', { class: 'detail-head' },
-          h('h2', { text: row.displayName + ' — ' + row.address }),
-          h('a', { class: 'button-link', href: '#/simulator/' + encodeURIComponent(row.address), text: 'Tester avec cette personne' })),
-        previewFrame(sig.data && sig.data.html),
-        why.ok ? explanation(why.data) : null,
-        h('h3', { text: 'Version texte' }),
-        h('pre', { class: 'preview-text', text: (sig.data && sig.data.text) || '—' }));
-    };
-    tr.addEventListener('click', select);
-    tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(); } });
-    tbody.append(tr);
+  async function select(row, tr) {
+    selectedAddress = row.address;
+    tbody.querySelectorAll('tr').forEach((r) => r.classList.remove('selected'));
+    if (tr) tr.classList.add('selected');
+    const [sig, why] = await Promise.all([
+      api('GET', '/api/signature?address=' + encodeURIComponent(row.address) + dateQuery),
+      api('GET', '/api/rules/explain?address=' + encodeURIComponent(row.address) + dateQuery),
+    ]);
+    detail.replaceChildren(
+      h('div', { class: 'detail-head' },
+        h('h2', { text: row.displayName + ' — ' + row.address }),
+        h('div', { class: 'row' },
+          row.personId ? contextLink({ href: '#/directory?personne=' + encodeURIComponent(row.personId), text: 'Fiche de la personne', className: 'button-link' }) : null,
+          h('a', { class: 'button-link', href: '#/simulator/' + encodeURIComponent(row.address), text: 'Tester avec cette personne' }))),
+      previewFrame(sig.data && sig.data.html),
+      why.ok ? explanation(why.data) : null,
+      h('h3', { text: 'Version texte' }),
+      h('pre', { class: 'preview-text', text: (sig.data && sig.data.text) || '—' }));
   }
 
-  search.addEventListener('input', apply);
-  templateSelect.addEventListener('change', apply);
-  ruleSelect.addEventListener('change', apply);
+  search.addEventListener('input', () => { shown = STEP; apply(); });
+  templateSelect.addEventListener('change', () => { shown = STEP; apply(); });
+  ruleSelect.addEventListener('change', () => { shown = STEP; apply(); });
 
   const warnings = res.data.warnings && res.data.warnings.length ? h('div', { class: 'card' }, h('h3', { text: 'Points d\'attention' }), issuesList(res.data.warnings)) : null;
   main.replaceChildren(head, h('div', { class: 'grid-2 result-layout' },
@@ -122,25 +146,31 @@ export async function renderResult(main, arg) {
       h('div', { class: 'row result-filters' }, search, templateSelect, ruleSelect, reset),
       h('div', { class: 'row result-tools' }, count, exportLink),
       h('div', { class: 'table-wrap' }, h('table', {},
-        h('thead', {}, h('tr', {}, h('th', { text: 'Personne' }), h('th', { text: 'Règle appliquée' }), h('th', { text: 'Modèle' }), h('th', { text: 'Verrouillage' }))),
+        h('thead', {}, h('tr', {}, h('th', { text: 'Personne' }), h('th', { text: 'Affectation' }), h('th', { text: 'Signature' }), h('th', { text: 'Verrouillage' }))),
         tbody)),
+      moreButton,
       empty,
       warnings),
     detail));
-  apply();
-  const first = [...tbody.querySelectorAll('tr')].find((tr) => !tr.hidden);
-  if (first) first.click();
+  const visible = apply();
+  if (visible.length) select(visible[0], tbody.querySelector('tr'));
 }
 
-// « Pourquoi cette personne reçoit cette signature » : résumé + parcours des règles dans l'ordre.
+// « Pourquoi cette personne reçoit cette signature » : résumé + parcours des affectations dans l'ordre de priorité.
 function explanation(data) {
   const statusClass = { Applied: 'applied', Excluded: 'excluded', NotReached: 'skipped', NotTargeted: 'skipped', Disabled: 'skipped', OutsidePeriod: 'skipped' };
+  const summary = [h('span', { text: data.summary })];
+  const links = [];
+  if (data.templateId) links.push(contextLink({ href: '#/templates/' + encodeURIComponent(data.templateId), text: 'Modèle « ' + data.signature + ' »' }));
+  if (data.ruleId) links.push(contextLink({ href: '#/rules?regle=' + encodeURIComponent(data.ruleId), text: 'Affectation « ' + data.ruleName + ' »' }));
   return h('details', { class: 'why', id: 'result-why', open: true },
     h('summary', { text: 'Pourquoi cette signature ?' }),
-    h('p', { class: 'why-summary', text: data.summary }),
+    h('p', { class: 'why-summary' }, summary),
+    links.length ? h('p', { class: 'why-links small-text' }, links.map((l, i) => [i ? ' · ' : '', l]).flat()) : null,
     h('ol', { class: 'why-steps' }, (data.steps || []).map((s) => h('li', { class: 'why-step ' + (statusClass[s.status] || 'skipped') },
-      h('strong', { text: 'Règle n° ' + s.position + ' « ' + s.ruleName + ' »' }),
+      contextLink({ href: '#/rules?regle=' + encodeURIComponent(s.ruleId), text: 'Priorité ' + s.position + ' — « ' + s.ruleName + ' »', className: 'why-rule' }),
       h('span', { class: 'muted small-text', text: ' — ' + s.signature }),
       h('div', { class: 'small-text', text: s.text })))),
-    h('p', { class: 'muted small-text' }, 'Pour changer l\'ordre ou ajouter une exception : ', h('a', { class: 'date-link', href: '#/rules', text: 'écran Règles' }), '.'));
+    h('p', { class: 'muted small-text' }, 'Pour changer la priorité ou ajouter une exception : ', contextLink({ href: '#/rules', text: 'écran Affectations' }), '.'));
 }
+
