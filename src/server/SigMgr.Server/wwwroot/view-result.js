@@ -1,11 +1,17 @@
-import { state, h, api, issuesList, previewFrame, isoToday, frDate, contextLink, routeHref } from './core.js';
+import { state, h, api, issuesList, previewFrame, isoToday, frDate, contextLink, routeHref, pageHeader } from './core.js';
+import { dayText } from './ui-affectations-text.js';
 
 // ---------- vue : qui reçoit quoi ----------
 // Adresse : #/result[/rule:<id> | /template:<id> | /template:none][?date=aaaa-mm-jj&q=…&template=…&rule=…]
 // Les filtres choisis sont recopiés dans l'adresse : un « Retour » depuis une fiche ou une affectation les retrouve.
-// Liste affichée par paquets (annuaire volumineux) ; explication cliquable (modèle, affectation, personne).
+// Écran simple : une recherche et un bouton « Filtres » (panneau : signature, affectation, date) ; les filtres actifs
+// restent visibles sous forme de puces. Tableau Personne / Signature (l'affectation en petit sous la signature ; le
+// verrouillage dans « Pourquoi cette signature ? » et dans l'export). Liste affichée par paquets (annuaire volumineux).
 
 const STEP = 200;
+// Retenus pendant la session : l'écran se redessine quand la date change (panneau ouvert) ou d'une personne à l'autre.
+let filtersOpen = false;
+let whyOpen = false;
 
 export async function renderResult(main, arg, params) {
   const p = params || new URLSearchParams();
@@ -15,34 +21,39 @@ export async function renderResult(main, arg, params) {
   // La date vient de l'adresse (aujourd'hui sinon) : un lien partagé ou un « Retour » montre la même chose.
   const requestedDate = p.get('date');
   const day = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : isoToday();
-  state.previewDate = day === isoToday() ? '' : day;
+  const isToday = day === isoToday();
+  state.previewDate = isToday ? '' : day;
   const dateQuery = '&date=' + day;
   const res = await api('GET', '/api/assignments?' + dateQuery.slice(1));
-  const detail = h('div', { class: 'card stack', id: 'result-detail' }, h('p', { class: 'muted', text: 'Cliquez sur une personne pour voir sa signature et pourquoi elle la reçoit.' }));
-  const dateInput = h('input', { type: 'date', id: 'result-date', value: day });
-  const goDate = (value) => { state.previewDate = value; location.hash = routeHref('result', null, { ...currentParams(), date: value === isoToday() ? '' : value }); };
-  dateInput.addEventListener('change', () => goDate(dateInput.value || isoToday()));
-  const changes = (res.data && res.data.scheduledChanges) || [];
-  const head = h('div', { class: 'page-head' },
-    h('div', { class: 'page-head-text' }, h('h1', { text: 'Qui reçoit quoi' }),
-      h('p', { class: 'muted', text: 'Résultat des affectations enregistrées, adresse par adresse, avant publication. Rien n\'est envoyé aux postes tant que vous n\'avez pas publié.' }),
-      changes.length ? h('p', { class: 'small-text' }, 'Signatures temporaires : changements le ',
-        changes.flatMap((c, i) => [i ? ', ' : '', h('a', { href: '#/result', class: 'date-link', onclick: (e) => { e.preventDefault(); goDate(c); }, text: frDate(c) })])) : null),
-    h('div', { class: 'result-date' }, h('label', { for: 'result-date', text: 'À la date du' }), dateInput,
-      day !== isoToday() ? h('button', { type: 'button', class: 'small', text: 'Aujourd\'hui', onclick: () => goDate(isoToday()) }) : null));
+  const head = pageHeader({
+    title: 'Qui reçoit quoi',
+    description: 'La signature de chaque adresse, avant publication.',
+    help: [
+      'Résultat des affectations enregistrées, adresse par adresse. Rien n\'est envoyé aux postes tant que vous n\'avez pas publié.',
+      'Cliquez sur une personne pour voir sa signature et pourquoi elle la reçoit. « Filtres » : par signature, par affectation, ou à une autre date (pour voir une campagne programmée).',
+      'L\'export (fichier lisible par Excel) reprend la recherche et les filtres en cours, avec l\'affectation et le verrouillage de chaque adresse.',
+    ],
+  });
   if (!res.data || !res.data.ok) {
     main.replaceChildren(head, h('div', { class: 'card stack' }, h('h2', { text: 'Corrections nécessaires avant publication' }), issuesList(res.data && res.data.issues)));
     return;
   }
 
   const rows = res.data.rows;
+  const changes = res.data.scheduledChanges || [];
   const tbody = h('tbody');
   const count = h('span', { class: 'muted small-text', id: 'result-count', 'aria-live': 'polite' });
   const moreButton = h('button', { type: 'button', class: 'small', id: 'result-more', hidden: true });
+  const detail = h('div', { class: 'card stack', id: 'result-detail' }, h('p', { class: 'muted', text: 'Cliquez sur une personne pour voir sa signature et pourquoi elle la reçoit.' }));
   let shown = STEP;
 
+  // ---------- date ----------
+  const goDate = (value) => { state.previewDate = value; location.hash = routeHref('result', null, { ...currentParams(), date: value === isoToday() ? '' : value }); };
+  const dateInput = h('input', { type: 'date', id: 'result-date', value: day });
+  dateInput.addEventListener('change', () => goDate(dateInput.value || isoToday()));
+
   // ---------- filtres ----------
-  const search = h('input', { type: 'search', id: 'result-search', placeholder: 'Nom ou adresse…', value: filters.q, 'aria-label': 'Rechercher une personne ou une adresse' });
+  const search = h('input', { type: 'search', id: 'result-search', placeholder: 'Rechercher un nom ou une adresse…', value: filters.q, 'aria-label': 'Rechercher une personne ou une adresse' });
   const templateOptions = new Map();
   const ruleOptions = new Map();
   let hasNone = false;
@@ -51,20 +62,55 @@ export async function renderResult(main, arg, params) {
     ruleOptions.set(row.ruleId, row.ruleName);
   }
   const byLabel = (a, b) => String(a[1]).localeCompare(String(b[1]), 'fr');
-  const templateSelect = h('select', { id: 'result-template', 'aria-label': 'Filtrer par signature' },
+  const templateSelect = h('select', { id: 'result-template' },
     h('option', { value: '', text: 'Toutes les signatures' }),
     [...templateOptions].sort(byLabel).map(([id, name]) => h('option', { value: id, text: name })),
     hasNone ? h('option', { value: 'none', text: 'Aucune signature' }) : null);
-  const ruleSelect = h('select', { id: 'result-rule', 'aria-label': 'Filtrer par affectation' },
+  const ruleSelect = h('select', { id: 'result-rule' },
     h('option', { value: '', text: 'Toutes les affectations' }),
     [...ruleOptions].sort(byLabel).map(([id, name]) => h('option', { value: id, text: name })));
   templateSelect.value = templateOptions.has(filters.template) || filters.template === 'none' ? filters.template : '';
   ruleSelect.value = ruleOptions.has(filters.rule) ? filters.rule : '';
   const exportLink = h('a', { class: 'button-link', id: 'result-export', text: 'Exporter (Excel)' });
-  const reset = h('button', { type: 'button', class: 'small', text: 'Effacer les filtres', onclick: () => { search.value = ''; templateSelect.value = ''; ruleSelect.value = ''; shown = STEP; apply(); } });
+  const clearAll = () => {
+    search.value = ''; templateSelect.value = ''; ruleSelect.value = ''; shown = STEP;
+    if (!isToday) { goDate(isoToday()); return; }
+    apply();
+  };
+  const reset = h('button', { type: 'button', class: 'link-button', id: 'result-reset', text: 'Effacer les filtres', onclick: clearAll });
+
+  const panel = h('div', { class: 'result-filter-panel', id: 'result-filters', hidden: !filtersOpen },
+    h('div', { class: 'field' }, h('label', { for: 'result-template', text: 'Signature' }), templateSelect),
+    h('div', { class: 'field' }, h('label', { for: 'result-rule', text: 'Affectation' }), ruleSelect),
+    h('div', { class: 'field result-date-field' }, h('label', { for: 'result-date', text: 'À la date du' }),
+      h('div', { class: 'row' }, dateInput, isToday ? null : h('button', { type: 'button', class: 'small', text: 'Aujourd\'hui', onclick: () => goDate(isoToday()) }))));
+  const toggle = h('button', { type: 'button', id: 'result-filters-toggle', class: 'result-filters-toggle', 'aria-expanded': String(filtersOpen), 'aria-controls': 'result-filters' });
+  toggle.addEventListener('click', () => {
+    filtersOpen = panel.hidden;
+    panel.hidden = !filtersOpen;
+    toggle.setAttribute('aria-expanded', String(filtersOpen));
+    if (filtersOpen) templateSelect.focus();
+  });
+  // Filtres actifs : une puce par filtre, retirable (la date n'apparaît que si ce n'est pas aujourd'hui).
+  const active = h('div', { class: 'result-active', id: 'result-active' });
+  const chip = (label, value, onRemove) => h('span', { class: 'filter-chip' },
+    h('span', {}, label + ' : ', h('strong', { text: value })),
+    h('button', { type: 'button', class: 'chip-remove', 'aria-label': 'Retirer le filtre ' + label.toLowerCase() + ' « ' + value + ' »', text: '✕', onclick: onRemove }));
+
+  function drawActive() {
+    const chips = [];
+    if (filters.template) chips.push(chip('Signature', filters.template === 'none' ? 'Aucune signature' : templateOptions.get(filters.template) || filters.template, () => { templateSelect.value = ''; shown = STEP; apply(); toggle.focus(); }));
+    if (filters.rule) chips.push(chip('Affectation', ruleOptions.get(filters.rule) || filters.rule, () => { ruleSelect.value = ''; shown = STEP; apply(); toggle.focus(); }));
+    if (!isToday) chips.push(chip('Date', dayText(day, true), () => goDate(isoToday())));
+    toggle.replaceChildren(h('span', { text: 'Filtres' }), ...(chips.length ? [h('span', { class: 'filter-count', text: String(chips.length) })] : []));
+    toggle.setAttribute('aria-label', chips.length ? 'Filtres (' + chips.length + ' actifs)' : 'Filtres');
+    const any = chips.length || filters.q.trim();
+    active.replaceChildren(...chips, any ? reset : '');
+    active.hidden = !any;
+  }
 
   function currentParams() {
-    return { q: filters.q.trim(), template: filters.template, rule: filters.rule, date: day === isoToday() ? '' : day };
+    return { q: filters.q.trim(), template: filters.template, rule: filters.rule, date: isToday ? '' : day };
   }
 
   const matches = (row) => {
@@ -76,14 +122,19 @@ export async function renderResult(main, arg, params) {
     return true;
   };
 
+  // ---------- lignes : Personne / Signature (l'affectation qui décide en petit) ----------
   let selectedAddress = null;
   function rowElement(row) {
     const person = row.personId ? contextLink({ href: '#/directory?personne=' + encodeURIComponent(row.personId), text: row.displayName, className: 'result-person', attrs: { title: 'Ouvrir la fiche de ' + row.displayName } }) : h('strong', { text: row.displayName });
+    const signature = row.action === 'NoSignature'
+      ? h('span', { class: 'pill none', text: 'Aucune signature' })
+      : contextLink({ href: '#/templates/' + encodeURIComponent(row.templateId), text: row.templateName || row.templateId, className: 'result-signature', attrs: { title: 'Ouvrir le modèle' } });
+    const via = h('div', { class: 'muted small-text result-via' }, 'par ',
+      contextLink({ href: '#/rules?regle=' + encodeURIComponent(row.ruleId), text: '« ' + row.ruleName + ' »', className: 'result-rule', attrs: { title: 'Ouvrir l\'affectation « ' + row.ruleName + ' »' } }),
+      row.action !== 'NoSignature' && row.lock !== 'Enforced' ? ' · modifiable par la personne' : null);
     const tr = h('tr', { class: 'selectable' + (row.address === selectedAddress ? ' selected' : ''), tabindex: '0', 'data-address': row.address, 'aria-label': row.displayName + ', ' + row.address + ' : voir sa signature' },
       h('td', {}, person, h('div', { class: 'muted small-text', text: row.address })),
-      h('td', { class: 'small-text' }, contextLink({ href: '#/rules?regle=' + encodeURIComponent(row.ruleId), text: row.ruleName, attrs: { title: 'Ouvrir l\'affectation « ' + row.ruleName + ' »' } })),
-      h('td', {}, row.action === 'NoSignature' ? h('span', { class: 'pill none', text: 'Aucune signature' }) : contextLink({ href: '#/templates/' + encodeURIComponent(row.templateId), text: row.templateName || row.templateId, attrs: { title: 'Ouvrir le modèle' } })),
-      h('td', {}, row.action === 'NoSignature' ? '' : h('span', { class: 'pill' + (row.lock === 'Enforced' ? ' enforced' : ''), text: row.lock === 'Enforced' ? 'Imposée' : 'Modifiable' })));
+      h('td', {}, signature, via));
     tr.addEventListener('click', (e) => { if (!e.target.closest('a')) select(row, tr); });
     tr.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === tr) { e.preventDefault(); select(row, tr); } });
     return tr;
@@ -104,8 +155,9 @@ export async function renderResult(main, arg, params) {
     if (filters.rule) query.set('rule', filters.rule);
     exportLink.href = '/api/assignments/export?' + query.toString();
     exportLink.setAttribute('download', 'qui-recoit-quoi-' + day + '.csv');
-    reset.hidden = !filters.q && !filters.template && !filters.rule;
+    exportLink.title = 'Télécharger ces ' + visible.length + ' adresse(s), avec l\'affectation et le verrouillage';
     empty.hidden = visible.length > 0;
+    drawActive();
     // Filtres dans l'adresse (sans recharger l'écran) : le « Retour » d'une fiche ou d'une affectation les retrouve.
     const target = routeHref('result', null, currentParams());
     if (location.hash !== target) history.replaceState(null, '', target);
@@ -115,7 +167,7 @@ export async function renderResult(main, arg, params) {
   moreButton.addEventListener('click', () => { shown += STEP; apply(); });
   const empty = h('p', { class: 'empty', text: 'Aucune adresse ne correspond à ces filtres.', hidden: true });
 
-  // ---------- détail : signature + pourquoi ----------
+  // ---------- détail : signature, puis « Pourquoi » et version texte repliés ----------
   async function select(row, tr) {
     selectedAddress = row.address;
     tbody.querySelectorAll('tr').forEach((r) => r.classList.remove('selected'));
@@ -124,16 +176,17 @@ export async function renderResult(main, arg, params) {
       api('GET', '/api/signature?address=' + encodeURIComponent(row.address) + dateQuery),
       api('GET', '/api/rules/explain?address=' + encodeURIComponent(row.address) + dateQuery),
     ]);
+    if (selectedAddress !== row.address) return; // une autre personne a été choisie entre-temps
     detail.replaceChildren(
-      h('div', { class: 'detail-head' },
-        h('h2', { text: row.displayName + ' — ' + row.address }),
-        h('div', { class: 'row' },
-          row.personId ? contextLink({ href: '#/directory?personne=' + encodeURIComponent(row.personId), text: 'Fiche de la personne', className: 'button-link' }) : null,
-          h('a', { class: 'button-link', href: '#/simulator/' + encodeURIComponent(row.address), text: 'Tester avec cette personne' }))),
+      h('div', { class: 'detail-head result-detail-head' },
+        h('h2', { text: row.displayName }),
+        h('p', { class: 'muted small-text' }, row.address,
+          row.personId ? [' · ', contextLink({ href: '#/directory?personne=' + encodeURIComponent(row.personId), text: 'Fiche de la personne' })] : null,
+          ' · ', h('a', { href: '#/simulator/' + encodeURIComponent(row.address), text: 'Tester avec cette personne' }))),
       previewFrame(sig.data && sig.data.html, { personal: sig.data && sig.data.complement ? row.displayName : null }),
-      why.ok ? explanation(why.data) : null,
-      h('h3', { text: 'Version texte' }),
-      h('pre', { class: 'preview-text', text: (sig.data && sig.data.text) || '—' }));
+      why.ok ? explanation(why.data, row) : '',
+      h('details', { class: 'result-text' }, h('summary', { text: 'Version texte' }),
+        h('pre', { class: 'preview-text', text: (sig.data && sig.data.text) || '—' })));
   }
 
   search.addEventListener('input', () => { shown = STEP; apply(); });
@@ -141,12 +194,19 @@ export async function renderResult(main, arg, params) {
   ruleSelect.addEventListener('change', () => { shown = STEP; apply(); });
 
   const warnings = res.data.warnings && res.data.warnings.length ? h('div', { class: 'card' }, h('h3', { text: 'Points d\'attention' }), issuesList(res.data.warnings)) : null;
-  main.replaceChildren(head, h('div', { class: 'grid-2 result-layout' },
+  main.replaceChildren(head,
+    h('div', { class: 'stack result-top' },
+      h('div', { class: 'result-toolbar' },
+        h('div', { class: 'row result-search' }, search, toggle),
+        h('div', { class: 'row result-tools' }, count, exportLink)),
+      active,
+      changes.length ? h('p', { class: 'small-text muted result-changes' }, 'Signatures temporaires : changements le ',
+        changes.flatMap((c, i) => [i ? ', ' : '', h('a', { href: '#/result', class: 'date-link', onclick: (e) => { e.preventDefault(); goDate(c); }, text: frDate(c) })])) : null,
+      panel),
+    h('div', { class: 'grid-2 result-layout' },
     h('div', { class: 'stack' },
-      h('div', { class: 'row result-filters' }, search, templateSelect, ruleSelect, reset),
-      h('div', { class: 'row result-tools' }, count, exportLink),
-      h('div', { class: 'table-wrap' }, h('table', {},
-        h('thead', {}, h('tr', {}, h('th', { text: 'Personne' }), h('th', { text: 'Affectation' }), h('th', { text: 'Signature' }), h('th', { text: 'Verrouillage' }))),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'result-table' },
+        h('thead', {}, h('tr', {}, h('th', { text: 'Personne' }), h('th', { text: 'Signature' }))),
         tbody)),
       moreButton,
       empty,
@@ -156,21 +216,26 @@ export async function renderResult(main, arg, params) {
   if (visible.length) select(visible[0], tbody.querySelector('tr'));
 }
 
-// « Pourquoi cette personne reçoit cette signature » : résumé + parcours des affectations dans l'ordre de priorité.
-function explanation(data) {
+// « Pourquoi cette personne reçoit cette signature » (replié) : résumé, liens, verrouillage, puis parcours des
+// affectations dans l'ordre de priorité.
+function explanation(data, row) {
   const statusClass = { Applied: 'applied', Excluded: 'excluded', NotReached: 'skipped', NotTargeted: 'skipped', Disabled: 'skipped', OutsidePeriod: 'skipped' };
-  const summary = [h('span', { text: data.summary })];
   const links = [];
   if (data.templateId) links.push(contextLink({ href: '#/templates/' + encodeURIComponent(data.templateId), text: 'Modèle « ' + data.signature + ' »' }));
   if (data.ruleId) links.push(contextLink({ href: '#/rules?regle=' + encodeURIComponent(data.ruleId), text: 'Affectation « ' + data.ruleName + ' »' }));
-  return h('details', { class: 'why', id: 'result-why', open: true },
+  const lock = row.action === 'NoSignature' ? null : row.lock === 'Enforced'
+    ? 'Verrouillage : imposée (la personne ne peut pas la modifier ni en choisir une autre).'
+    : 'Verrouillage : modifiable par la personne (la signature est proposée dans Outlook ; elle peut la changer).';
+  const why = h('details', { class: 'why', id: 'result-why', open: whyOpen || undefined },
     h('summary', { text: 'Pourquoi cette signature ?' }),
-    h('p', { class: 'why-summary' }, summary),
+    h('p', { class: 'why-summary', text: data.summary }),
     links.length ? h('p', { class: 'why-links small-text' }, links.map((l, i) => [i ? ' · ' : '', l]).flat()) : null,
+    lock ? h('p', { class: 'small-text why-lock', text: lock }) : null,
     h('ol', { class: 'why-steps' }, (data.steps || []).map((s) => h('li', { class: 'why-step ' + (statusClass[s.status] || 'skipped') },
       contextLink({ href: '#/rules?regle=' + encodeURIComponent(s.ruleId), text: 'Priorité ' + s.position + ' — « ' + s.ruleName + ' »', className: 'why-rule' }),
       h('span', { class: 'muted small-text', text: ' — ' + s.signature }),
       h('div', { class: 'small-text', text: s.text })))),
     h('p', { class: 'muted small-text' }, 'Pour changer la priorité ou ajouter une exception : ', contextLink({ href: '#/rules', text: 'écran Affectations' }), '.'));
+  why.addEventListener('toggle', () => { whyOpen = why.open; });
+  return why;
 }
-

@@ -1,10 +1,12 @@
-// Parcours « Affectations » (chantier UX 2-C) dans Chromium (Playwright requis).
+// Parcours « Affectations » (chantier UX 2-C, simplifié par le chantier S2) dans Chromium (Playwright requis).
 // Usage : node tests/e2e/ux-affectations.cjs http://127.0.0.1:5092/ <dossier captures>
 // Données fictives : groupe Conservatoire (45 personnes : 42 professeurs, une boîte partagée, une personne désactivée,
 // une directrice servie par l'affectation prioritaire « Direction »), modèle « Portes ouvertes ».
 // Une personne de la communication affecte « Portes ouvertes » au Conservatoire pour deux semaines, exclut la boîte
 // partagée, comprend l'écart 45 → 42, vérifie trois dates, enregistre (saisie conservée après une erreur), change la
 // priorité en voyant qui change de signature, puis vérifie les bénéficiaires dans « Qui reçoit quoi ».
+// Simplification (docs/chantiers/simple-affectations.md) : en-tête court + aide repliée, poignées seulement en mode
+// « Changer l'ordre », vérification résumée (listes de noms repliées), Qui reçoit quoi en deux colonnes avec « Filtres ».
 const { chromium } = require('playwright');
 
 const fail = (message) => { throw new Error(message); };
@@ -61,6 +63,13 @@ const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() +
   await page.waitForSelector('#assign-list .assign-row:has-text("Le groupe Direction reçoit Signature classique.")');
   await page.waitForSelector('#assign-list .assign-row:has-text("Le groupe Comptes techniques ne reçoit aucune signature.")');
   if (await page.locator('#assign-list input[type="text"], #assign-list select').count()) fail('La liste au repos ne doit contenir aucun champ modifiable');
+  // Au repos : ni poignée ni flèches (mode « Changer l'ordre »), l'explication de la priorité est repliée derrière « ? ».
+  if (await page.locator('#assign-list .drag-handle, #assign-list .move').count()) fail('Poignées et flèches seulement en mode « Changer l\'ordre »');
+  if (await page.isVisible('.help-box')) fail('L\'aide doit être repliée');
+  await page.click('.page-head .help-toggle');
+  await page.waitForSelector('.help-box >> text=la première qui la concerne');
+  await page.click('.page-head .help-toggle');
+  if (await page.locator('#view a.btn-link.primary, #view button.primary').count() !== 1) fail('Une seule action principale attendue sur la liste');
 
   // ---------- depuis un modèle : nouvelle affectation avec le modèle présélectionné ----------
   await page.goto(base + '#/rules?nouvelle=1&modele=' + encodeURIComponent(created.id));
@@ -98,6 +107,9 @@ const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() +
     if (!gap.includes(expected)) fail('Écart mal expliqué, attendu « ' + expected + ' » : ' + gap);
   }
   await page.waitForSelector('#rule-changes >> text=42 personnes changent de signature');
+  // Liste nominative de « ce qui change » repliée (le nombre suffit au premier coup d'œil).
+  if (await page.isVisible('#rule-changes .changes-list')) fail('La liste de « ce qui change » doit être repliée');
+  if (!(await page.innerText('details.advanced summary')).includes('priorité')) fail('Réglages avancés : la priorité doit être résumée');
   if ((await page.inputValue('#rule-name')) !== 'Portes ouvertes — Conservatoire') fail('Nom proposé inattendu : ' + (await page.inputValue('#rule-name')));
   await page.screenshot({ path: shots + '/ux-affectations-formulaire.png', fullPage: true });
 
@@ -137,14 +149,17 @@ const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() +
   const sentence = await row.locator('.assign-sentence').innerText();
   if (!/^Le groupe Conservatoire reçoit Portes ouvertes du .+ inclus\.$/.test(sentence)) fail('Phrase inattendue : ' + sentence);
   await row.locator('.assign-who:has-text("42 bénéficiaires pendant la campagne")').waitFor();
-  const meta = await row.locator('.assign-meta').innerText();
-  if (!meta.includes('1 exception') || !meta.includes('Priorité 5')) fail('Ligne de détail inattendue : ' + meta);
+  const meta = await row.locator('.assign-sub').innerText();
+  if (!meta.includes('1 exception') || !meta.includes('Portes ouvertes — Conservatoire')) fail('Ligne de détail inattendue : ' + meta);
+  if ((await row.locator('.assign-rank').innerText()) !== '5') fail('Priorité 5 attendue');
   if (!(await row.innerText()).includes('À venir')) fail('État « À venir » attendu');
   await page.screenshot({ path: shots + '/ux-affectations-liste.png', fullPage: true });
 
   // ---------- priorité : qui change de signature avant de valider ----------
   // « Portes ouvertes » passe avant « Direction » (au clavier : poignée + flèches).
   const position = (await names()).indexOf('Portes ouvertes — Conservatoire');
+  await page.click('#order-mode');
+  await page.waitForSelector('#order-panel:not([hidden]) >> text=Faites glisser');
   await row.locator('.drag-handle').focus();
   for (let i = 0; i < position; i++) await page.keyboard.press('ArrowUp');
   await page.waitForFunction(() => document.querySelector('#assign-list .assign-row .assign-name').textContent === 'Portes ouvertes — Conservatoire');
@@ -173,9 +188,16 @@ const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() +
   await page.waitForSelector('#result-count');
   if (!page.url().includes('date=' + from)) fail('« Qui reçoit quoi » doit s\'ouvrir au premier jour de la campagne : ' + page.url());
   await page.waitForSelector('#result-count:has-text("43 adresse(s) sur")'); // 42 + la directrice, désormais servie par la campagne
+  // Filtres actifs visibles en puces (panneau « Filtres » replié) ; tableau Personne / Signature.
+  await page.waitForSelector('#result-active >> text=Portes ouvertes — Conservatoire');
+  await page.waitForSelector('#result-active >> text=Date');
+  if ((await page.locator('#view thead th').count()) !== 2) fail('Qui reçoit quoi : deux colonnes attendues');
   await page.fill('#result-search', 'prof0');
   await page.waitForSelector('#result-count:has-text("9 adresse(s) sur")');
   if (!page.url().includes('q=prof0')) fail('La recherche doit être dans l\'adresse : ' + page.url());
+  await page.waitForSelector('#result-why summary');
+  if (await page.getAttribute('#result-why', 'open') !== null) fail('« Pourquoi cette signature ? » doit être replié');
+  await page.click('#result-why summary');
   await page.waitForSelector('#result-why >> text=grâce à l\'affectation « Portes ouvertes — Conservatoire »');
   await page.screenshot({ path: shots + '/ux-affectations-qui-recoit-quoi.png', fullPage: true });
   await page.click('#result-why a:has-text("Affectation « Portes ouvertes — Conservatoire »")');

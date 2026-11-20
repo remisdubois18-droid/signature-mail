@@ -8,7 +8,8 @@ const fold = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 export { fold };
 
 // search(texte) → [{ value, label, hint, kind }] ; onPick(élément). freeText(texte) → élément ou null (ex. adresse saisie).
-export function picker({ id, label, placeholder, search, onPick, freeText, max = 30, help }) {
+// hideLabel : libellé lu par les lecteurs d'écran seulement (le titre de l'étape le dit déjà à l'écran).
+export function picker({ id, label, placeholder, search, onPick, freeText, max = 30, help, hideLabel = false }) {
   const base = id || 'picker-' + (++pickerCounter);
   const listId = base + '-liste';
   const input = h('input', {
@@ -63,7 +64,7 @@ export function picker({ id, label, placeholder, search, onPick, freeText, max =
   const helpId = help ? base + '-aide' : null;
   if (helpId) input.setAttribute('aria-describedby', helpId);
   const element = h('div', { class: 'picker' },
-    h('label', { for: base, text: label }),
+    h('label', { for: base, text: label, class: hideLabel ? 'sr-only' : undefined }),
     h('div', { class: 'picker-box' }, input, list),
     help ? h('p', { class: 'field-help', id: helpId, text: help }) : null,
     status);
