@@ -4,7 +4,7 @@ import {
 } from './core.js';
 import { groupPicker } from './ui-annuaire-groups.js';
 import { moreMenu } from './ui-annuaire-menu.js';
-import { bannerPreview, personalExampleHtml, periodText } from './ui-commun.js';
+import { personalExampleHtml, periodText } from './ui-commun.js';
 import { envoiName, envoiHref, readFleet, readSuivi, pcState, pcsFor } from './ui-annuaire-suivi.js';
 
 // ---------- écran « Personnes et services » (refonte, chantier R3) ----------
@@ -493,7 +493,11 @@ async function loadDetails(p, card, coordCard, diag) {
     parts.push(h('div', { class: 'error-box' }, h('p', { text: 'La signature ne peut pas être calculée tant que ces erreurs ne sont pas corrigées :' }), issuesList(d.issues)));
   } else if (e.status === 'personal' || d.previewIsComplement) {
     // Signature personnelle (écrite dans Outlook) : la console ne la connaît pas ; exemple, et les bannières dessous.
-    parts.push(h('div', { class: 'dir-preview' }, bannerPreview({ baseKind: 'personnelle', additionHtml: d.previewHtml || '', name: who }, { personName: who })));
+    // Exemple avec son nom et sa fonction (la vraie signature est sur son PC) ; les bannières en place dessous.
+    const person = d.person || p;
+    parts.push(h('div', { class: 'dir-preview' }, previewFrame(personalExampleHtml({ name: who, title: field(person, 'jobTitle') || ' ' }) + (d.previewHtml || ''))),
+      h('p', { class: 'dir-preview-legend' }, icon('info'), h('span', { text: 'En pointillés : un exemple de signature personnelle. La vraie, écrite par ' + who + ' dans Outlook, est conservée telle quelle'
+        + (d.previewHtml ? ' ; la bannière s\'ajoute dessous.' : ' ; rien ne s\'y ajoute aujourd\'hui.') })));
   } else if (d.previewHtml) {
     parts.push(h('div', { class: 'dir-preview' }, previewFrame(d.previewHtml)));
   } else {
@@ -738,11 +742,13 @@ function versionText(applied, latest) {
 }
 
 // Ce qui changera au prochain envoi pour cette personne (signature prévue ≠ signature envoyée).
-function pendingText(primary) {
+function pendingText(primary, explanation) {
   if (!primary || primary.publication !== 'pending') return null;
   const before = primary.published;
   const after = primary.planned;
   const label = (s) => (!s || s.none ? 'aucune signature' : s.personal ? 'sa signature personnelle' : '« ' + (s.templateName || s.templateId) + ' »');
+  // Signature personnelle avec bannière : le calcul prévu ne nomme que la bannière ; l'explication dit ce qu'il en est.
+  if (after && explanation && explanation.status === 'personal') after.personal = true;
   if (!before) return 'Sa signature n\'est dans aucun envoi pour l\'instant : elle partira au prochain envoi aux PC.';
   if (!after) return 'Sa signature sera retirée au prochain envoi aux PC.';
   if (label(before) !== label(after)) return label(after).replace(/^./, (c) => c.toUpperCase()) + ' remplacera ' + label(before) + ' au prochain envoi aux PC.';
@@ -766,7 +772,7 @@ function drawDiffusion(diag, line, pcBody, p, goToPc) {
     return { tone: 'loading', settled: false };
   }
   const primary = d ? ((d.addresses || []).find((x) => x.primary) || (d.addresses || [])[0]) : null;
-  const pending = pendingText(primary);
+  const pending = pendingText(primary, d && d.explanation);
   const latest = a.latest;
   const sentAt = (d && d.lastPublishedAtUtc) || a.latestAt;
   const blocks = [];
@@ -833,7 +839,9 @@ function drawDiag(diag) {
     const primary = (d.addresses || []).find((a) => a.primary) || (d.addresses || [])[0];
     const sig = primary && primary.planned;
     const e = d.explanation || {};
+    // Le calcul prévu (fiche limitée à la personne) ne nomme pas les bannières : l'explication les donne.
     if (sig && e.additions) sig.additions = e.additions.map((r) => r.templateName || r.name);
+    if (sig && e.status === 'personal') sig.personal = true;
     tiles.push(tile('1', 'Prévu par la console',
       h('p', {}, sigText(sig), sig && sig.ruleName ? h('span', { class: 'muted small-text', text: ' — ligne « ' + sig.ruleName + ' »' + (sig.scheduled ? ', avec des dates programmées' : '') }) : ''),
       sig && !sig.none ? 'ok' : 'neutral'));
@@ -909,7 +917,7 @@ async function renderForm(main, person, params = new URLSearchParams()) {
     const r = await api('GET', '/api/directory/people/' + encodeURIComponent(p.id) + '/details');
     if (r.ok && r.data) managedAttributes = r.data.managedAttributes || {};
   }
-  const where = (key) => 'Vient de l\'annuaire de l\'organisation (Active Directory' + (managedAttributes[key] ? ', attribut « ' + managedAttributes[key] + ' »' : '') + ') : à corriger là-bas, puis synchroniser.';
+  const where = (key) => 'Vient de l\'annuaire de l\'organisation : à corriger là-bas' + (managedAttributes[key] ? ' (attribut « ' + managedAttributes[key] + ' »)' : '') + '.';
   const errors = new Map(); // champ → { el, error }
   const wraps = new Map(); // champ → bloc du champ (pour l'adresse directe &champ=)
 
@@ -1033,7 +1041,7 @@ async function renderForm(main, person, params = new URLSearchParams()) {
 
   const cancelHref = isNew ? '#/directory' : routeHref('directory', undefined, { personne: p.id });
   const form = h('form', { class: 'stack dir-form', novalidate: true, onsubmit: (e) => e.preventDefault(), oninput: () => refreshDirty(), onchange: () => refreshDirty() },
-    p.source === 'ActiveDirectory' ? h('p', { class: 'dir-ad-note' }, h('span', { class: 'dir-lock', text: 'AD' }), ' Les champs marqués « AD » viennent de l\'annuaire de l\'organisation (Active Directory) : ils se corrigent là-bas.') : null,
+    p.source === 'ActiveDirectory' ? h('p', { class: 'dir-ad-note' }, h('span', { class: 'dir-lock', text: 'AD' }), ' Les champs marqués « AD » viennent de l\'annuaire de l\'organisation (Active Directory) : ils se corrigent là-bas, puis la synchronisation les reprend ici.') : null,
     formError,
     h('section', { class: 'card stack', 'aria-label': 'Informations de la signature' },
       h('div', { class: 'grid-fields dir-main-fields' }, control('email', 'Adresse e-mail', email), MAIN_FIELDS.map((k) => byKey[k].wrap)),

@@ -213,6 +213,8 @@ details[open] > .dir-card-summary::before { transform: rotate(90deg); }
 .dir-pc-pending > p { flex: 1 1 260px; }
 .dir-diffusion-head h2:focus { outline: none; }
 .dir-diffusion-head h2:focus-visible { outline: 3px solid var(--accent-ring); outline-offset: 2px; border-radius: 4px; }
+.dir-preview-legend { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: 13px; color: var(--muted); }
+.dir-preview-legend .icon { width: 16px; height: 16px; margin-top: 1px; }
 .dir-field-target { border-radius: var(--radius-sm); box-shadow: 0 0 0 3px var(--accent-ring); padding: 6px; margin: -6px; background: var(--accent-soft); }
 
 @media (max-width: 1100px) {

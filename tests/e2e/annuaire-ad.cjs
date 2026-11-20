@@ -1,6 +1,6 @@
-// Parcours de l'écran Annuaire dans Chromium (chantier annuaire-ad, puis « Simple d'abord ») : recherche, ajout,
-// modification, désactivation et suppression (menu « Plus » de la fiche), import avec aperçu et réglages Active Directory
-// (menu « Plus » de l'annuaire).
+// Parcours de l'écran « Personnes et services » dans Chromium (chantier annuaire-ad, « Simple d'abord », puis refonte R3) :
+// recherche, ajout, modification (coordonnées utilisées dans la signature), désactivation et suppression (menu « Plus »
+// de la fiche), import avec aperçu et synchronisation avec l'Active Directory (menu « Plus » de la liste).
 // Usage : node tests/e2e/annuaire-ad.cjs <url-console> <dossier-captures>
 // Si SIGMGR_LDAP_TEST=hôte:port désigne l'OpenLDAP de test (tools/ldap-test-server.sh start), synchronisation réelle en plus.
 const { chromium } = require('playwright');
@@ -65,6 +65,9 @@ function check(condition, message) {
   await page.click('#dir-save');
   await page.waitForSelector('h1:has-text("Marie Durand")');
   await page.waitForSelector('#dir-explain');
+  // Coordonnées utilisées dans sa signature, chacune corrigeable ; personne nouvelle : elle partira au prochain envoi.
+  await page.waitForSelector('#dir-coordonnees .dir-coord[data-field="telephone"]:has-text("+33 1 00 00 00 01")');
+  check((await page.innerText('#dir-pc')).includes('Rien n\'a encore été envoyé aux PC'), 'Sur son PC : rien d\'envoyé encore');
 
   // 3. Modification depuis la fiche.
   await page.click('#dir-edit');
@@ -72,7 +75,7 @@ function check(condition, message) {
   check(await page.inputValue('#dir-f-jobTitle') === 'Comptable', 'Fonction non chargée');
   await page.fill('#dir-f-jobTitle', 'Cheffe comptable');
   await page.click('#dir-save');
-  await page.waitForSelector('.dir-dl dd:has-text("Cheffe comptable")');
+  await page.waitForSelector('#dir-coordonnees .dir-coord[data-field="jobTitle"]:has-text("Cheffe comptable")');
 
   // 4. Désactivation puis suppression (menu « Plus » de la fiche, fenêtres de confirmation).
   await menu('#dir-person-actions', '#dir-toggle');
@@ -107,6 +110,7 @@ function check(condition, message) {
   // 6. Active Directory : réglage invalide refusé, serveur injoignable expliqué, mot de passe jamais renvoyé.
   await menu('#dir-actions', '#dir-menu-ad');
   await page.waitForSelector('#ad-server');
+  check((await page.textContent('h1')) === 'Synchronisation avec l\'Active Directory', 'Titre de l\'écran Active Directory');
   check((await page.textContent('#ad-status')).includes('n\'est pas configurée'), 'État : synchronisation non configurée');
   check(await page.locator('#ad-sync').count() === 0, 'Pas de « Synchroniser maintenant » tant que la synchronisation n\'est pas activée');
   await page.check('#ad-enabled');
@@ -158,6 +162,10 @@ function check(condition, message) {
     await page.click('.nav-item[data-view="directory"]');
     await page.waitForSelector('.dir-panel tbody tr:has-text("Gaëlle Roux") .pill.dir-ad');
     await fiche('Chloé Dubois');
+    // Champs tenus par l'Active Directory : signalés dans la fiche, sans lien « Corriger ».
+    await page.waitForSelector('#dir-coordonnees .dir-coord[data-field="jobTitle"]');
+    check((await page.innerText('#dir-coordonnees .dir-coord[data-field="jobTitle"]')).includes('vient de l\'annuaire de l\'organisation : à corriger là-bas'), 'Fonction tenue par l\'Active Directory');
+    check(await page.locator('#dir-coordonnees .dir-coord[data-field="jobTitle"] a.dir-fix').count() === 0, 'Pas de « Corriger » pour un champ tenu par l\'Active Directory');
     await page.click('#dir-edit');
     await page.waitForSelector('#dir-f-jobTitle');
     check(await page.evaluate(() => document.getElementById('dir-f-jobTitle').readOnly), 'Fonction gérée par l\'AD : lecture seule');

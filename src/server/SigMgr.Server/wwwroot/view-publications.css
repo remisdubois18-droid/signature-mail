@@ -68,6 +68,10 @@
 .pending-icon .icon { width: 15px; height: 15px; }
 .pending-text { min-width: 0; overflow-wrap: anywhere; }
 .pending-sentence { margin: 0; }
+.pending-kind { font-size: 11.5px; vertical-align: 1px; }
+.pending-kind.change-added { background: var(--success-soft); color: var(--success); }
+.pending-kind.change-removed { background: var(--danger-soft); color: var(--danger); }
+.pending-kind.change-modified { background: var(--accent-soft); color: var(--accent); }
 .pending-by { margin-top: 2px; }
 .pending-open { font-weight: 600; white-space: nowrap; align-self: center; }
 .pending-impact { margin: 0; font-weight: 600; }

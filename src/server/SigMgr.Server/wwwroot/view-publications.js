@@ -14,6 +14,7 @@ import { envoiName, envoiHref, plural, readFleet, readSuivi, pcState, pcPeopleLi
 // Retour à un envoi précédent : bilan avec les personnes d'aujourd'hui avant confirmation, envoyé comme un nouvel envoi.
 
 const KIND = { Added: 'nouvelle', Removed: 'supprimée', Modified: 'modifiée' };
+const CHANGE_KIND = { Added: 'Ajout', Removed: 'Suppression', Modified: 'Modification' };
 const LISTS = [
   ['erreur', 'En erreur', 'PC qui ont signalé une erreur', 'danger'],
   ['attente', 'En attente', 'PC qui n\'ont pas encore confirmé', 'warning'],
@@ -180,7 +181,7 @@ function pendingCard(review, latest) {
       const by = stampText(it.stamp, { currentUserId: review.currentUserId, verb: it.kind === 'Removed' ? 'supprimé' : 'préparé' });
       return h('li', { class: 'pending-item' },
         h('span', { class: 'pending-icon', 'aria-hidden': 'true' }, icon(GROUP_ICON[it.group] || 'info')),
-        h('div', { class: 'pending-text' }, it.node,
+        h('div', { class: 'pending-text' }, h('span', { class: 'pill pending-kind change-' + String(it.kind).toLowerCase(), text: CHANGE_KIND[it.kind] || it.kind }), ' ', it.node,
           it.details.length ? h('span', { class: 'muted small-text', text: ' (' + it.details.join(', ') + ')' }) : null,
           by ? h('div', { class: 'muted small-text pending-by', text: by.charAt(0).toUpperCase() + by.slice(1) }) : null),
         it.href ? contextLink({ href: it.href, text: 'Voir', className: 'pending-open', label: 'Envois aux PC' }) : null);
@@ -360,7 +361,7 @@ async function openRestore(entry) {
         drafts ? h('li', { text: plural(drafts, 'brouillon reste gardé', 'brouillons restent gardés') + ' pour plus tard (ils ne partent pas).' }) : null),
     ];
     if (p.pendingReplaced.length) parts.push(h('div', { class: 'warning-box' }, icon('alert'), h('p', { text: 'Vos changements prêts à envoyer (' + partsText(p.pendingReplaced) + ') seront remplacés par ceux de l\'envoi n° ' + p.restoredVersion + '. La console en garde une copie de sécurité.' })));
-    if (p.pendingPublished.length) parts.push(h('p', { class: 'small-text', text: 'Vos changements prêts de ' + partsText(p.pendingPublished) + ' partiront en même temps.' }));
+    if (p.pendingPublished.length) parts.push(h('p', { class: 'small-text', text: 'Vos changements prêts à envoyer (' + partsText(p.pendingPublished) + ') partiront en même temps.' }));
     if (!p.canPublish) {
       parts.push(h('div', { class: 'error-box', role: 'alert' }, h('p', { text: 'Retour impossible avec les personnes d\'aujourd\'hui :' }), issuesList((p.issues || []).filter((i) => String(i.severity).toLowerCase() === 'error'))));
     } else {

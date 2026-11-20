@@ -164,6 +164,14 @@ const fs = require('fs');
   const extra = errors.splice(before);
   expect(extra.every((e) => e.includes('404')), 'Erreurs inattendues : ' + extra.join(' | '));
 
+  // Tablette (820 px) : le tableau tient dans la largeur, sans défilement horizontal.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.goto(base + '#/agents');
+  await page.waitForSelector('.fleet-table tbody tr');
+  const scroll = await page.evaluate(() => Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, ...[...document.querySelectorAll('.table-wrap')].map((w) => w.scrollWidth - w.clientWidth)));
+  expect(scroll <= 1, 'Défilement horizontal sur tablette : ' + scroll + ' px');
+  await page.screenshot({ path: shots + '/postes-tablette.png', fullPage: true });
+
   // Petit écran : pas de débordement horizontal de la page (le tableau défile dans son cadre).
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base + '#/agents');

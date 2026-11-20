@@ -47,6 +47,8 @@ export async function readSuivi(version) {
 
 // Délai laissé à un PC allumé pour appliquer un envoi (le PC se manifeste chaque minute environ).
 const GRACE_MS = 15 * 60000;
+// L'agent se manifeste toutes les 60 secondes (SigMgr.Agent, « intervalle ») : au-delà de 10 minutes, il est silencieux.
+const SILENT_MS = 10 * 60000;
 
 const has = (agent, kind) => (agent.alerts || []).some((a) => a.kind === kind);
 
@@ -81,8 +83,9 @@ export function pcState(agent, version, ctx = {}) {
     return { key: 'attente', reason: 'eteint', text: has0 + ' : il ne s\'est pas manifesté depuis ' + momentText(agent.lastSeenUtc) + '. Éteint ?', todo: 'Allumer ce PC et ouvrir Outlook : l\'envoi s\'installe dans les minutes qui suivent.' };
   }
   const published = ctx.publishedAt ? new Date(ctx.publishedAt).getTime() : null;
-  if (published && seen < published) {
-    return { key: 'attente', reason: 'pas-revu', text: has0 + ' : pas de nouvelles depuis l\'envoi (dernier retour ' + momentText(agent.lastSeenUtc) + ').', todo: 'Rien à faire s\'il est éteint : il recevra l\'envoi à son prochain démarrage.' };
+  // Un PC allumé se manifeste chaque minute : plus de 10 minutes de silence, il est sans doute éteint (ou Outlook fermé).
+  if (now - seen > SILENT_MS) {
+    return { key: 'attente', reason: 'pas-revu', text: has0 + ' : pas de nouvelles depuis ' + momentText(agent.lastSeenUtc) + (published && seen < published ? ', avant l\'envoi' : '') + '. Éteint ?', todo: 'Rien à faire s\'il est éteint : il recevra l\'envoi à son prochain démarrage. Sinon, vérifier que l\'agent tourne (fiche du PC).' };
   }
   if (published && now - published < GRACE_MS) {
     return { key: 'attente', reason: 'recuperation', text: has0 + ' : récupération en cours (dernier retour ' + momentText(agent.lastSeenUtc) + ').', todo: 'Patienter quelques minutes.' };
