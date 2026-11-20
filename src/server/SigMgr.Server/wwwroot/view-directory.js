@@ -123,6 +123,8 @@ function shell(main, tab) {
 // ---------- liste ----------
 
 const FILTER_KEYS = ['type', 'etat', 'origine', 'groupe', 'signature'];
+// Dernière liste affichée (recherche et filtres compris) : le lien « Annuaire » de la fiche y ramène.
+let lastListHash = '#/directory';
 
 function readFilters(params) {
   const f = { q: params.get('q') || '' };
@@ -132,6 +134,7 @@ function readFilters(params) {
 
 function renderPeople(container, params) {
   const f = readFilters(params);
+  lastListHash = location.hash || '#/directory';
   let planned = null; // id → signature prévue (chargée à part : calcul des affectations)
   let plannedFailed = false;
   let shown = PAGE;
@@ -141,7 +144,8 @@ function renderPeople(container, params) {
     const p = {};
     if (f.q.trim()) p.q = f.q.trim();
     for (const k of FILTER_KEYS) if (f[k]) p[k] = f[k];
-    history.replaceState(null, '', routeHref('directory', undefined, p));
+    lastListHash = routeHref('directory', undefined, p);
+    history.replaceState(null, '', lastListHash);
   };
 
   const plannedOf = (p) => (planned ? planned.get(p.id) : null);
@@ -340,7 +344,7 @@ async function renderFiche(main, person) {
   fill(main, 
     h('div', { class: 'page-head dir-sheet-head' },
       h('div', {},
-        h('p', { class: 'muted small-text dir-sheet-kicker' }, h('a', { href: '#/directory', text: 'Annuaire' }), ' › Fiche'),
+        h('p', { class: 'muted small-text dir-sheet-kicker' }, h('a', { href: lastListHash, id: 'dir-back-list', title: 'Revenir à la liste (recherche et filtres conservés)', text: 'Annuaire' }), ' › Fiche'),
         h('h1', { text: name }),
         h('p', { class: 'dir-sheet-sub' }, h('span', { class: 'dir-sheet-mail', text: p.email }), ' ',
           p.enabled === false ? badge('Désactivée', 'neutral') : badge('Active', 'ok'), ' ',
@@ -497,12 +501,20 @@ async function loadPostes(p, box, diag, detailsPromise) {
       return h('tr', {},
         h('td', {}, ficheLink({ href: '#/agents/' + encodeURIComponent(a.agentId), text: a.machine, className: 'dir-name' }), h('div', { class: 'muted small-text', text: 'Session Windows : ' + a.user })),
         h('td', {}, (statuses.length ? statuses.map((s) => s.account) : accounts).join(', ') || '—',
-          statuses.map((s) => h('div', { class: 'muted small-text', text: s.status === 'Installed' ? 'Signature « ' + (s.signatureName || '?') + ' » installée' : s.detail || s.status }))),
+          statuses.map((s) => h('div', { class: 'muted small-text', text: ACCOUNT_STATES[s.status] ? ACCOUNT_STATES[s.status](s) : s.detail || s.status }))),
         h('td', {}, versionText(a.appliedVersion || 0, latest)),
         h('td', { class: stale ? 'dir-stale' : '' }, stale ? 'Aucun retour de ce poste depuis ' + whenText(a.lastSeenUtc) : 'Dernier retour ' + whenText(a.lastSeenUtc)),
         h('td', {}, (a.alerts || []).length ? h('span', { class: 'pill ' + (a.health === 'error' ? 'danger' : 'warning'), title: a.alerts.map((x) => x.message).join('\n'), text: a.alerts[0].message }) : badge('Aucune alerte', 'ok')));
     })))));
 }
+
+// État d'un compte Outlook tel que le poste l'a signalé à son dernier retour.
+const ACCOUNT_STATES = {
+  Installed: (s) => 'Signature « ' + (s.signatureName || '?') + ' » installée',
+  NoSignature: () => 'Aucune signature (affectation « aucune signature »)',
+  Unknown: () => 'Adresse pas encore reconnue par le poste à son dernier retour',
+  Error: (s) => 'Erreur sur le poste' + (s.detail ? ' : ' + s.detail : ''),
+};
 
 function versionText(applied, latest) {
   if (latest === 0) return h('span', { class: 'muted', text: applied ? 'Version ' + applied + ' (aucune publication en cours)' : 'Rien n\'a encore été publié' });
@@ -720,7 +732,7 @@ async function renderForm(main, person) {
 
   fill(main, 
     h('div', { class: 'page-head' }, h('div', {},
-      h('p', { class: 'muted small-text dir-sheet-kicker' }, h('a', { href: '#/directory', text: 'Annuaire' }), isNew ? ' › Nouvelle personne' : [' › ', h('a', { href: cancelHref, text: personName(p) }), ' › Modifier']),
+      h('p', { class: 'muted small-text dir-sheet-kicker' }, h('a', { href: lastListHash, text: 'Annuaire' }), isNew ? ' › Nouvelle personne' : [' › ', h('a', { href: cancelHref, text: personName(p) }), ' › Modifier']),
       h('h1', { text: isNew ? 'Ajouter une personne' : 'Modifier les informations de ' + personName(p) }))),
     form);
   refreshDirty();

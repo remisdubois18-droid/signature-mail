@@ -17,58 +17,70 @@ function check(condition, message) {
   page.on('console', (m) => { if (m.type() === 'error' && !/status of (400|409)/.test(m.text())) errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
   const rows = () => page.locator('.dir-panel tbody tr');
-  const dialog = page.locator('dialog.dir-dialog');
+  const fiche = async (name) => { await page.click('.dir-table a.dir-name:has-text("' + name + '")'); await page.waitForSelector('#dir-explain'); };
 
-  // 1. Liste et recherche.
+  // 1. Liste et recherche, filtres dans un panneau (reflétés dans l'adresse).
   await page.goto(base + '#/directory');
   await page.waitForSelector('.dir-panel tbody tr');
   check(await rows().count() === 7, 'Annuaire de démonstration : 7 personnes attendues');
-  await page.fill('.dir-search', 'ventes');
+  await page.fill('#dir-search', 'ventes');
   await page.waitForFunction(() => document.querySelectorAll('.dir-panel tbody tr').length === 2);
-  await page.fill('.dir-search', '');
-  await page.selectOption('select[aria-label="Tous les types"]', 'SharedMailbox');
+  check((await page.evaluate(() => location.hash)).includes('q=ventes'), 'La recherche doit être dans l\'adresse');
+  await page.fill('#dir-search', '');
+  await page.waitForFunction(() => document.querySelectorAll('.dir-panel tbody tr').length === 7);
+  await page.click('#dir-filters');
+  await page.selectOption('#dir-filter-type', 'SharedMailbox');
+  await page.click('dialog.side-panel button.primary');
   await page.waitForFunction(() => document.querySelectorAll('.dir-panel tbody tr').length === 1);
-  await page.selectOption('select[aria-label="Tous les types"]', '');
+  await page.click('.dir-chip');
+  await page.waitForFunction(() => document.querySelectorAll('.dir-panel tbody tr').length === 7);
   await page.screenshot({ path: shots + '/annuaire-liste.png', fullPage: true });
 
-  // 2. Ajout d'une personne (adresse invalide d'abord : message clair dans la fenêtre).
-  await page.click('button:has-text("Ajouter une personne")');
-  await dialog.waitFor();
+  // 2. Ajout d'une personne (adresse invalide d'abord : message à côté du champ, saisie conservée).
+  await page.click('#dir-add');
+  await page.waitForSelector('#dir-email');
   await page.fill('#dir-email', 'pas-une-adresse');
-  await page.click('dialog button.primary');
-  await page.waitForSelector('dialog .issues li.error');
-  await page.fill('#dir-email', 'marie.durand@exemple.fr');
   await page.fill('#dir-f-givenName', 'Marie');
+  await page.click('#dir-save');
+  await page.waitForSelector('#dir-email-erreur:not([hidden])');
+  check(await page.inputValue('#dir-f-givenName') === 'Marie', 'La saisie doit être conservée après une erreur');
+  await page.fill('#dir-email', 'marie.durand@exemple.fr');
   await page.fill('#dir-f-surname', 'Durand');
   await page.fill('#dir-f-jobTitle', 'Comptable');
   await page.fill('#dir-f-telephone', '+33 1 00 00 00 01');
-  await page.fill('#dir-groups', 'Finance\nSiège');
-  await page.click('dialog summary');
-  await page.click('dialog button:has-text("Ajouter un champ")');
+  await page.fill('#dir-groups', 'Finance');
+  await page.keyboard.press('Enter');
+  await page.fill('#dir-groups', 'Siè');
+  await page.waitForSelector('.grp-option:has-text("Siège")');
+  await page.keyboard.press('Enter');
+  check(await page.locator('.grp-chip').count() === 2, 'Deux groupes choisis');
+  await page.click('form summary');
+  await page.click('form button:has-text("Ajouter un champ")');
   await page.locator('.dir-custom input').nth(0).fill('matricule');
   await page.locator('.dir-custom input').nth(1).fill('A-0042');
   await page.screenshot({ path: shots + '/annuaire-fiche.png' });
-  await page.click('dialog button.primary');
-  await page.waitForSelector('.dir-panel tbody tr:has-text("Marie Durand")');
-  check(await dialog.count() === 0, 'La fenêtre devrait être fermée');
+  await page.click('#dir-save');
+  await page.waitForSelector('h1:has-text("Marie Durand")');
+  await page.waitForSelector('#dir-explain');
 
-  // 3. Modification.
-  await page.click('.dir-panel tbody tr:has-text("Marie Durand") button:has-text("Modifier")');
-  await dialog.waitFor();
+  // 3. Modification depuis la fiche.
+  await page.click('#dir-edit');
+  await page.waitForSelector('#dir-f-jobTitle');
   check(await page.inputValue('#dir-f-jobTitle') === 'Comptable', 'Fonction non chargée');
   await page.fill('#dir-f-jobTitle', 'Cheffe comptable');
-  await page.click('dialog button.primary');
-  await page.waitForSelector('.dir-panel tbody tr:has-text("Cheffe comptable")');
+  await page.click('#dir-save');
+  await page.waitForSelector('.dir-dl dd:has-text("Cheffe comptable")');
 
-  // 4. Désactivation puis suppression (fenêtre de confirmation).
-  await page.click('.dir-panel tbody tr:has-text("Marie Durand") button:has-text("Désactiver")');
-  await page.waitForSelector('.dir-panel tbody tr:has-text("Marie Durand") .pill:has-text("Désactivée")');
-  await page.click('.dir-panel tbody tr:has-text("Marie Durand") button:has-text("Supprimer")');
-  await dialog.waitFor();
+  // 4. Désactivation puis suppression (fenêtres de confirmation).
+  await page.click('#dir-toggle');
+  await page.click('dialog button.primary:has-text("Désactiver")');
+  await page.waitForSelector('.dir-sheet-sub .pill:has-text("Désactivée")');
+  await page.click('#dir-delete');
   await page.click('dialog button:has-text("Annuler")');
-  check(await rows().filter({ hasText: 'Marie Durand' }).count() === 1, 'Annuler ne doit rien supprimer');
-  await page.click('.dir-panel tbody tr:has-text("Marie Durand") button:has-text("Supprimer")');
-  await page.click('dialog button.danger:has-text("Supprimer")');
+  check(await page.locator('h1:has-text("Marie Durand")').count() === 1, 'Annuler ne doit rien supprimer');
+  await page.click('#dir-delete');
+  await page.click('dialog button.danger-solid:has-text("Supprimer")');
+  await page.waitForSelector('.dir-table tbody tr');
   await page.waitForFunction(() => ![...document.querySelectorAll('.dir-panel tbody tr')].some((r) => r.textContent.includes('Marie Durand')));
 
   // 5. Import avec aperçu : rien ne change avant validation.
@@ -135,13 +147,15 @@ function check(condition, message) {
     await page.waitForSelector('.dir-panel tbody tr .pill:has-text("appliquée")');
     await page.click('#dir-tab-people');
     await page.waitForSelector('.dir-panel tbody tr:has-text("Gaëlle Roux") .pill.dir-ad');
-    await page.click('.dir-panel tbody tr:has-text("Chloé Dubois") button:has-text("Modifier")');
-    await dialog.waitFor();
-    check(await page.isDisabled('#dir-f-jobTitle'), 'Fonction gérée par l\'AD : lecture seule');
+    await fiche('Chloé Dubois');
+    await page.click('#dir-edit');
+    await page.waitForSelector('#dir-f-jobTitle');
+    check(await page.evaluate(() => document.getElementById('dir-f-jobTitle').readOnly), 'Fonction gérée par l\'AD : lecture seule');
     check(await page.inputValue('#dir-f-jobTitle') === 'Directrice générale', 'Fonction reprise de l\'annuaire');
+    check((await page.textContent('#dir-f-jobTitle-aide')).includes('attribut « title »'), 'Attribut AD à corriger indiqué');
     check(!(await page.isDisabled('#dir-kind')), 'Le type reste modifiable');
     await page.screenshot({ path: shots + '/annuaire-fiche-ad.png' });
-    await page.click('dialog button:has-text("Annuler")');
+    await page.click('a.btn-link:has-text("Annuler")');
     console.log('   (synchronisation OpenLDAP réelle vérifiée)');
   }
 

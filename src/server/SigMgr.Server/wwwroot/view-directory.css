@@ -62,6 +62,8 @@ tr.dir-disabled td { color: var(--muted); }
 .dir-diag-tile.warning { border-color: var(--warning-border); background: var(--warning-soft); }
 .dir-late { color: var(--warning); }
 td.dir-stale { color: var(--danger); font-weight: 600; }
+.dir-postes-table td { vertical-align: top; }
+.dir-postes-table .pill { white-space: normal; text-align: left; }
 
 /* --- formulaire --- */
 .dir-form .card h2 { font-size: 16px; margin: 0; }

@@ -22,35 +22,6 @@ public sealed record PersonEditRequest(
     IReadOnlyList<string>? Groups,
     IReadOnlyDictionary<string, string?>? Fields);
 
-/// <summary>
-/// Donnée invalide dans une fiche : le message (en français) s'affiche à côté du champ <see cref="Field"/> de la console
-/// (<c>email</c>, <c>aliases</c>, <c>groups</c> ou nom d'un champ de signature).
-/// </summary>
-public sealed class DirectoryFieldException : ArgumentException
-{
-    public DirectoryFieldException()
-    {
-    }
-
-    public DirectoryFieldException(string message)
-        : base(message)
-    {
-    }
-
-    public DirectoryFieldException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-
-    public DirectoryFieldException(string message, string? field)
-        : base(message)
-    {
-        Field = field;
-    }
-
-    public string? Field { get; }
-}
-
 /// <summary>Règles de validation des fiches de l'annuaire (messages en français, pour l'écran).</summary>
 public static class DirectoryValidation
 {
@@ -66,6 +37,24 @@ public static class DirectoryValidation
     public const string AliasesKey = "aliases";
     public const string GroupsKey = "groups";
     public const string EnabledKey = "enabled";
+
+    /// <summary>Clé de <see cref="Exception.Data"/> : champ de la console concerné par une erreur de saisie.</summary>
+    public const string FieldDataKey = "field";
+
+    /// <summary>
+    /// Donnée invalide : le message (en français) s'affiche à côté du champ <paramref name="field"/> de la console
+    /// (<c>email</c>, <c>aliases</c>, <c>groups</c> ou nom d'un champ de signature), noté dans <see cref="Exception.Data"/>.
+    /// </summary>
+    public static ArgumentException FieldError(string message, string? field)
+    {
+        var error = new ArgumentException(message);
+        if (field is not null)
+        {
+            error.Data[FieldDataKey] = field;
+        }
+
+        return error;
+    }
 
     /// <summary>Nom de champ accepté : champ connu, ou champ personnalisé <c>ext.</c> + lettres/chiffres.</summary>
     public static bool IsAllowedField(string name)
@@ -97,12 +86,12 @@ public static class DirectoryValidation
         string text = string.Join(' ', (value ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         if (text.Any(char.IsControl))
         {
-            throw new DirectoryFieldException(label + " : caractères non autorisés.", field);
+            throw FieldError(label + " : caractères non autorisés.", field);
         }
 
         if (text.Length > max)
         {
-            throw new DirectoryFieldException(label + " : " + max + " caractères au plus.", field);
+            throw FieldError(label + " : " + max + " caractères au plus.", field);
         }
 
         return text;
@@ -118,7 +107,7 @@ public static class DirectoryValidation
         string email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
         if (!CsvDirectoryImporter.LooksLikeEmail(email))
         {
-            throw new DirectoryFieldException(email.Length == 0 ? "L'adresse e-mail est obligatoire." : "Adresse e-mail invalide : « " + email + " ».", EmailKey);
+            throw FieldError(email.Length == 0 ? "L'adresse e-mail est obligatoire." : "Adresse e-mail invalide : « " + email + " ».", EmailKey);
         }
 
         var record = new DirectoryRecord
@@ -138,7 +127,7 @@ public static class DirectoryValidation
 
             if (!CsvDirectoryImporter.LooksLikeEmail(a))
             {
-                throw new DirectoryFieldException("Alias invalide : « " + a + " » (une adresse e-mail est attendue).", AliasesKey);
+                throw FieldError("Alias invalide : « " + a + " » (une adresse e-mail est attendue).", AliasesKey);
             }
 
             if (!a.Equals(email, StringComparison.Ordinal) && !record.Aliases.Contains(a, StringComparer.Ordinal))
@@ -149,7 +138,7 @@ public static class DirectoryValidation
 
         if (record.Aliases.Count > MaxAliases)
         {
-            throw new DirectoryFieldException("Trop d'alias (" + MaxAliases + " au plus).", AliasesKey);
+            throw FieldError("Trop d'alias (" + MaxAliases + " au plus).", AliasesKey);
         }
 
         foreach (string group in request.Groups ?? [])
@@ -163,7 +152,7 @@ public static class DirectoryValidation
 
         if (record.Groups.Count > MaxGroups)
         {
-            throw new DirectoryFieldException("Trop de groupes (" + MaxGroups + " au plus).", GroupsKey);
+            throw FieldError("Trop de groupes (" + MaxGroups + " au plus).", GroupsKey);
         }
 
         int custom = 0;

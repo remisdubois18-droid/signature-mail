@@ -218,7 +218,7 @@ public static partial class ServerApp
         catch (ArgumentException ex)
         {
             // Champ concerné (affiché à côté du champ dans la console) quand la validation le connaît.
-            return Results.BadRequest(new { ex.Message, Field = (ex as DirectoryFieldException)?.Field });
+            return Results.BadRequest(new { ex.Message, Field = ex.Data[DirectoryValidation.FieldDataKey] as string });
         }
     }
 
