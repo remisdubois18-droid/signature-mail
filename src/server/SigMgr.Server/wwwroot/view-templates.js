@@ -1,11 +1,11 @@
 import {
   h, api, icon, notify, refreshStatus, confirmDialog, alertDialog, promptDialog, contextLink, goWithReturn, routeHref,
-  showAssets, emptyState,
+  showAssets, emptyState, pageHeader,
 } from './core.js';
 import { renderTemplateEditor as openEditor } from './ui-modeles-editeur.js';
-import { stateBadge, usageLine, rulesLine } from './ui-modeles-commun.js';
+import { pendingBadge, usageLine, popupMenu } from './ui-modeles-commun.js';
 
-// Écran « Modèles de signature » : catalogue (miniature, état, utilisation réelle, menu d'actions) et création guidée à
+// Écran « Modèles de signature » : catalogue (miniature, nom, « Reçu par N personnes », menu « ⋯ ») et création guidée à
 // partir d'un point de départ ; l'éditeur est dans ui-modeles-editeur.js (#/templates/<id>, #/templates/nouveau?…).
 // Règle de sécurité de la console : aucune donnée insérée par innerHTML ; le HTML des signatures (rendu et assaini
 // par le serveur) n'est affiché que dans des iframes « sandbox » sans script.
@@ -16,12 +16,14 @@ export async function renderTemplates(main, id, params) {
     return;
   }
 
-  const head = h('div', { class: 'page-head' },
-    h('div', { class: 'page-head-text' },
-      h('h1', { text: 'Modèles de signature' }),
-      h('p', { class: 'muted', text: 'Un modèle décrit la mise en page ; les informations de chaque personne viennent de l\'annuaire. Les affectations décident qui reçoit quel modèle.' })),
-    h('div', { class: 'row page-actions' },
-      h('button', { type: 'button', class: 'primary', id: 'tpl-create', onclick: () => openCreateDialog() }, icon('plus'), h('span', { text: 'Créer un modèle' }))));
+  const head = pageHeader({
+    title: 'Modèles de signature',
+    actions: [h('button', { type: 'button', class: 'primary', id: 'tpl-create', onclick: () => openCreateDialog() }, icon('plus'), h('span', { text: 'Créer un modèle' }))],
+    help: [
+      'Un modèle décrit la mise en page de la signature ; les informations de chaque personne (nom, fonction, téléphone…) viennent de l\'annuaire.',
+      'Les affectations décident qui reçoit quel modèle. « Reçu par … personnes » ouvre la liste ; le menu « ⋯ » d\'une carte permet d\'affecter, renommer, dupliquer ou supprimer le modèle.',
+    ],
+  });
 
   const res = await api('GET', '/api/templates/overview');
   if (!res.ok || !Array.isArray(res.data)) {
@@ -42,19 +44,20 @@ export async function renderTemplates(main, id, params) {
   }
 
   const grid = h('div', { class: 'tpl-grid' });
-  const count = h('p', { class: 'muted small-text', 'aria-live': 'polite' });
+  // Recherche seulement pour un grand catalogue ; le nombre de résultats n'apparaît que pendant une recherche.
   const search = templates.length > 6
     ? h('input', { type: 'search', class: 'tpl-search', placeholder: 'Rechercher un modèle…', 'aria-label': 'Rechercher un modèle' })
     : null;
+  const count = search ? h('p', { class: 'muted small-text', 'aria-live': 'polite' }) : null;
   const draw = () => {
     const q = search ? search.value.trim().toLocaleLowerCase('fr') : '';
     const shown = q ? templates.filter((t) => t.name.toLocaleLowerCase('fr').includes(q)) : templates;
     grid.replaceChildren(...shown.map((t) => templateCard(t, main)));
-    count.textContent = q ? shown.length + ' modèle(s) sur ' + templates.length : templates.length + (templates.length > 1 ? ' modèles' : ' modèle');
+    if (count) count.textContent = q ? shown.length + ' modèle(s) sur ' + templates.length : '';
   };
   if (search) search.addEventListener('input', draw);
   draw();
-  main.replaceChildren(head, h('div', { class: 'row tpl-toolbar' }, search, count), grid);
+  main.replaceChildren(head, search ? h('div', { class: 'row tpl-toolbar' }, search, count) : '', grid);
 }
 
 export async function renderTemplateEditor(main, id, params) {
@@ -64,10 +67,7 @@ export async function renderTemplateEditor(main, id, params) {
 // ---------- carte d'un modèle ----------
 
 function thumbnail(t) {
-  if (!t.thumbnail) {
-    return h('div', { class: 'tpl-thumb tpl-thumb-empty' },
-      h('span', { text: t.errors ? 'Aperçu indisponible : ' + t.errors + ' erreur(s) à corriger dans l\'éditeur' : 'Aperçu indisponible' }));
-  }
+  if (!t.thumbnail) return h('div', { class: 'tpl-thumb tpl-thumb-empty' }, h('span', { text: 'Aperçu indisponible' }));
   return h('div', { class: 'tpl-thumb', 'aria-hidden': 'true' }, thumbnailFrame(t.thumbnail, 'Miniature de ' + t.name));
 }
 
@@ -77,8 +77,11 @@ export function thumbnailFrame(html, title) {
   return h('iframe', { sandbox: 'allow-same-origin', srcdoc: doc, tabindex: '-1', title, loading: 'lazy' });
 }
 
+// Carte : miniature, nom (+ « Complément », état seulement s'il y a quelque chose à publier, erreurs), une ligne
+// d'utilisation, « Modifier » et le menu « ⋯ ».
 function templateCard(t, main) {
   const editHref = '#/templates/' + encodeURIComponent(t.id);
+  const used = (t.rules || []).length > 0;
   const card = h('article', { class: 'card tpl-card', 'data-template': t.id, 'aria-labelledby': 'tpl-title-' + t.id });
   const usage = { persons: t.persons, upcoming: t.upcoming, rules: t.rules, today: null };
   card.append(
@@ -86,69 +89,33 @@ function templateCard(t, main) {
     h('div', { class: 'tpl-body' },
       h('div', { class: 'tpl-name' },
         h('h2', { id: 'tpl-title-' + t.id }, h('a', { href: editHref, text: t.name })),
-        stateBadge(t.state, t.publishedVersion),
         t.placement === 'AppendToPersonal' ? h('span', { class: 'pill info', title: 'Ajouté sous la signature que chaque personne a écrite dans Outlook', text: 'Complément' }) : null,
-        t.isExpert ? h('span', { class: 'pill info', text: 'HTML expert' }) : null,
+        pendingBadge(t.state, used),
         t.errors ? h('span', { class: 'pill danger', text: t.errors + (t.errors > 1 ? ' erreurs' : ' erreur') }) : null),
       h('p', { class: 'tpl-usage' }, ...usageLine(usage, t.id)),
-      t.rules && t.rules.length ? h('p', { class: 'muted small-text tpl-rules' }, ...rulesLine(t.rules)) : null,
       h('div', { class: 'row tpl-actions' },
-        h('button', { type: 'button', class: 'primary small', onclick: () => { location.hash = editHref; }, text: 'Modifier', 'aria-label': 'Modifier « ' + t.name + ' »' }),
+        h('button', { type: 'button', class: 'small tpl-edit', onclick: () => { location.hash = editHref; }, text: 'Modifier', 'aria-label': 'Modifier « ' + t.name + ' »' }),
         actionsMenu(t, main))));
   return card;
 }
 
-// Menu secondaire « Plus d'actions » (bouton de menu, flèches haut/bas, Échap pour fermer).
+// Menu « ⋯ » : affecter, voir chaque affectation qui utilise le modèle, renommer, dupliquer, supprimer.
 function actionsMenu(t, main) {
-  const items = [
-    ['Affecter cette signature', () => goWithReturn(routeHref('rules', null, { nouvelle: 1, modele: t.id }))],
-    ['Renommer…', () => renameTemplate(t, main)],
-    ['Dupliquer', () => duplicateTemplate(t)],
-    ['Supprimer…', () => deleteTemplate(t, main), 'danger'],
-  ];
-  const menuId = 'tpl-menu-' + t.id;
   const trigger = h('button', {
-    type: 'button', class: 'small tpl-menu-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': menuId,
-    'aria-label': 'Plus d\'actions pour « ' + t.name + ' »', title: 'Plus d\'actions',
-  }, h('span', { 'aria-hidden': 'true', text: '⋯' }), h('span', { text: 'Plus' }));
-  const menu = h('div', { class: 'tpl-menu', role: 'menu', id: menuId, hidden: true, 'aria-label': 'Actions pour « ' + t.name + ' »' },
-    items.map(([label, action, kind]) => h('button', {
-      type: 'button', role: 'menuitem', tabindex: '-1', class: 'tpl-menu-item' + (kind ? ' ' + kind : ''), text: label,
-      onclick: () => { close(false); action(); },
-    })));
-  const entries = () => [...menu.querySelectorAll('[role="menuitem"]')];
-  const outside = (e) => { if (!wrap.contains(e.target)) close(false); };
-  function open(focusLast = false) {
-    menu.hidden = false;
-    trigger.setAttribute('aria-expanded', 'true');
-    const list = entries();
-    (focusLast ? list[list.length - 1] : list[0]).focus();
-    document.addEventListener('mousedown', outside);
-  }
-  function close(restore = true) {
-    if (menu.hidden) return;
-    menu.hidden = true;
-    trigger.setAttribute('aria-expanded', 'false');
-    document.removeEventListener('mousedown', outside);
-    if (restore) trigger.focus();
-  }
-  trigger.addEventListener('click', () => (menu.hidden ? open() : close()));
-  trigger.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); open(); }
-    if (e.key === 'ArrowUp') { e.preventDefault(); open(true); }
+    type: 'button', class: 'small tpl-menu-button', 'aria-label': 'Plus d\'actions pour « ' + t.name + ' »', title: 'Plus d\'actions',
+  }, h('span', { 'aria-hidden': 'true', text: '⋯' }));
+  return popupMenu({
+    trigger,
+    label: 'Actions pour « ' + t.name + ' »',
+    items: [
+      { label: 'Affecter cette signature', onSelect: () => goWithReturn(routeHref('rules', null, { nouvelle: 1, modele: t.id })) },
+      ...(t.rules || []).map((r) => ({ label: 'Voir l\'affectation « ' + r.name + ' »', kind: 'tpl-menu-rule', onSelect: () => goWithReturn(routeHref('rules', null, { regle: r.id })) })),
+      { separator: true },
+      { label: 'Renommer…', onSelect: () => renameTemplate(t, main) },
+      { label: 'Dupliquer', onSelect: () => duplicateTemplate(t) },
+      { label: 'Supprimer…', kind: 'danger', onSelect: () => deleteTemplate(t, main) },
+    ],
   });
-  menu.addEventListener('keydown', (e) => {
-    const list = entries();
-    const i = list.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length].focus(); }
-    if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
-    if (e.key === 'Home') { e.preventDefault(); list[0].focus(); }
-    if (e.key === 'End') { e.preventDefault(); list[list.length - 1].focus(); }
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
-    if (e.key === 'Tab') close(false);
-  });
-  const wrap = h('div', { class: 'tpl-menu-wrap' }, trigger, menu);
-  return wrap;
 }
 
 async function renameTemplate(t, main) {
@@ -215,30 +182,32 @@ export async function openCreateDialog() {
   const nameInput = h('input', { type: 'text', id: 'tpl-create-name', maxlength: '80', placeholder: 'Ex. : Portes ouvertes', autocomplete: 'off', 'aria-describedby': 'tpl-create-name-help' });
   const nameError = h('p', { class: 'field-error', role: 'alert', hidden: true });
   let chosen = starters[0].id;
+  // Une seule description visible : celle du point de départ choisi (chacune reste lue par les lecteurs d'écran).
+  const chosenDesc = h('p', { class: 'muted small-text tpl-starter-chosen', 'aria-hidden': 'true', text: starters[0].description });
   const group = h('div', { class: 'tpl-starters', role: 'radiogroup', 'aria-labelledby': 'tpl-starters-label-' + n },
     starters.map((s, i) => {
       const radio = h('input', { type: 'radio', name: 'tpl-starter-' + n, value: s.id, checked: i === 0, class: 'tpl-starter-radio', 'aria-describedby': 'tpl-starter-desc-' + s.id });
-      radio.addEventListener('change', () => { if (radio.checked) chosen = s.id; });
-      return h('label', { class: 'tpl-starter', 'data-starter': s.id },
+      radio.addEventListener('change', () => { if (radio.checked) { chosen = s.id; chosenDesc.textContent = s.description; } });
+      return h('label', { class: 'tpl-starter', 'data-starter': s.id, title: s.description },
         radio,
         h('span', { class: 'tpl-starter-thumb', 'aria-hidden': 'true' }, thumbnailFrame(s.thumbnail, 'Point de départ ' + s.name)),
         h('span', { class: 'tpl-starter-name', text: s.name }),
-        h('span', { class: 'tpl-starter-desc muted small-text', id: 'tpl-starter-desc-' + s.id, text: s.description }));
+        h('span', { class: 'tpl-sr-only', id: 'tpl-starter-desc-' + s.id, text: s.description }));
     }));
   const dialog = h('dialog', { class: 'dialog dialog-wide tpl-create-dialog', 'aria-labelledby': titleId },
     h('div', { class: 'dialog-head' }, h('h2', { id: titleId, text: 'Créer un modèle' })),
     h('div', { class: 'dialog-body' },
-      h('p', { id: 'tpl-starters-label-' + n, text: '1. Choisissez un point de départ (vous pourrez tout modifier ensuite) :' }),
+      h('p', { class: 'tpl-create-label', id: 'tpl-starters-label-' + n, text: 'Point de départ' }),
       group,
+      chosenDesc,
       h('div', { class: 'field' },
-        h('label', { for: 'tpl-create-name', text: '2. Nom du modèle' }),
+        h('label', { for: 'tpl-create-name', text: 'Nom du modèle' }),
         nameInput,
-        h('p', { class: 'field-help', id: 'tpl-create-name-help', text: 'Le nom sert à le retrouver dans le catalogue et dans les affectations ; il n\'apparaît pas dans la signature.' }),
-        nameError),
-      h('p', { class: 'muted small-text', text: 'Rien n\'est créé tant que vous n\'avez pas cliqué sur « Enregistrer » dans l\'éditeur.' })),
+        h('p', { class: 'field-help', id: 'tpl-create-name-help', text: 'Il n\'apparaît pas dans la signature.' }),
+        nameError)),
     h('div', { class: 'dialog-actions' },
       h('button', { type: 'button', onclick: () => dialog.close(''), text: 'Annuler' }),
-      h('button', { type: 'button', class: 'primary', id: 'tpl-create-continue', onclick: () => submit(), text: 'Continuer vers l\'éditeur' })));
+      h('button', { type: 'button', class: 'primary', id: 'tpl-create-continue', onclick: () => submit(), text: 'Continuer' })));
   function submit() {
     const name = nameInput.value.trim();
     const message = !name ? 'Donnez un nom au modèle.' : name.length > 80 ? 'Nom trop long (80 caractères au plus).' : '';

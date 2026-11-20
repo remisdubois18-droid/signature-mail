@@ -55,8 +55,12 @@ const fail = (message) => { throw new Error(message); };
   await page.goto(base + '#/templates');
   const classic = page.locator('.tpl-card[data-template="classique"]');
   await classic.waitFor();
+  // Carte simplifiée (chantier S1) : nom, état seulement s'il y a quelque chose à publier, « Reçu par N personnes » ;
+  // l'affectation est dans l'infobulle du nombre et dans le menu « ⋯ ».
   const card = await classic.innerText();
-  if (!card.includes('Jamais publié') || !card.includes('3 bénéficiaires aujourd\'hui') || !card.includes('Affectation « Tous les utilisateurs »')) fail('Carte du modèle classique : ' + card);
+  if (!card.includes('Jamais publié') || !card.includes('Reçu par 3 personnes')) fail('Carte du modèle classique : ' + card);
+  if ((await classic.locator('a.tpl-count-link').getAttribute('title')) !== 'Affectation « Tous les utilisateurs »') fail('Infobulle du nombre de personnes');
+  if ((await page.locator('.tpl-card button.primary').count()) !== 0) fail('Un seul bouton bleu attendu à l\'écran (« Créer un modèle »)');
   await page.waitForFunction(() => {
     const f = document.querySelector('.tpl-card[data-template="classique"] iframe');
     return Boolean(f && f.contentDocument && f.contentDocument.body && f.contentDocument.body.innerText.includes('Alice Martin'));
@@ -69,16 +73,28 @@ const fail = (message) => { throw new Error(message); };
   await page.waitForFunction(() => location.hash === '#/templates');
   await page.waitForSelector('.tpl-card[data-template="classique"]');
 
-  // Menu « Plus » au clavier : flèche bas ouvre et sélectionne, Échap referme et rend le focus.
+  // Menu « ⋯ » au clavier : flèche bas ouvre et sélectionne, Échap referme et rend le focus. L'affectation qui utilise
+  // le modèle y est citée (elle ouvre le formulaire de l'affectation, avec retour).
   const more = classic.locator('.tpl-menu-button');
   await more.focus();
   await page.keyboard.press('ArrowDown');
   await page.waitForFunction(() => document.activeElement && document.activeElement.getAttribute('role') === 'menuitem' && document.activeElement.textContent === 'Affecter cette signature');
   await page.keyboard.press('ArrowDown');
+  if ((await page.evaluate(() => document.activeElement.textContent)) !== 'Voir l\'affectation « Tous les utilisateurs »') fail('Affectation absente du menu');
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   if ((await page.evaluate(() => document.activeElement.textContent)) !== 'Dupliquer') fail('Navigation au clavier dans le menu');
+  await page.keyboard.press('End');
+  if ((await page.evaluate(() => document.activeElement.textContent)) !== 'Supprimer…') fail('Touche Fin dans le menu');
   await page.keyboard.press('Escape');
   if (!(await more.evaluate((b) => b === document.activeElement && b.getAttribute('aria-expanded') === 'false'))) fail('Échap ne referme pas le menu');
+  await more.click();
+  await classic.locator('[role="menuitem"]:has-text("Voir l\'affectation")').click();
+  await page.waitForFunction(() => location.hash.startsWith('#/rules?regle='));
+  await page.waitForSelector('#back-link .back-chip:has-text("Retour")');
+  await page.click('#back-link .back-chip');
+  await page.waitForFunction(() => location.hash === '#/templates');
+  await classic.waitFor();
   // Supprimer un modèle utilisé : refus expliqué, avec lien vers l'affectation.
   await classic.locator('.tpl-menu-button').click();
   await classic.locator('[role="menuitem"]:has-text("Supprimer")').click();
@@ -133,8 +149,11 @@ const fail = (message) => { throw new Error(message); };
     return f && f.contentDocument && /alt="Portes ouvertes du Conservatoire/.test(f.contentDocument.body.innerHTML);
   }, null, { timeout: 8000 });
 
-  // Aperçu pour un profil d'essai sans téléphone : lignes masquées, expliquées dans le réglage du bloc.
-  await page.selectOption('#tpl-preview-for', 'essai:sans-telephone');
+  // Aperçu pour un profil d'essai sans téléphone (champ unique « Aperçu pour… ») : lignes masquées, expliquées dans le
+  // réglage du bloc.
+  await page.click('#tpl-preview-search');
+  await page.click('#tpl-preview-list [data-value="essai:sans-telephone"]');
+  if ((await page.inputValue('#tpl-preview-search')) !== 'Profil d\'essai : Téléphone absent') fail('Profil d\'essai non affiché dans « Aperçu pour… »');
   await waitPreview([['+', 'Jean Martin'], ['-', 'Mobile :'], ['-', 'Tél. :']]);
   const mobile = page.locator('.block-card[data-type="field"]', { hasText: 'Mobile' });
   await page.waitForFunction(() => [...document.querySelectorAll('.block-card[data-type="field"]')].some((c) => c.classList.contains('is-hidden') && c.textContent.includes('Mobile')));
@@ -163,7 +182,11 @@ const fail = (message) => { throw new Error(message); };
   await page.click('#tpl-undo');
   if ((await order()).join('|') !== before.join('|')) fail('Annuler le déplacement');
   const count = (await order()).length;
-  await page.locator('.block-card[data-type="spacer"]').first().locator('button[aria-label^="Supprimer"]').click();
+  // Les actions d'un bloc apparaissent sur le bloc ouvert (chantier S1).
+  const spacer = page.locator('.block-card[data-type="spacer"]').first();
+  if ((await spacer.locator('button[aria-label^="Supprimer"]').count()) !== 0) fail('Actions visibles sur un bloc fermé');
+  await spacer.locator('.block-toggle').click();
+  await spacer.locator('button[aria-label^="Supprimer"]').click();
   if ((await order()).length !== count - 1) fail('Suppression du bloc');
   await page.click('button:has-text("Annuler la suppression")');
   if ((await order()).length !== count) fail('Annuler la suppression');
@@ -177,11 +200,14 @@ const fail = (message) => { throw new Error(message); };
   await identity.locator('.block-toggle').click();
   const issue = page.locator('#tpl-issues .tpl-issue-link', { hasText: 'Bannière' }).first();
   await issue.waitFor({ timeout: 8000 });
+  // L'encadré « Vérifications » n'apparaît qu'en cas de problème.
+  await page.waitForSelector('#tpl-issues .tpl-checks-title:has-text("Vérifications — 1 erreur à corriger")');
   await issue.click();
   await page.waitForSelector('.block-card[data-type="banner"].selected');
   if (!(await page.evaluate(() => document.activeElement && document.activeElement.closest('.block-card[data-type="banner"]') !== null))) fail('Le focus n\'est pas dans le bloc de l\'erreur');
   await banner.locator('input[placeholder="https://www.votre-site.fr/evenement"]').fill('https://www.exemple.fr/portes-ouvertes');
-  await page.waitForSelector('#tpl-issues .ok-box');
+  await page.waitForSelector('#tpl-issues .tpl-ok');
+  if (await page.isVisible('#tpl-issues .tpl-checks-title')) fail('Encadré « Vérifications » affiché sans problème');
 
   // ---------- enregistrement (Ctrl+S) : le modèle est créé, puis « Affecter cette signature » ----------
   await page.keyboard.press('Control+s');
@@ -203,7 +229,8 @@ const fail = (message) => { throw new Error(message); };
   await page.goto(base + '#/templates');
   const created = page.locator('.tpl-card[data-template="' + id + '"]');
   await created.waitFor();
-  if (!(await created.innerText()).includes('Aucune affectation : personne ne reçoit ce modèle')) fail('Utilisation du nouveau modèle : ' + await created.innerText());
+  if (!(await created.innerText()).includes('Affecté à personne')) fail('Utilisation du nouveau modèle : ' + await created.innerText());
+  if (/Jamais publié/.test(await created.innerText())) fail('État affiché alors que rien n\'est à publier (modèle affecté à personne)');
   const today = (await call('GET', '/api/templates/' + encodeURIComponent(id) + '/usage')).data.today;
   const day = (offset) => { const d = new Date(today + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + offset); return d.toISOString().slice(0, 10); };
   const rules = (await call('GET', '/api/rules')).data.rules;
@@ -213,12 +240,19 @@ const fail = (message) => { throw new Error(message); };
   await page.reload();
   await created.waitFor();
   const future = await created.innerText();
-  if (!future.includes('Aucun bénéficiaire aujourd\'hui') || !/ · 2 à partir du \d/.test(future)) fail('Utilisation future : ' + future);
+  if (!future.includes('Personne aujourd\'hui') || !/ · 2 à partir du \d/.test(future)) fail('Utilisation future : ' + future);
   await page.screenshot({ path: shots + '/ux-modeles-catalogue-apres.png', fullPage: true });
 
-  // Modèle déjà utilisé : l'éditeur dit qui sera touché.
+  // Modèle déjà utilisé : l'éditeur le dit en une ligne sous le titre ; « Détails » : qui sera touché, affectations,
+  // bénéficiaires, « Affecter cette signature ».
   await page.goto(base + '#/templates/classique');
-  await page.waitForSelector('#tpl-impact:has-text("Vos modifications enregistrées seront envoyées à 3 personnes")');
+  await page.waitForSelector('#tpl-impact summary:has-text("Utilisé par 3 personnes")');
+  if (await page.isVisible('#tpl-impact .tpl-usage-body')) fail('Détails d\'utilisation dépliés d\'office');
+  await page.click('#tpl-impact summary');
+  await page.waitForSelector('#tpl-impact .tpl-usage-body:has-text("Vos modifications enregistrées seront envoyées à 3 personnes")');
+  await page.waitForSelector('#tpl-impact a:has-text("Affectation « Tous les utilisateurs »")');
+  await page.waitForSelector('#tpl-impact a:has-text("Voir les 3 bénéficiaires")');
+  await page.waitForSelector('#tpl-impact #tpl-impact-assign');
 
   // ---------- tablette : onglets « Modifier / Aperçu », bloc sélectionné conservé ----------
   await page.setViewportSize({ width: 820, height: 1180 });
@@ -249,7 +283,7 @@ const fail = (message) => { throw new Error(message); };
   await page.waitForSelector('#view h1');
   let start = Date.now();
   await page.goto(base + '#/templates');
-  await page.waitForSelector('.tpl-card[data-template="commercial"] .tpl-count-link:has-text("1000 bénéficiaires aujourd\'hui")');
+  await page.waitForSelector('.tpl-card[data-template="commercial"] .tpl-count-link:has-text("1000 personnes")');
   const catalogueMs = Date.now() - start;
   start = Date.now();
   await page.goto(base + '#/templates/classique');
@@ -257,7 +291,18 @@ const fail = (message) => { throw new Error(message); };
   await page.fill('#tpl-preview-search', 'Nom2999');
   await waitPreview([['+', 'Prénom2999 Nom2999']]);
   const editorMs = Date.now() - start;
-  if ((await page.locator('#tpl-preview-for option').count()) > 400) fail('Trop d\'options dans « Aperçu pour… »');
+  // Liste de « Aperçu pour… » sans recherche : 3 profils d'essai et 300 noms au plus (la recherche couvre tout l'annuaire).
+  await page.keyboard.press('Escape');
+  if ((await page.inputValue('#tpl-preview-search')) !== 'Prénom2999 Nom2999') fail('« Aperçu pour… » n\'affiche pas la personne choisie');
+  await page.locator('#tpl-preview-search').blur();
+  await page.click('#tpl-preview-search');
+  const options = await page.locator('#tpl-preview-list [role="option"]').count();
+  if (options > 400 || options < 300) fail('Nombre d\'options dans « Aperçu pour… » : ' + options);
+  // Clavier : flèche bas puis Entrée choisit le premier profil d'essai (« Nom long »).
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await waitPreview([['+', 'Marie-Christine de La Rochefoucauld-Montmorency']]);
+  if ((await page.inputValue('#tpl-preview-search')) !== 'Profil d\'essai : Nom long') fail('Choix au clavier dans « Aperçu pour… »');
   if (catalogueMs > 8000 || editorMs > 8000) fail('Annuaire volumineux trop lent : catalogue ' + catalogueMs + ' ms, éditeur ' + editorMs + ' ms');
 
   await browser.close();
