@@ -1,5 +1,7 @@
-// Écran « Postes » pour un parc (chantier B) : alertes en tête, recherche, filtres, tri, fiche d'un poste, réglages
-// (délai d'alerte, mode strict par groupe), retrait d'un poste, export ; l'encadré « Essayer dans votre Outlook » reste en haut.
+// Écran « PC équipés » pour un parc (chantier B, puis refonte R3 : vocabulaire « PC » et « envoi ») : alertes en tête,
+// recherche, filtres (dont ceux repris de l'adresse #/agents?filtre=…), tri, fiche d'un PC (verdict face au dernier envoi
+// et ce qu'il faut faire), réglages (délai d'alerte, mode strict par groupe), retrait d'un PC, export ; l'encadré
+// « Essayer dans votre Outlook » reste en haut.
 // Les agents sont simulés par l'API (le vrai agent est testé contre la console en .NET : AgentFleetTests).
 // Usage : node tests/e2e/postes.cjs http://127.0.0.1:5092/ <dossier captures>
 const { chromium } = require('playwright');
@@ -71,10 +73,12 @@ const fs = require('fs');
   // Alertes en tête (rafraîchies toutes seules), chiffres clés, tableau complet.
   await page.waitForSelector('#fleet-alerts button[data-kind="SendCheck"]', { timeout: 10000 });
   const alertText = await page.locator('#fleet-alerts').innerText();
-  expect(/1 poste où le contrôle à l'envoi est indisponible/.test(alertText), 'Alerte contrôle à l\'envoi absente : ' + alertText);
-  expect(/1 poste avec un compte absent de l'annuaire/.test(alertText), 'Alerte compte inconnu absente : ' + alertText);
-  expect(/1 poste en erreur/.test(alertText), 'Alerte erreur absente : ' + alertText);
-  expect(await page.locator('.fleet-table tbody tr').count() === 5, 'Le tableau doit montrer 5 postes');
+  expect(/1 PC où le contrôle des messages envoyés est indisponible/.test(alertText), 'Alerte contrôle des messages envoyés absente : ' + alertText);
+  expect(/1 PC avec une adresse inconnue des personnes/.test(alertText), 'Alerte adresse inconnue absente : ' + alertText);
+  expect(/1 PC en erreur/.test(alertText), 'Alerte erreur absente : ' + alertText);
+  expect(!/poste|publication|annuaire/i.test(await page.innerText('#view')), 'Ancien vocabulaire sur l\'écran PC équipés');
+  expect(/5 PC équipés · \d sur 5 (a|ont) confirmé le dernier envoi \(n° 1\)/.test(await page.textContent('#fleet-summary')), 'Synthèse : ' + await page.textContent('#fleet-summary'));
+  expect(await page.locator('.fleet-table tbody tr').count() === 5, 'Le tableau doit montrer 5 PC');
   // Tri par défaut : alertes graves en premier.
   const firstHealth = await page.locator('.fleet-table tbody tr').first().getAttribute('class');
   expect(firstHealth.includes('health-error'), 'Les postes en alerte doivent venir en premier : ' + firstHealth);
@@ -92,9 +96,9 @@ const fs = require('fs');
   await page.selectOption('#fleet-filter', 'all');
   await page.fill('#fleet-search', 'ventes');
   await page.waitForFunction(() => document.querySelectorAll('.fleet-table tbody tr').length === 1);
-  expect((await page.locator('#fleet-count').innerText()).startsWith('1 poste'), 'Compteur de recherche incorrect');
+  expect((await page.locator('#fleet-count').innerText()).startsWith('1 PC'), 'Compteur de recherche incorrect');
   await page.fill('#fleet-search', 'zzz-introuvable');
-  await page.waitForSelector('text=Aucun poste ne correspond');
+  await page.waitForSelector('text=Aucun PC ne correspond');
   await page.fill('#fleet-search', '');
   await page.click('button[data-sort="machine"]');
   await page.waitForFunction(() => document.querySelector('th[aria-sort="ascending"] button[data-sort="machine"]'));
@@ -106,20 +110,35 @@ const fs = require('fs');
 
   // Export (Excel) : pas de formule exécutable, toutes les colonnes.
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#fleet-export')]);
-  expect(download.suggestedFilename() === 'postes.csv', 'Nom d\'export inattendu');
+  expect(download.suggestedFilename() === 'pc-equipes.csv', 'Nom d\'export inattendu : ' + download.suggestedFilename());
   const csv = fs.readFileSync(await download.path(), 'utf8');
-  expect(csv.includes('Poste;Utilisateur;Comptes Outlook'), 'En-tête d\'export absent');
+  expect(csv.includes('PC;Utilisateur;Comptes Outlook'), 'En-tête d\'export absent');
   expect(csv.includes('\n\'=CMD-PC;') && !/\n=CMD/.test(csv), 'Cellule commençant par « = » non neutralisée');
-  expect(csv.split('\r\n').filter(Boolean).length === 6, 'Export : 5 postes attendus');
+  expect(csv.split('\r\n').filter(Boolean).length === 6, 'Export : 5 PC attendus');
 
-  // Fiche d'un poste : alertes, informations, comptes, historique ; association d'un compte depuis la fiche.
+  // Filtre repris de l'adresse (liens de l'accueil et des autres écrans) : #/agents?filtre=Error.
+  await page.goto(base + '#/agents?filtre=Error');
+  await page.waitForFunction(() => document.querySelectorAll('.fleet-table tbody tr').length === 1);
+  expect((await page.locator('.fleet-table tbody').innerText()).includes('PC-COMPTA') && await page.inputValue('#fleet-filter') === 'Error', 'Filtre « En erreur » repris de l\'adresse');
+  await page.goto(base + '#/agents?filtre=all');
+  await page.waitForFunction(() => document.querySelectorAll('.fleet-table tbody tr').length === 5);
+
+  // Fiche d'un PC en retard : verdict face au dernier envoi et ce qu'il faut faire.
+  await page.click('a.fleet-link:has-text("PC-VENTES-01")');
+  await page.waitForSelector('#agent-verdict');
+  const verdict = await page.innerText('#agent-verdict');
+  expect(verdict.includes('L\'écart vient du PC, qui n\'a encore reçu aucun envoi') && verdict.includes('Ce qu\'il faut faire'), 'Verdict du PC : ' + verdict);
+  await page.goBack();
+  await page.waitForSelector('#fleet-summary');
+
+  // Fiche d'un PC : alertes, informations, comptes, historique ; association d'un compte depuis la fiche.
   await page.click('a.fleet-link:has-text("PC-ACCUEIL")');
-  await page.waitForSelector('h1:has-text("PC-ACCUEIL — accueil")');
+  await page.waitForSelector('h1:has-text("PC-ACCUEIL")');
   await page.waitForSelector('#agent-alerts');
   await page.waitForSelector('#agent-diagnostic');
   await page.click('#agent-historique > summary'); // historique replié par défaut
   await page.waitForSelector('#agent-history');
-  expect((await page.locator('#agent-history').innerText()).includes('1 compte inconnu de l\'annuaire'), 'Historique du poste absent');
+  expect((await page.locator('#agent-history').innerText()).includes('1 compte inconnu de Personnes et services'), 'Historique du PC absent');
   await page.selectOption('select[aria-label="Signature à utiliser pour accueil@perso.example"]', 'emma.petit@exemple.fr');
   await page.waitForSelector('text=Association enregistrée');
   expect((await call('GET', '/api/agents')).data.mappings['accueil@perso.example'] === 'emma.petit@exemple.fr', 'Association non enregistrée');
@@ -130,20 +149,28 @@ const fs = require('fs');
   await page.click('#agent-technique > summary'); // détails techniques repliés par défaut
   await page.waitForSelector('text=non transmise (agent ancien)');
 
-  // Retrait d'un poste (confirmation), retour à la liste.
+  // Retrait d'un PC (confirmation), retour à la liste.
   await page.click('#agent-retirer > summary');
   await page.click('#remove-agent');
-  await page.click('dialog[open] button:has-text("Retirer le poste")'); // fenêtre de confirmation commune
-  await page.waitForSelector('text=Poste retiré de la liste.');
+  await page.click('dialog[open] button:has-text("Retirer le PC")'); // fenêtre de confirmation commune
+  await page.waitForSelector('text=PC retiré de la liste.');
   await page.waitForSelector('#fleet-summary');
   await page.waitForFunction(() => document.querySelectorAll('.fleet-table tbody tr').length === 4);
-  expect((await call('GET', '/api/agents')).data.agents.length === 4, 'Poste non retiré');
+  expect((await call('GET', '/api/agents')).data.agents.length === 4, 'PC non retiré');
   const before = errors.length;
   await page.goto(base + '#/agents/' + id('5'));
-  await page.waitForSelector('text=Poste introuvable');
-  // Seule erreur attendue : la réponse 404 du poste retiré, que le navigateur signale.
+  await page.waitForSelector('text=PC introuvable');
+  // Seule erreur attendue : la réponse 404 du PC retiré, que le navigateur signale.
   const extra = errors.splice(before);
   expect(extra.every((e) => e.includes('404')), 'Erreurs inattendues : ' + extra.join(' | '));
+
+  // Tablette (820 px) : le tableau tient dans la largeur, sans défilement horizontal.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await page.goto(base + '#/agents');
+  await page.waitForSelector('.fleet-table tbody tr');
+  const scroll = await page.evaluate(() => Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, ...[...document.querySelectorAll('.table-wrap')].map((w) => w.scrollWidth - w.clientWidth)));
+  expect(scroll <= 1, 'Défilement horizontal sur tablette : ' + scroll + ' px');
+  await page.screenshot({ path: shots + '/postes-tablette.png', fullPage: true });
 
   // Petit écran : pas de débordement horizontal de la page (le tableau défile dans son cadre).
   await page.setViewportSize({ width: 390, height: 844 });
@@ -155,5 +182,5 @@ const fs = require('fs');
 
   await browser.close();
   if (errors.length) throw new Error('Erreurs console : ' + errors.join(' | '));
-  console.log('Écran Postes : OK');
+  console.log('Écran PC équipés : OK');
 })().catch((e) => { console.error(e); process.exit(1); });

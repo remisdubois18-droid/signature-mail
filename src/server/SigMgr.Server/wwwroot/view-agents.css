@@ -63,6 +63,22 @@
 .diag-conclusion.warning { background: var(--warning-soft); color: var(--warning); }
 .diag-conclusion.neutral { background: var(--surface-2); color: var(--text); }
 @media (max-width: 700px) { .diag-lines li { grid-template-columns: 1fr; gap: 0; } }
+/* Refonte R3 : tablette (820 px) sans défilement du tableau, verdict du PC face au dernier envoi, puis quoi faire */
+#fleet { margin-top: 12px; }
+@media (max-width: 1000px) {
+  .fleet-table th { white-space: normal; }
+  .fleet-table .sort-button { padding: 8px 6px; }
+  .fleet-table td { overflow-wrap: anywhere; padding-left: 6px; padding-right: 6px; }
+  .fleet-table .fleet-link { white-space: normal; }
+  .fleet-alert-text { max-width: 180px; }
+  .fleet-table .pill { white-space: normal; }
+}
+.diag-verdict { display: grid; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.diag-verdict .diag-conclusion { font-size: 15px; }
+.diag-conclusion.error { background: var(--danger-soft); color: var(--danger); }
+.diag-conclusion.small { font-size: 13px; font-weight: 600; }
+.diag-todo { margin: 0; }
+.detail-head h1 + p { margin: 2px 0 0; }
 /* Simplification : ligne de synthèse, parties repliées de la fiche */
 .fleet-summary { margin: 0; font-weight: 600; }
 .fold-card > summary { cursor: pointer; font-weight: 600; padding: 2px 0; }

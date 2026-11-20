@@ -51,3 +51,79 @@
 .row-menu[open] > .row-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); padding: 6px; display: grid; gap: 4px; min-width: 240px; }
 .ok-line { margin: 0; color: var(--success); font-weight: 600; }
 .pub-changes > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+
+/* --- Refonte R3 : « Prêt à envoyer », dernier envoi, suivi d'un envoi (trois listes de PC), retour à un envoi --- */
+.pending-card, .last-card, #publication-summary { margin-bottom: 14px; }
+.pending-card { border-left: 4px solid var(--border-strong); }
+.pending-card.tone-warning { border-left-color: var(--warning); }
+.pending-card.tone-ok { border-left-color: var(--success); }
+.pending-card.tone-danger { border-left-color: var(--danger); }
+.pending-card > h2 { margin: 0; }
+.pending-lead { margin: 0; }
+.pending-lead.ok-line { display: flex; gap: 8px; align-items: center; }
+.pending-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.pending-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 9px 0; border-top: 1px solid var(--border); }
+.pending-item:first-child { border-top: 0; }
+.pending-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.pending-icon .icon { width: 15px; height: 15px; }
+.pending-text { min-width: 0; overflow-wrap: anywhere; }
+.pending-sentence { margin: 0; }
+.pending-kind { font-size: 11.5px; vertical-align: 1px; }
+.pending-kind.change-added { background: var(--success-soft); color: var(--success); }
+.pending-kind.change-removed { background: var(--danger-soft); color: var(--danger); }
+.pending-kind.change-modified { background: var(--accent-soft); color: var(--accent); }
+.pending-by { margin-top: 2px; }
+.pending-open { font-weight: 600; white-space: nowrap; align-self: center; }
+.pending-impact { margin: 0; font-weight: 600; }
+.pending-actions { align-items: center; gap: 12px; }
+.pending-drafts { border-top: 1px dashed var(--border-strong); padding-top: 12px; }
+.pending-drafts h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--muted); }
+.pending-drafts .pending-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.pending-drafts .pending-list li:first-child { border-top: 0; }
+.pending-drafts > p { margin: 6px 0 0; }
+
+.last-card { gap: 6px; }
+.last-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.last-head h2 { margin: 0; }
+.last-name { margin: 0; font-weight: 650; font-size: 15px; }
+.last-counts { margin: 0; }
+.last-count { text-decoration: none; white-space: nowrap; }
+.last-count:hover span { text-decoration: underline; }
+.last-count.ok strong { color: var(--success); }
+.last-count.warning strong { color: var(--warning); }
+.last-count.danger strong { color: var(--danger); }
+
+.suivi-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.suivi-stat { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--surface-2); }
+.suivi-stat p { margin: 0; }
+.suivi-stat-label { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.suivi-stat-value { font-size: 20px; font-weight: 700; margin: 2px 0 !important; }
+#suivi-pc .suivi-stat-value { color: var(--accent); }
+.suivi-lists { display: grid; gap: 8px; }
+.suivi-list { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.suivi-list > summary { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; font-weight: 650; list-style: none; }
+.suivi-list > summary::-webkit-details-marker { display: none; }
+.suivi-list > summary::after { content: '▸'; margin-left: auto; color: var(--muted); transition: transform .15s; }
+.suivi-list[open] > summary::after { transform: rotate(90deg); }
+.suivi-list > summary:focus-visible { outline: 3px solid var(--accent-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+.suivi-count { display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 8px; border-radius: 999px; background: var(--surface-2); font-size: 13px; }
+.suivi-list.ok .suivi-count { background: var(--success-soft); color: var(--success); }
+.suivi-list.warning .suivi-count { background: var(--warning-soft); color: var(--warning); }
+.suivi-list.danger .suivi-count { background: var(--danger-soft); color: var(--danger); }
+.suivi-list[data-count="0"] .suivi-count { background: var(--surface-2); color: var(--muted); }
+.suivi-list > p { margin: 0; padding: 0 12px 10px; }
+.suivi-items { list-style: none; margin: 0; padding: 0 12px 6px; }
+.suivi-item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.suivi-who, .suivi-what { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.suivi-item.erreur .suivi-what > span:first-child { color: var(--danger); font-weight: 600; }
+.suivi-item.attente .suivi-what > span:first-child { color: var(--warning); }
+
+.restore-step { margin: 4px 0 6px; font-size: 14px; }
+.restore-consequences { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 4px; }
+
+@media (max-width: 700px) {
+  .suivi-stats { grid-template-columns: 1fr; }
+  .suivi-item { grid-template-columns: 1fr; gap: 2px; }
+  .pending-item { grid-template-columns: auto minmax(0, 1fr); }
+  .pending-item .pending-open { grid-column: 2; justify-self: start; }
+}

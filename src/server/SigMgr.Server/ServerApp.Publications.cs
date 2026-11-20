@@ -101,5 +101,56 @@ public static partial class ServerApp
             store.BuildGatewayKit(version) is { } kit
                 ? Results.File(kit, "application/zip", "sigmgr-kit-passerelle-v" + version.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".zip")
                 : Results.NotFound());
+
+        // Chantier R3 (refonte) : suivi d'un envoi, en lecture seule. Personnes ciblées (et non seulement des adresses) et,
+        // pour chaque PC qui a confirmé cet envoi (ou un plus récent), l'heure de cette confirmation d'après ses comptes rendus.
+        api.MapGet("/publications/{version:long}/suivi", (long version, WorkspaceStore store) =>
+            store.PublishedAssignments(version) is { } assignments
+                ? Results.Ok(EnvoiSuivi(store, version, assignments))
+                : Results.NotFound(new { Message = "Cet envoi n'existe pas." }));
+    }
+
+    /// <summary>Heure à laquelle un PC a confirmé un envoi ; <c>AtMost</c> : historique tronqué, confirmation au plus tard à cette heure.</summary>
+    public sealed record EnvoiConfirmation(DateTimeOffset AtUtc, bool AtMost);
+
+    /// <summary>Suivi d'un envoi : personnes ciblées (distinctes des PC), adresses, confirmations des PC.</summary>
+    public sealed record EnvoiSuiviResponse(long Version, int Persons, int PersonsWithSignature, int Addresses, int AddressesWithSignature,
+        IReadOnlyDictionary<string, EnvoiConfirmation> Confirmations);
+
+    /// <summary>Nombre de comptes rendus gardés par PC (WorkspaceStore.Agents.cs) : au-delà, l'historique est tronqué.</summary>
+    private const int AgentHistoryKept = 10;
+
+    private static EnvoiSuiviResponse EnvoiSuivi(WorkspaceStore store, long version, IReadOnlyList<PublishedAssignment> assignments)
+    {
+        var confirmations = new Dictionary<string, EnvoiConfirmation>(StringComparer.Ordinal);
+        foreach (AgentRecord agent in store.GetAgents().Where(a => a.AppliedVersion >= version))
+        {
+            // Comptes rendus du plus récent au plus ancien : la confirmation est le plus ancien de ceux qui suivent, sans
+            // interruption, la version demandée (ou une plus récente).
+            DateTimeOffset? at = null;
+            bool reachedOlder = false;
+            foreach (AgentHistoryEntry entry in agent.History)
+            {
+                if (entry.AppliedVersion < version)
+                {
+                    reachedOlder = true;
+                    break;
+                }
+
+                at = entry.FirstUtc;
+            }
+
+            if (at is { } when)
+            {
+                confirmations[agent.AgentId] = new EnvoiConfirmation(when, !reachedOlder && agent.History.Count >= AgentHistoryKept);
+            }
+        }
+
+        return new EnvoiSuiviResponse(version,
+            assignments.Select(a => a.PersonId).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+            assignments.Where(Signs).Select(a => a.PersonId).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+            assignments.Count,
+            assignments.Count(Signs),
+            confirmations);
     }
 }
