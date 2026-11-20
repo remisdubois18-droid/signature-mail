@@ -42,7 +42,11 @@ export async function coverageFor(rules, index, date, limit = 300) {
   return r.data.find((c) => c.index === index) || { error: 'Calcul impossible pour l\'instant.' };
 }
 
+// Au-delà de ce nombre de personnes, l'écart est résumé et la liste des noms repliée (en deçà : les noms sont l'explication).
+const GAP_SHOWN = 5;
+
 // c : couverture de l'affectation ; rule : brouillon ; dateLabel : « aujourd'hui », « le 1er mars (premier jour) ».
+// Ordre de lecture : combien la recevront, sur combien de personnes visées, qui ne la recevra pas et pourquoi (nom par nom).
 export function gapView(c, rule, { dateLabel, signature, savedId, date } = {}) {
   if (c.error) return h('p', { class: 'warning-box', text: c.error });
   const applied = c.appliedCount; const shadowed = c.shadowedCount; const excluded = c.excludedCount; const disabled = c.disabledCount;
@@ -53,11 +57,11 @@ export function gapView(c, rule, { dateLabel, signature, savedId, date } = {}) {
   } else if (!c.active) {
     parts.push(h('p', { class: 'warning-box', text: 'Hors de la période à cette date : elle ne s\'applique à personne.' }));
   }
-  const who = rule.target.kind === 'All' ? 'Tout le monde' : rule.target.kind === 'Group' ? 'Groupe ' + (rule.target.value || '…') : 'Personne ou adresse visée';
-  parts.push(h('p', { class: 'check-figure', id: 'check-population' }, h('strong', { text: who + ' : ' + plural(population, 'personne', 'personnes') }), ' dans l\'annuaire.'));
   const receive = rule.action === 'NoSignature' ? 'n\'auront aucune signature' : 'recevront « ' + signature + ' »';
   const receiveOne = rule.action === 'NoSignature' ? 'n\'aura aucune signature' : 'recevra « ' + signature + ' »';
   parts.push(h('p', { class: 'check-figure ok', id: 'check-applied' }, h('strong', { text: String(applied) }), ' ' + (applied > 1 ? receive : receiveOne) + ' ' + dateLabel + '.'));
+  const who = rule.target.kind === 'All' ? 'Tout le monde' : rule.target.kind === 'Group' ? 'Groupe ' + (rule.target.value || '…') : 'Personne ou adresse visée';
+  parts.push(h('p', { class: 'check-figure muted', id: 'check-population' }, h('strong', { text: who + ' : ' + plural(population, 'personne', 'personnes') }), ' dans l\'annuaire.'));
 
   const gap = shadowed + excluded + disabled;
   if (gap > 0 && rule.enabled !== false && c.active) {
@@ -67,11 +71,14 @@ export function gapView(c, rule, { dateLabel, signature, savedId, date } = {}) {
       ...c.disabled.map((p) => ({ p, why: 'désactivé(e) dans l\'annuaire' + kindHint(p) })),
     ];
     const listed = reasons.length;
-    parts.push(h('div', { class: 'check-gap', id: 'check-gap' },
-      h('p', {}, h('strong', { text: plural(gap, 'personne ne la recevra pas', 'personnes ne la recevront pas') }), ' :',
-        h('span', { class: 'muted small-text', text: ' ' + [excluded ? plural(excluded, 'exception', 'exceptions') : '', shadowed ? plural(shadowed, 'servie par une affectation prioritaire', 'servies par une affectation prioritaire') : '', disabled ? plural(disabled, 'désactivée', 'désactivées') : ''].filter(Boolean).join(', ') })),
-      foldList(reasons, (r) => [personLink(r.p), h('span', { class: 'muted small-text', text: ' — ' + r.why })], { more: 'Voir toutes ces personnes' }),
-      gap > listed ? h('p', { class: 'muted small-text', text: '… et ' + (gap - listed) + ' autres (liste limitée).' }) : null));
+    const names = foldList(reasons, (r) => [personLink(r.p), h('span', { class: 'muted small-text', text: ' — ' + r.why })], { more: 'Voir toutes ces personnes' });
+    const more = gap > listed ? h('p', { class: 'muted small-text', text: '… et ' + (gap - listed) + ' autres (liste limitée).' }) : null;
+    const head = h('strong', { text: plural(gap, 'personne ne la recevra pas', 'personnes ne la recevront pas') });
+    parts.push(gap <= GAP_SHOWN
+      ? h('div', { class: 'check-gap', id: 'check-gap' }, h('p', {}, head, ' :'), names, more)
+      : h('div', { class: 'check-gap', id: 'check-gap' },
+        h('p', {}, head, h('span', { class: 'muted small-text', text: ' : ' + [excluded ? plural(excluded, 'exception', 'exceptions') : '', shadowed ? plural(shadowed, 'servie par une affectation prioritaire', 'servies par une affectation prioritaire') : '', disabled ? plural(disabled, 'désactivée', 'désactivées') : ''].filter(Boolean).join(', ') + '.' })),
+        h('details', { class: 'check-details' }, h('summary', { text: 'Voir ces personnes et pourquoi' }), names, more)));
   }
   const mailboxes = c.applied.filter((p) => p.kind === 'SharedMailbox');
   if (mailboxes.length && rule.action !== 'NoSignature') {
@@ -95,19 +102,26 @@ export async function compareRules(before, after, limit = 300) {
   return r.data;
 }
 
-export function changesView(result, { empty = 'Personne ne change de signature.', title } = {}) {
+// fold : le nombre seul, la liste nominative repliée (formulaire) ; sinon la liste est visible (bilan avant de valider).
+// lead : début de phrase avant le nombre (« Avec ces modifications : »).
+export function changesView(result, { empty = 'Personne ne change de signature.', title, fold = false, lead = '' } = {}) {
   if (!result) return h('p', { class: 'muted', text: 'Calcul en cours…' });
   if (result.error) return h('p', { class: 'warning-box', text: result.error });
-  if (!result.count) return h('p', { class: 'ok-box', text: empty });
+  if (!result.count) return h('p', { class: fold ? 'muted small-text' : 'ok-text', text: empty });
   const today = isoToday();
-  return h('div', { class: 'stack check-changes' },
-    h('p', {}, h('strong', { text: title ? title(result.count) : plural(result.count, 'personne change de signature', 'personnes changent de signature') }), result.count > result.people.length ? ' (liste limitée aux ' + result.people.length + ' premières)' : ''),
-    foldList(result.people, (p) => [
-      personLink(p), ' : ',
-      h('span', { class: 'sig-before', text: '« ' + p.before.signature + ' »' }), ' → ',
-      h('span', { class: 'sig-after', text: '« ' + p.after.signature + ' »' }),
-      h('span', { class: 'muted small-text', text: (p.date === today ? ' dès aujourd\'hui' : ' à partir du ' + dayTextAuto(p.date)) + (p.after.rule ? ' — affectation « ' + p.after.rule + ' »' : '') }),
-    ], { className: 'check-list changes-list', more: 'Voir toutes les personnes' }));
+  const heading = [
+    lead || null,
+    h('strong', { text: title ? title(result.count) : plural(result.count, 'personne change de signature', 'personnes changent de signature') }),
+    result.count > result.people.length ? ' (liste limitée aux ' + result.people.length + ' premières)' : null,
+  ];
+  const list = foldList(result.people, (p) => [
+    personLink(p), ' : ',
+    h('span', { class: 'sig-before', text: '« ' + p.before.signature + ' »' }), ' → ',
+    h('span', { class: 'sig-after', text: '« ' + p.after.signature + ' »' }),
+    h('span', { class: 'muted small-text', text: (p.date === today ? ' dès aujourd\'hui' : ' à partir du ' + dayTextAuto(p.date)) + (p.after.rule ? ' — affectation « ' + p.after.rule + ' »' : '') }),
+  ], { className: 'check-list changes-list', more: 'Voir toutes les personnes' });
+  if (fold) return h('details', { class: 'check-details check-changes' }, h('summary', {}, heading), list);
+  return h('div', { class: 'stack check-changes' }, h('p', {}, heading), list);
 }
 
 // ---------- campagne : trois dates ----------
@@ -118,8 +132,8 @@ export async function timelineFor(rules, index, dates) {
   return r.data;
 }
 
-// dates : [{ date, label }] ; signature : nom de la signature de l'affectation vérifiée.
-export function timelineView(t, dates, { signature } = {}) {
+// dates : [{ date, label }]. Bilan par date (la case de l'affectation vérifiée est surlignée), verdict, détail replié.
+export function timelineView(t, dates) {
   if (t.error) return h('p', { class: 'warning-box', text: t.error });
   // Bilan par date (lisible d'un coup d'œil), puis détail par personne à la demande.
   const summary = h('ol', { class: 'timeline-days', id: 'timeline-days' }, t.dates.map((d, i) => h('li', { class: 'timeline-day' + (dates[i].kind === 'first' ? ' first' : '') },
@@ -135,18 +149,16 @@ export function timelineView(t, dates, { signature } = {}) {
   const after = dates.findIndex((d) => d.kind === 'after');
   if (before >= 0 && after >= 0) {
     const different = t.people.filter((p) => p.cells[before].signature !== p.cells[after].signature);
+    // Tout va bien : une simple ligne verte (la classe ok-box reste pour les parcours existants, affichée comme une ligne).
     verdict = different.length === 0
-      ? h('p', { class: 'ok-box', id: 'timeline-verdict', text: 'Le lendemain de la fin, chacun retrouve la signature qu\'il avait la veille du début : la signature habituelle revient toute seule, sans republier.' })
+      ? h('p', { class: 'ok-box ok-line', id: 'timeline-verdict', text: '✓ Le lendemain de la fin, chacun retrouve sa signature d\'avant : la signature habituelle revient toute seule, sans republier.' })
       : h('p', { class: 'warning-box', id: 'timeline-verdict', text: plural(different.length, 'personne n\'aura pas', 'personnes n\'auront pas') + ' la même signature le lendemain de la fin que la veille du début (une autre affectation change entre-temps) : ' + different.slice(0, 5).map((p) => p.name).join(', ') + (different.length > 5 ? '…' : '') + '.' });
   }
-  const during = dates.findIndex((d) => d.kind === 'first');
-  const campaignCount = during >= 0 ? t.people.filter((p) => p.cells[during].byThisRule).length : 0;
   return h('div', { class: 'stack timeline' },
-    during >= 0 ? h('p', { class: 'small-text' }, 'Le premier jour, ', h('strong', { text: plural(campaignCount, 'personne reçoit', 'personnes reçoivent') }), ' « ' + signature + ' » (case surlignée).') : null,
     summary,
     verdict,
     h('details', { class: 'check-details timeline-detail' }, h('summary', { text: 'Détail par personne (' + t.total + ')' }),
       h('div', { class: 'table-wrap timeline-wrap' }, h('table', { class: 'timeline-table' }, h('thead', {}, head), h('tbody', {}, rows))),
-      t.total > t.people.length ? h('p', { class: 'muted small-text', text: 'Tableau limité aux ' + t.people.length + ' premières personnes ; le bilan compte tout le monde.' }) : null),
-    t.disabled ? h('p', { class: 'muted small-text', text: plural(t.disabled, 'personne désactivée dans l\'annuaire n\'est pas comptée', 'personnes désactivées dans l\'annuaire ne sont pas comptées') + ' (aucune signature).' }) : null);
+      t.total > t.people.length ? h('p', { class: 'muted small-text', text: 'Tableau limité aux ' + t.people.length + ' premières personnes ; le bilan compte tout le monde.' }) : null,
+      t.disabled ? h('p', { class: 'muted small-text', text: plural(t.disabled, 'personne désactivée dans l\'annuaire n\'est pas comptée', 'personnes désactivées dans l\'annuaire ne sont pas comptées') + ' (aucune signature).' }) : null));
 }

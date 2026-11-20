@@ -1,15 +1,17 @@
 // ---------- vue : affectations (qui reçoit quelle signature, et quand) ----------
-// Au repos : une liste lisible, une ligne = une phrase. L'ordre de la liste EST la priorité (la première affectation qui
-// concerne une personne décide) : changer l'ordre montre d'abord qui change de signature, puis se valide explicitement.
-// Créer / modifier : formulaire guidé (signature, population, période, exceptions, nom et priorité) avec vérification
-// calculée par la console sur le brouillon (écart population / bénéficiaires, campagne à trois dates, qui change).
-// Les règles métier ne changent pas : ordre d'évaluation, dates incluses, exceptions, verrouillage (voir docs/chantiers/ux-affectations.md).
+// Au repos : une liste lisible, une ligne = une phrase + le nombre de bénéficiaires + « Modifier » + « ⋯ ». L'ordre de la
+// liste EST la priorité (la première affectation qui concerne une personne décide) : poignées et flèches n'apparaissent
+// qu'en mode « Changer l'ordre », qui montre qui change de signature avant de valider.
+// Créer / modifier : formulaire guidé (signature, population, période, exceptions, nom ; priorité et verrouillage dans
+// « Réglages avancés ») avec vérification calculée par la console sur le brouillon (résumé d'abord, listes de noms repliées).
+// Les règles métier ne changent pas : ordre d'évaluation, dates incluses, exceptions, verrouillage (voir docs/chantiers/ux-affectations.md
+// et docs/chantiers/simple-affectations.md).
 import {
   state, h, api, icon, notify, issuesList, personName, refreshStatus, debounce, isoToday,
-  setLeaveGuard, contextLink, goWithReturn, confirmDialog, badge, emptyState,
+  setLeaveGuard, contextLink, goWithReturn, confirmDialog, badge, emptyState, pageHeader, helpTip,
 } from './core.js';
 import {
-  sentence, stateOf, STATE_LABELS, plural, ruleLabel, templateName, autoName, personByKey, addDays, dayTextAuto, subjectText,
+  sentence, stateOf, STATE_LABELS, plural, ruleLabel, templateName, autoName, personByKey, addDays, dayTextAuto,
 } from './ui-affectations-text.js';
 import { picker, fold } from './ui-affectations-picker.js';
 import { renumbered, coverageFor, gapView, compareRules, changesView, timelineFor, timelineView } from './ui-affectations-checks.js';
@@ -59,35 +61,61 @@ async function renderList(main, params) {
   let order = saved.slice();
   let summary = new Map(); // affectation (objet) → bilan
   let impact = null;
+  let ordering = false; // mode « Changer l'ordre » : poignées et flèches visibles
   const today = isoToday();
   const recent = params.get('enregistree');
   const live = h('div', { class: 'sr-only', 'aria-live': 'polite', id: 'rules-live' });
   const list = h('ol', { class: 'assign-list', id: 'assign-list', 'aria-label': 'Affectations, de la plus prioritaire à la moins prioritaire' });
   const orderPanel = h('section', { class: 'card stack order-panel', id: 'order-panel', hidden: true, 'aria-labelledby': 'order-title', tabindex: '-1' });
   const issuesBox = h('div', { id: 'rules-issues' });
+  const orderButton = h('button', { type: 'button', id: 'order-mode', text: 'Changer l\'ordre', onclick: () => startOrdering() });
+  const newLink = h('a', { class: 'btn-link primary', id: 'rule-new', href: '#/rules?nouvelle=1' }, icon('plus'), h('span', { text: 'Nouvelle affectation' }));
   let dragged = null;
 
   const pendingOrder = () => order.length !== saved.length || order.some((r, i) => r !== saved[i]);
 
   setLeaveGuard(() => (pendingOrder() ? 'Le nouvel ordre des affectations n\'est pas enregistré.' : null), { save: () => validateOrder() });
 
-  // ---------- ordre (priorité) ----------
+  // ---------- mode « Changer l'ordre » ----------
 
+  function startOrdering() {
+    ordering = true;
+    draw();
+    drawOrderPanel();
+    orderPanel.focus();
+  }
+
+  function stopOrdering() {
+    ordering = false;
+    order = saved.slice();
+    impact = null;
+    draw();
+    drawOrderPanel();
+    refreshSummary();
+    orderButton.focus();
+  }
+
+  // focus : 'handle' (clavier sur la poignée), 'up' / 'down' (boutons) ou rien (glisser).
   function move(from, to, focus) {
     if (to < 0 || to >= order.length || from === to) return;
     const [rule] = order.splice(from, 1);
     order.splice(to, 0, rule);
     draw();
     live.textContent = '« ' + ruleLabel(rule) + ' » : priorité ' + (to + 1) + ' sur ' + order.length + '. Nouvel ordre non enregistré.';
-    if (focus) { const handle = list.querySelectorAll('.drag-handle')[to]; if (handle) handle.focus(); }
+    const li = list.children[to];
+    if (li && focus) {
+      const wanted = focus === 'handle' ? li.querySelector('.drag-handle') : li.querySelector('.move-' + focus);
+      const target = wanted && !wanted.disabled ? wanted : li.querySelector('.drag-handle');
+      if (target) target.focus();
+    }
     orderChanged();
   }
 
   const orderChanged = debounce(async () => {
     refreshSummary();
-    if (!pendingOrder()) { impact = null; drawOrderPanel(); return; }
     impact = null;
     drawOrderPanel();
+    if (!pendingOrder()) return;
     const snapshot = order.slice();
     const result = await compareRules(saved, order);
     if (snapshot.some((r, i) => r !== order[i])) return; // l'ordre a encore changé
@@ -97,15 +125,26 @@ async function renderList(main, params) {
 
   function drawOrderPanel() {
     const pending = pendingOrder();
-    orderPanel.hidden = !pending;
-    if (!pending) { orderPanel.replaceChildren(); document.body.dataset.unsaved && delete document.body.dataset.unsaved; return; }
-    document.body.dataset.unsaved = '1';
+    orderPanel.hidden = !ordering;
+    orderPanel.classList.toggle('pending', pending);
+    orderButton.hidden = ordering || order.length < 2;
+    list.classList.toggle('ordering', ordering);
+    if (pending) document.body.dataset.unsaved = '1'; else delete document.body.dataset.unsaved;
+    if (!ordering) { orderPanel.replaceChildren(); return; }
+    if (!pending) {
+      orderPanel.replaceChildren(
+        h('h2', { id: 'order-title', text: 'Changer l\'ordre' }),
+        h('p', { class: 'small-text', text: 'Faites glisser ⠿ ou utilisez ↑ ↓. La plus haute décide.' }),
+        h('div', { class: 'row' }, h('button', { type: 'button', id: 'order-done', text: 'Terminer', onclick: stopOrdering })));
+      return;
+    }
     const validate = h('button', { type: 'button', class: 'primary', id: 'order-validate', text: 'Valider le nouvel ordre', disabled: !impact || Boolean(impact.error) || undefined, onclick: () => validateOrder() });
     orderPanel.replaceChildren(
-      h('h2', { id: 'order-title', text: 'Nouvel ordre de priorité, pas encore enregistré' }),
-      h('p', { class: 'small-text', text: 'Vérifiez qui change de signature avec ce nouvel ordre (aujourd\'hui et pendant les campagnes programmées), puis validez. Rien n\'est envoyé aux postes avant la publication.' }),
+      h('h2', { id: 'order-title', text: 'Nouvel ordre, pas encore enregistré' }),
       changesView(impact, { empty: 'Personne ne change de signature avec ce nouvel ordre.', title: (n) => plural(n, 'personne changera de signature', 'personnes changeront de signature') }),
-      h('div', { class: 'row' }, h('button', { type: 'button', text: 'Annuler', id: 'order-cancel', onclick: () => { order = saved.slice(); impact = null; draw(); drawOrderPanel(); refreshSummary(); live.textContent = 'Ordre d\'origine rétabli.'; } }), validate));
+      h('div', { class: 'row' },
+        h('button', { type: 'button', text: 'Annuler', id: 'order-cancel', onclick: () => { stopOrdering(); live.textContent = 'Ordre d\'origine rétabli.'; } }),
+        validate));
   }
 
   async function validateOrder() {
@@ -119,17 +158,19 @@ async function renderList(main, params) {
     saved = sorted(state.rules);
     order = saved.slice();
     impact = null;
+    ordering = false;
     delete document.body.dataset.unsaved;
     showIssues(r.data.issues);
     draw();
     drawOrderPanel();
     refreshSummary();
+    if (orderButton.isConnected && !orderButton.hidden) orderButton.focus({ preventScroll: true });
     notify('Nouvel ordre enregistré. Il sera appliqué aux postes à la prochaine publication.', { kind: 'success' });
     await refreshStatus();
     return { ok: true };
   }
 
-  // ---------- bilan par affectation ----------
+  // ---------- bilan par affectation (nombre de bénéficiaires) ----------
 
   const refreshSummary = debounce(async () => {
     const snapshot = order.slice();
@@ -137,52 +178,68 @@ async function renderList(main, params) {
     if (!r.ok || !Array.isArray(r.data) || snapshot.some((x, i) => x !== order[i])) return;
     summary = new Map(r.data.map((s) => [snapshot[s.index], s]));
     list.querySelectorAll('.assign-row').forEach((li, i) => {
-      const old = li.querySelector('.assign-meta');
-      if (old && order[i]) old.replaceWith(meta(order[i], i));
+      const old = li.querySelector('.assign-who-cell');
+      if (old && order[i]) old.replaceWith(whoCell(order[i]));
     });
   }, 150);
 
-  function meta(rule, index) {
+  // « 42 bénéficiaires pendant la campagne » : ouvre « Qui reçoit quoi » filtré, à la date de référence.
+  function whoCell(rule) {
     const s = summary.get(rule);
+    if (!s) return h('div', { class: 'assign-who-cell' }, h('span', { class: 'muted small-text', text: 'calcul…' }));
+    if (rule.enabled === false) return h('div', { class: 'assign-who-cell' }, h('span', { class: 'muted small-text', text: 'concernerait ' + plural(s.population, 'personne', 'personnes') }));
+    const ref = s.referenceDate;
+    const href = '#/result/rule:' + encodeURIComponent(rule.id) + (ref !== today ? '?date=' + ref : '');
+    const text = rule.action === 'NoSignature' ? plural(s.applied, 'personne sans signature', 'personnes sans signature') : plural(s.applied, 'bénéficiaire', 'bénéficiaires');
+    const when = s.state === 'upcoming' ? 'pendant la campagne' : s.state === 'ended' ? 'au dernier jour' : null;
+    return h('div', { class: 'assign-who-cell' }, contextLink({
+      href, text, className: 'assign-who', attrs: { 'data-count': String(s.applied), title: 'Voir ces personnes dans « Qui reçoit quoi »' },
+      children: when ? [' ', h('span', { class: 'assign-when', text: when })] : [],
+    }));
+  }
+
+  // Ligne secondaire : état, nom, exceptions, verrouillage (sans répéter la phrase ni la priorité). Le nom n'est montré
+  // que s'il apporte quelque chose : « Direction » sous « Le groupe Direction reçoit… » serait un doublon.
+  function subLine(rule, st, isDefault, sentenceText) {
+    const label = STATE_LABELS[st];
     const items = [];
-    if (s) {
-      const ref = s.referenceDate;
-      const href = '#/result/rule:' + encodeURIComponent(rule.id) + (ref !== today ? '?date=' + ref : '');
-      let text;
-      if (rule.enabled === false) text = 'désactivée : concernerait ' + plural(s.population, 'personne', 'personnes');
-      else if (rule.action === 'NoSignature') text = plural(s.applied, 'personne sans signature', 'personnes sans signature');
-      else text = plural(s.applied, 'bénéficiaire', 'bénéficiaires');
-      if (rule.enabled !== false && s.state === 'upcoming') text += ' pendant la campagne';
-      if (rule.enabled !== false && s.state === 'ended') text += ' (dernier jour)';
-      items.push(rule.enabled === false ? h('span', { text }) : contextLink({ href, text, className: 'assign-who', attrs: { 'data-count': String(s.applied) } }));
-    } else {
-      items.push(h('span', { class: 'muted', text: 'calcul…' }));
-    }
+    const words = (t) => fold(t).split(/[^a-z0-9]+/).filter(Boolean);
+    const said = new Set(words(sentenceText));
+    const nameShown = !words(ruleLabel(rule)).every((w) => said.has(w));
+    if (nameShown) items.push(h('span', { class: 'assign-name', text: ruleLabel(rule) }));
     const exceptions = (rule.exclusions || []).length;
     if (exceptions) items.push(h('span', { text: plural(exceptions, 'exception', 'exceptions') }));
-    items.push(h('span', { text: 'Priorité ' + (index + 1) }));
     if (rule.lock === 'FillOnly') items.push(h('span', { text: 'modifiable par la personne' }));
-    return h('p', { class: 'assign-meta' }, items.map((item, i) => [i ? h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }) : null, item]).flat());
+    const pills = [
+      label ? badge(label.text, label.kind) : null,
+      isDefault ? h('span', { class: 'pill neutral', title: 'Pour toutes les personnes qu\'aucune affectation plus prioritaire ne concerne.', text: 'Par défaut' }) : null,
+    ].filter(Boolean);
+    return h('p', { class: 'assign-sub', hidden: !(pills.length || items.length) || undefined },
+      pills,
+      // Nom en doublon de la phrase : gardé dans la page (parcours, infobulle) mais pas affiché.
+      nameShown ? null : h('span', { class: 'assign-name', hidden: true, text: ruleLabel(rule) }),
+      items.map((item, i) => [i ? h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }) : null, item]).flat());
   }
 
   // ---------- lignes ----------
 
-  function orderControls(rule, index) {
+  function handleFor(rule, index) {
     const handle = h('button', {
       type: 'button', class: 'drag-handle', 'aria-label': 'Changer la priorité de « ' + ruleLabel(rule) + ' » (priorité ' + (index + 1) + ') : flèches haut et bas',
       title: 'Glisser pour changer la priorité, ou flèches haut/bas au clavier', text: '⠿',
     });
     handle.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowUp') { e.preventDefault(); move(index, index - 1, true); }
-      if (e.key === 'ArrowDown') { e.preventDefault(); move(index, index + 1, true); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); move(index, index - 1, 'handle'); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); move(index, index + 1, 'handle'); }
     });
     handle.addEventListener('pointerdown', () => { handle.closest('li').draggable = true; });
-    return h('div', { class: 'assign-order' },
-      handle,
-      h('span', { class: 'assign-priority', 'aria-hidden': 'true', text: String(index + 1) }),
-      h('span', { class: 'move-buttons' },
-        h('button', { type: 'button', class: 'small move', text: '↑', 'aria-label': 'Monter « ' + ruleLabel(rule) + ' »', disabled: index === 0 || undefined, onclick: () => move(index, index - 1) }),
-        h('button', { type: 'button', class: 'small move', text: '↓', 'aria-label': 'Descendre « ' + ruleLabel(rule) + ' »', disabled: index === order.length - 1 || undefined, onclick: () => move(index, index + 1) })));
+    return handle;
+  }
+
+  function moveButtons(rule, index) {
+    return h('span', { class: 'move-buttons' },
+      h('button', { type: 'button', class: 'small move move-up', text: '↑', 'aria-label': 'Monter « ' + ruleLabel(rule) + ' »', disabled: index === 0 || undefined, onclick: () => move(index, index - 1, 'up') }),
+      h('button', { type: 'button', class: 'small move move-down', text: '↓', 'aria-label': 'Descendre « ' + ruleLabel(rule) + ' »', disabled: index === order.length - 1 || undefined, onclick: () => move(index, index + 1, 'down') }));
   }
 
   function attachDrag(li, index) {
@@ -194,10 +251,8 @@ async function renderList(main, params) {
   }
 
   function moreMenu(rule) {
-    const blocked = pendingOrder();
     const item = (label, onclick, danger) => h('button', {
-      type: 'button', role: 'menuitem', class: 'menu-item' + (danger ? ' danger' : ''), text: label, disabled: blocked || undefined,
-      title: blocked ? 'Validez ou annulez d\'abord le nouvel ordre.' : undefined,
+      type: 'button', role: 'menuitem', class: 'menu-item' + (danger ? ' danger' : ''), text: label,
       onclick: (e) => { e.target.closest('details').open = false; onclick(); },
     });
     const menu = h('details', { class: 'more-menu' },
@@ -212,28 +267,30 @@ async function renderList(main, params) {
 
   function row(rule, index) {
     const st = stateOf(rule, today);
-    const label = STATE_LABELS[st];
     const isDefault = rule.target.kind === 'All' && index === order.length - 1;
+    const phrase = sentence(rule);
     const li = h('li', { class: 'assign-row state-' + st + (rule.id && rule.id === recent ? ' recent' : ''), 'data-rule-id': rule.id || '' },
-      orderControls(rule, index),
-      h('div', { class: 'assign-main' },
-        h('div', { class: 'assign-title' },
-          h('span', { class: 'assign-name', text: ruleLabel(rule) }),
-          label ? badge(label.text, label.kind) : null,
-          isDefault ? badge('Par défaut', 'neutral') : null),
-        sentence(rule),
-        isDefault ? h('p', { class: 'muted small-text', text: 'Pour toutes les personnes qu\'aucune affectation plus prioritaire ne concerne.' }) : null,
-        meta(rule, index)),
-      h('div', { class: 'assign-actions' },
+      ordering ? handleFor(rule, index) : null,
+      h('span', { class: 'assign-rank', 'aria-hidden': 'true', title: 'Priorité ' + (index + 1), text: String(index + 1) }),
+      h('div', { class: 'assign-main', title: 'Affectation « ' + ruleLabel(rule) + ' »' }, phrase, subLine(rule, st, isDefault, phrase.textContent)),
+      whoCell(rule),
+      h('div', { class: 'assign-actions' }, ordering ? moveButtons(rule, index) : [
         h('a', { class: 'btn-link', href: '#/rules?regle=' + encodeURIComponent(rule.id), 'aria-label': 'Modifier « ' + ruleLabel(rule) + ' »' }, h('span', { text: 'Modifier' })),
-        moreMenu(rule)));
-    attachDrag(li, index);
+        moreMenu(rule),
+      ]));
+    if (ordering) attachDrag(li, index);
     return li;
   }
 
   function draw() {
+    newLink.hidden = !order.length;
     list.replaceChildren(...order.map(row));
-    if (!order.length) list.replaceChildren(h('li', {}, emptyState({ icon: 'rules', title: 'Aucune affectation', text: 'Créez une affectation pour dire qui reçoit quelle signature.' })));
+    if (!order.length) {
+      list.replaceChildren(h('li', {}, emptyState({
+        icon: 'rules', text: 'Aucune affectation : personne ne reçoit de signature.',
+        action: h('a', { class: 'btn-link primary', href: '#/rules?nouvelle=1' }, icon('plus'), h('span', { text: 'Nouvelle affectation' })),
+      })));
+    }
   }
 
   // ---------- actions immédiates (avec bilan) ----------
@@ -249,6 +306,7 @@ async function renderList(main, params) {
     order = saved.slice();
     showIssues(r.data.issues);
     draw();
+    drawOrderPanel();
     refreshSummary();
     notify(done, { kind: 'success' });
     await refreshStatus();
@@ -271,32 +329,34 @@ async function renderList(main, params) {
     });
   }
 
+  // « À vérifier » : seulement s'il y a un problème, au-dessus de la liste.
   function showIssues(issues) {
     const byId = new Map(saved.filter((r) => r.id).map((r) => [r.id, r]));
     const list2 = (issues || []).map((i) => ({ severity: i.severity, message: i.message, subject: i.ruleId && byId.has(i.ruleId) ? 'Affectation « ' + ruleLabel(byId.get(i.ruleId)) + ' »' : (i.ruleId ? 'Affectation ' + i.ruleId : 'Affectations') }));
-    issuesBox.replaceChildren(list2.length ? h('section', { class: 'card stack', 'aria-labelledby': 'rules-issues-title' }, h('h2', { id: 'rules-issues-title', text: 'À vérifier' }), issuesList(list2)) : '');
+    issuesBox.replaceChildren(list2.length ? h('section', { class: 'card stack rules-issues', 'aria-labelledby': 'rules-issues-title' }, h('h2', { id: 'rules-issues-title', text: 'À vérifier' }), issuesList(list2)) : '');
   }
 
   const initial = await api('GET', '/api/rules');
   showIssues(initial.data && initial.data.issues);
   draw();
+  drawOrderPanel();
   main.replaceChildren(
-    h('div', { class: 'page-head' },
-      h('div', { class: 'page-head-text' }, h('h1', { text: 'Affectations' }),
-        h('p', { class: 'muted', text: 'Qui reçoit quelle signature, et quand. Pour chaque personne, la première affectation de la liste qui la concerne décide : l\'ordre de la liste est la priorité.' })),
-      h('div', { class: 'row page-actions' }, h('a', { class: 'btn-link primary', id: 'rule-new', href: '#/rules?nouvelle=1' }, icon('plus'), h('span', { text: 'Nouvelle affectation' })))),
-    h('details', { class: 'card order-help' },
-      h('summary', { text: 'Comment la priorité fonctionne' }),
-      h('ol', { class: 'steps' },
-        h('li', { text: 'Pour chaque personne, les affectations sont lues de haut en bas.' }),
-        h('li', { text: 'La première qui la concerne (et dont elle n\'est pas exclue par une exception) décide de sa signature ; les suivantes sont ignorées pour elle.' }),
-        h('li', { text: 'Une affectation désactivée, ou une campagne en dehors de sa période (dates incluses), est sautée : la signature habituelle revient toute seule.' }),
-        h('li', { text: 'Gardez « Tout le monde » tout en bas : c\'est l\'affectation par défaut.' })),
-      h('p', { class: 'muted small-text', text: 'Pour changer la priorité : faites glisser la poignée ⠿, utilisez ↑ ↓, ou placez-vous sur la poignée et appuyez sur les flèches haut/bas. Le nouvel ordre se valide après avoir vu qui change de signature.' })),
+    pageHeader({
+      title: 'Affectations',
+      description: 'Qui reçoit quelle signature, et quand.',
+      actions: [orderButton, newLink],
+      help: [
+        'Pour chaque personne, les affectations sont lues de haut en bas : la première qui la concerne (et dont elle n\'est pas exclue par une exception) décide de sa signature. L\'ordre de la liste est donc la priorité.',
+        'Une affectation désactivée, ou une campagne en dehors de sa période (dates incluses), est sautée : la signature habituelle revient toute seule.',
+        'Gardez « Tout le monde » tout en bas : c\'est l\'affectation par défaut.',
+        'Pour changer la priorité : « Changer l\'ordre », puis faites glisser la poignée ⠿, utilisez ↑ ↓, ou placez-vous sur la poignée et appuyez sur les flèches haut/bas. Vous voyez qui change de signature avant de valider.',
+        'Rien n\'est envoyé aux postes avant la publication.',
+      ],
+    }),
+    issuesBox,
     orderPanel,
     list,
-    live,
-    issuesBox);
+    live);
   refreshSummary();
   if (recent) {
     const li = list.querySelector('[data-rule-id="' + CSS.escape(recent) + '"]');
@@ -357,18 +417,19 @@ async function renderForm(main, params) {
   const sigList = h('div', { class: 'choice-grid', role: 'radiogroup', 'aria-labelledby': 'step-sig-title', id: 'sig-choices' });
   function drawSignatures() {
     const f = sigFilter ? fold(sigFilter.value) : '';
+    // hint : infobulle (la carte reste sur une ligne).
     const choice = (value, label, hint, checked) => {
       const input = h('input', { type: 'radio', name: 'rule-signature', value, checked, id: 'sig-' + value.replace(/[^a-z0-9-]/gi, '_') });
       input.addEventListener('change', () => {
         if (value === 'none') { draft.action = 'NoSignature'; draft.templateId = null; } else { draft.action = 'ApplyTemplate'; draft.templateId = value.slice(2); }
         changed();
       });
-      return h('label', { class: 'choice' + (checked ? ' checked' : ''), for: input.id }, input, h('span', { class: 'choice-text' }, h('strong', { text: label }), hint ? h('span', { class: 'muted small-text', text: hint }) : null));
+      return h('label', { class: 'choice' + (checked ? ' checked' : '') + (value === 'none' ? ' choice-none' : ''), for: input.id, title: hint || undefined }, input, h('span', { class: 'choice-text' }, h('strong', { text: label })));
     };
     const templates = [...state.templates].sort((a, b) => a.name.localeCompare(b.name, 'fr')).filter((t) => !f || fold(t.name).includes(f));
     sigList.replaceChildren(
       ...templates.map((t) => choice('t:' + t.id, t.name, null, draft.action !== 'NoSignature' && draft.templateId === t.id)),
-      choice('none', 'Aucune signature', 'Comptes techniques, adresses d\'envoi automatique…', draft.action === 'NoSignature'));
+      choice('none', 'Aucune signature', 'Pour les comptes techniques, les adresses d\'envoi automatique…', draft.action === 'NoSignature'));
   }
   if (sigFilter) sigFilter.addEventListener('input', drawSignatures);
 
@@ -388,11 +449,8 @@ async function renderForm(main, params) {
   }
   function drawTarget() {
     const t = draft.target;
-    if (t.kind === 'All') {
-      const n = state.directory.filter((p) => p.enabled !== false).length;
-      targetBox.replaceChildren(h('p', { class: 'muted small-text', text: 'Toutes les personnes actives de l\'annuaire (' + n + '), sauf celles concernées par une affectation plus prioritaire.' }));
-      return;
-    }
+    targetBox.hidden = t.kind === 'All'; // « Tout le monde » : le nombre de personnes est dans la vérification
+    if (t.kind === 'All') { targetBox.replaceChildren(); return; }
     if (t.value) {
       let label; let hint;
       if (t.kind === 'Group') {
@@ -408,12 +466,11 @@ async function renderForm(main, params) {
       return;
     }
     const pick = t.kind === 'Group'
-      ? picker({ id: 'target-search', label: 'Groupe', placeholder: 'Rechercher un groupe (ex. Conservatoire)…', search: searchGroups, onPick: (item) => { draft.target.value = item.value; drawTarget(); changed(); focusAfterPick(); } })
+      ? picker({ id: 'target-search', label: 'Groupe', hideLabel: true, placeholder: 'Rechercher un groupe (ex. Conservatoire)…', search: searchGroups, onPick: (item) => { draft.target.value = item.value; drawTarget(); changed(); focusAfterPick(); } })
       : picker({
-        id: 'target-search', label: 'Personne ou adresse', placeholder: 'Nom ou adresse e-mail…', search: searchPeople,
+        id: 'target-search', label: 'Personne ou adresse', hideLabel: true, placeholder: 'Nom ou adresse e-mail (même hors annuaire)…', search: searchPeople,
         freeText: (q) => (looksLikeAddress(q) ? { value: q.toLowerCase(), label: 'Utiliser l\'adresse « ' + q + ' »', hint: 'adresse saisie', kind: 'User' } : null),
         onPick: (item) => { draft.target.value = item.value; drawTarget(); changed(); focusAfterPick(); },
-        help: 'Une adresse qui n\'est pas dans l\'annuaire (boîte partagée…) peut aussi être saisie en entier.',
       });
     targetBox.replaceChildren(pick, fieldError('target'));
   }
@@ -426,9 +483,9 @@ async function renderForm(main, params) {
   const untilInput = h('input', { type: 'date', id: 'rule-until', value: draft.validUntil || '' });
   fromInput.addEventListener('change', () => { draft.validFrom = fromInput.value || null; changed(); });
   untilInput.addEventListener('change', () => { draft.validUntil = untilInput.value || null; changed(); });
-  const checkDates = h('button', { type: 'button', id: 'check-dates', text: 'Vérifier 3 dates : veille, premier jour, lendemain de la fin', onclick: () => runTimeline() });
+  const checkDates = h('button', { type: 'button', id: 'check-dates', text: 'Vérifier 3 dates', title: 'Qui reçoit quoi la veille du début, le premier jour et le lendemain de la fin', onclick: () => runTimeline() });
   function drawPeriodKinds() {
-    periodKinds.replaceChildren(...[['always', 'Tout le temps'], ['period', 'Pendant une période (campagne, salon, congés…)']].map(([kind, label]) => {
+    periodKinds.replaceChildren(...[['always', 'Tout le temps'], ['period', 'Pendant une période']].map(([kind, label]) => {
       const input = h('input', { type: 'radio', name: 'rule-period-kind', value: kind, id: 'period-' + kind, checked: (kind === 'period') === periodMode });
       input.addEventListener('change', () => {
         periodMode = kind === 'period';
@@ -440,14 +497,14 @@ async function renderForm(main, params) {
     }));
   }
   function drawPeriod() {
-    if (!periodMode) { periodBox.replaceChildren(h('p', { class: 'muted small-text', text: 'L\'affectation s\'applique tant qu\'elle est active.' })); return; }
+    periodBox.hidden = !periodMode;
+    if (!periodMode) { periodBox.replaceChildren(); return; }
     periodBox.replaceChildren(
       h('div', { class: 'row period-fields' },
         h('div', { class: 'field' }, h('label', { for: 'rule-from', text: 'Premier jour (inclus)' }), fromInput),
-        h('div', { class: 'field' }, h('label', { for: 'rule-until', text: 'Dernier jour (inclus)' }), untilInput)),
+        h('div', { class: 'field' }, h('label', { for: 'rule-until', text: 'Dernier jour (inclus)' }), untilInput),
+        h('div', { class: 'field period-check' }, checkDates)),
       fieldError('period'),
-      h('p', { class: 'field-help', text: 'La signature habituelle revient toute seule le lendemain du dernier jour, sans republier. Laissez un jour vide pour « à partir du » ou « jusqu\'au ».' }),
-      h('div', { class: 'row' }, checkDates),
       timelineBox);
   }
 
@@ -461,7 +518,7 @@ async function renderForm(main, params) {
     if (until) dates.push({ date: addDays(until, 1), label: 'Lendemain de la fin', kind: 'after' });
     timelineBox.replaceChildren(h('p', { class: 'muted', text: 'Vérification en cours…' }));
     const t = await timelineFor(fullList(), position, dates.map((d) => d.date));
-    timelineBox.replaceChildren(h('h4', { tabindex: '-1', id: 'timeline-title', text: 'Qui reçoit quoi à ces dates (' + subjectText(draft.target).toLowerCase() + ')' }), timelineView(t, dates, { signature: draft.action === 'NoSignature' ? 'aucune signature' : templateName(draft.templateId) }));
+    timelineBox.replaceChildren(h('h3', { class: 'small-title', tabindex: '-1', id: 'timeline-title', text: 'Qui reçoit quoi à ces dates' }), timelineView(t, dates));
     const title = timelineBox.querySelector('#timeline-title');
     if (title) title.focus();
   }
@@ -476,9 +533,9 @@ async function renderForm(main, params) {
         return h('li', { class: 'chip-static' }, h('span', { text }),
           h('button', { type: 'button', class: 'chip-remove', 'aria-label': 'Retirer l\'exception ' + text, text: '✕', onclick: () => { draft.exclusions.splice(i, 1); drawExceptions(); changed(); const inp = exceptionsBox.querySelector('input'); if (inp) inp.focus(); } }));
       }))
-      : h('p', { class: 'muted small-text', text: 'Aucune exception.' });
+      : null;
     const pick = picker({
-      id: 'exclusion-search', label: 'Exclure une personne, une adresse ou un groupe', placeholder: 'Nom, adresse ou groupe…',
+      id: 'exclusion-search', label: 'Exclure une personne, une adresse ou un groupe', hideLabel: true, placeholder: 'Exclure une personne, une adresse ou un groupe…',
       search: (q) => [...searchGroups(q).map((g) => ({ ...g, label: 'Groupe ' + g.label })), ...searchPeople(q)],
       freeText: (q) => (looksLikeAddress(q) ? { value: q.toLowerCase(), label: 'Exclure l\'adresse « ' + q + ' »', hint: 'adresse saisie', kind: 'User' } : null),
       onPick: (item) => {
@@ -488,12 +545,11 @@ async function renderForm(main, params) {
         changed();
         const inp = exceptionsBox.querySelector('input'); if (inp) inp.focus();
       },
-      help: 'Une personne exclue n\'est pas concernée par cette affectation : c\'est l\'affectation suivante de la liste qui décide pour elle.',
     });
-    exceptionsBox.replaceChildren(chips, pick);
+    exceptionsBox.replaceChildren(...[chips, pick].filter(Boolean));
   }
 
-  // ---------- étape 5 : nom, priorité, avancé ----------
+  // ---------- étape 5 : nom ; réglages avancés (priorité, verrouillage, active) ----------
   const nameInput = h('input', { type: 'text', id: 'rule-name', maxlength: '200', value: draft.name || '' });
   nameInput.addEventListener('input', () => { nameTouched = true; draft.name = nameInput.value; changed(); });
   const positionSelect = h('select', { id: 'rule-position' });
@@ -514,6 +570,11 @@ async function renderForm(main, params) {
   }
   const enabledInput = h('input', { type: 'checkbox', id: 'rule-enabled', checked: draft.enabled !== false });
   enabledInput.addEventListener('change', () => { draft.enabled = enabledInput.checked; changed(); });
+  // Résumé des réglages avancés, lisible sans les déplier : « priorité 2, imposée ».
+  const advancedSummary = h('span', { class: 'advanced-values' });
+  const drawAdvancedSummary = () => {
+    advancedSummary.textContent = ' : priorité ' + (position + 1) + ', ' + ((draft.lock || 'Enforced') === 'Enforced' ? 'imposée' : 'modifiable par la personne') + (draft.enabled === false ? ', désactivée' : '');
+  };
 
   // ---------- validation ----------
   function validate() {
@@ -566,18 +627,23 @@ async function renderForm(main, params) {
     coverageBox.replaceChildren(h('p', { class: 'muted', text: 'Calcul en cours…' }));
     const ref = referenceDate();
     const list = fullList();
-    const [c, diff] = await Promise.all([coverageFor(list, position, ref.date), compareRules(saved, list)]);
+    // « Ce qui change » : seulement pour une nouvelle affectation ou une saisie modifiée (sinon rien ne change).
+    const showChanges = !original || dirty();
+    const [c, diff] = await Promise.all([coverageFor(list, position, ref.date), showChanges ? compareRules(saved, list) : null]);
     if (token !== verifyToken) return;
     coverageBox.replaceChildren(gapView(c, draft, { dateLabel: ref.label, signature: templateName(draft.templateId), savedId: original && !dirty() ? original.id : null, date: ref.date }));
-    changesBox.replaceChildren(
-      h('h3', { text: original ? 'Ce qui change par rapport à l\'affectation enregistrée' : 'Ce qui change avec cette nouvelle affectation' }),
-      changesView(diff, { empty: original ? 'Aucune personne ne change de signature avec ces modifications.' : 'Aucune personne ne change de signature (une affectation plus prioritaire les concerne déjà toutes ?).' }));
+    changesBox.replaceChildren(showChanges ? changesView(diff, {
+      fold: true,
+      lead: original ? 'Avec ces modifications : ' : 'Avec cette affectation : ',
+      empty: original ? 'Avec ces modifications, personne ne change de signature.' : 'Personne ne change de signature (une affectation plus prioritaire les concerne déjà toutes ?).',
+    }) : '');
   }, 350);
 
   function changed() {
     if (!nameTouched) { draft.name = autoName(draft); nameInput.value = draft.name; }
     sentenceBox.replaceChildren(sentence(draft, { className: 'assign-sentence big' }));
     drawTemplateLink();
+    drawAdvancedSummary();
     sigList.querySelectorAll('.choice').forEach((label) => label.classList.toggle('checked', label.querySelector('input').checked));
     const problems = validate();
     if (problemsBox.childElementCount) showProblems(problems, false);
@@ -650,10 +716,9 @@ async function renderForm(main, params) {
     location.hash = '#/rules';
   }
 
-  // ---------- mise en page ----------
-  const step = (id, number, title, help, ...content) => h('section', { class: 'card stack form-step', id, 'aria-labelledby': id + '-title', tabindex: '-1' },
+  // ---------- mise en page : une seule carte, cinq étapes compactes ----------
+  const step = (id, number, title, ...content) => h('section', { class: 'stack form-step', id, 'aria-labelledby': id + '-title', tabindex: '-1' },
     h('h2', { id: id + '-title' }, h('span', { class: 'step-number', 'aria-hidden': 'true', text: String(number) }), h('span', { text: title })),
-    help ? h('p', { class: 'muted small-text', text: help }) : null,
     ...content);
 
   drawSignatures();
@@ -669,24 +734,30 @@ async function renderForm(main, params) {
   main.replaceChildren(
     h('div', { class: 'page-head' },
       h('div', { class: 'page-head-text' }, h('a', { href: '#/rules', class: 'back-link-inline', text: '← Toutes les affectations' }), h('h1', { text: title }),
-        h('p', { class: 'muted', text: 'Choisissez la signature, la population et, si besoin, une période. La vérification à droite est calculée sur votre saisie, avant tout enregistrement.' }))),
+        helpTip([
+          'La vérification (à droite, ou sous le formulaire sur tablette) est calculée sur votre saisie : rien n\'est enregistré avant « Enregistrer », rien n\'est envoyé aux postes avant la publication.',
+          'Période : le premier et le dernier jour sont inclus. La signature habituelle revient toute seule le lendemain du dernier jour, sans republier. Laissez un jour vide pour « à partir du » ou « jusqu\'au ». « Vérifier 3 dates » montre qui reçoit quoi la veille du début, le premier jour et le lendemain de la fin.',
+          'Exceptions : une personne exclue n\'est pas concernée par cette affectation ; c\'est l\'affectation suivante de la liste qui décide pour elle.',
+          'Priorité (dans « Réglages avancés ») : si une personne est concernée par plusieurs affectations, c\'est la plus haute dans la liste qui décide.',
+        ]))),
     errorBox,
     h('div', { class: 'rule-form-layout' },
-      h('div', { class: 'stack rule-form-steps' },
-        step('step-sig', 1, 'Quelle signature ?', null, sigFilter, sigList, fieldError('signature'), templateLink),
-        step('step-who', 2, 'Pour qui ?', null, targetKinds, targetBox),
-        step('step-when', 3, 'Quand ?', null, periodKinds, periodBox),
-        step('step-except', 4, 'Exceptions (facultatif)', null, exceptionsBox),
-        step('step-name', 5, 'Nom et priorité', null,
-          h('div', { class: 'field' }, h('label', { for: 'rule-name', text: 'Nom de l\'affectation' }), nameInput, fieldError('name'), h('p', { class: 'field-help', text: 'Proposé automatiquement ; vous pouvez le changer.' })),
-          h('div', { class: 'field' }, h('label', { for: 'rule-position', text: 'Priorité (place dans la liste)' }), positionSelect,
-            h('p', { class: 'field-help', text: 'Si une personne est concernée par plusieurs affectations, c\'est la plus prioritaire (la plus haute dans la liste) qui décide.' })),
-          h('details', { class: 'advanced' }, h('summary', { text: 'Réglages avancés' }),
-            h('div', { class: 'stack' }, h('h3', { class: 'small-title', text: 'Verrouillage' }), lockBox,
-              h('label', { class: 'checkbox-row', for: 'rule-enabled' }, enabledInput, h('span', { text: 'Affectation active (décochez pour la mettre de côté sans la supprimer)' }))))),
+      h('div', { class: 'stack rule-form-main' },
+        h('div', { class: 'card rule-form-steps' },
+          step('step-sig', 1, 'Quelle signature ?', sigFilter, sigList, fieldError('signature'), templateLink),
+          step('step-who', 2, 'Pour qui ?', targetKinds, targetBox),
+          step('step-when', 3, 'Quand ?', periodKinds, periodBox),
+          step('step-except', 4, 'Exceptions (facultatif)', exceptionsBox),
+          step('step-name', 5, 'Nom',
+            h('div', { class: 'field' }, h('label', { for: 'rule-name', class: 'sr-only', text: 'Nom de l\'affectation' }), nameInput, fieldError('name')),
+            h('details', { class: 'advanced' }, h('summary', {}, h('span', { text: 'Réglages avancés' }), advancedSummary),
+              h('div', { class: 'stack advanced-body' },
+                h('div', { class: 'field' }, h('label', { for: 'rule-position', text: 'Priorité (place dans la liste)' }), positionSelect),
+                h('h3', { class: 'small-title', text: 'Verrouillage' }), lockBox,
+                h('label', { class: 'checkbox-row', for: 'rule-enabled' }, enabledInput, h('span', { text: 'Affectation active (décochez pour la mettre de côté sans la supprimer)' })))))),
         h('div', { class: 'row form-actions' },
+          original ? h('button', { type: 'button', class: 'ghost form-delete', id: 'rule-delete', text: 'Supprimer cette affectation', onclick: removeFromForm }) : null,
           h('a', { class: 'btn-link', href: '#/rules', text: 'Annuler' }),
-          original ? h('button', { type: 'button', class: 'danger', text: 'Supprimer cette affectation', onclick: removeFromForm }) : null,
           saveButton)),
       h('aside', { class: 'card stack rule-check', 'aria-labelledby': 'check-title' },
         h('h2', { id: 'check-title', text: 'Vérification' }),

@@ -51,7 +51,10 @@ const fail = (message) => { throw new Error(message); };
   await page.click('#rule-save');
   await page.waitForSelector('#assign-list .assign-row.recent');
 
-  // Ordre au clavier : « Équipe commerciale » remonte d'un cran (poignée + flèche haut), puis validation après bilan.
+  // Ordre au clavier : mode « Changer l'ordre », « Équipe commerciale » remonte d'un cran (poignée + flèche haut),
+  // puis validation après bilan.
+  if (await page.locator('#assign-list .drag-handle').count()) fail('Poignées visibles hors du mode « Changer l\'ordre »');
+  await page.click('#order-mode');
   await (await row('Équipe commerciale')).locator('.drag-handle').focus();
   await page.keyboard.press('ArrowUp');
   await page.waitForSelector('#rules-live:has-text("priorité 2")');
@@ -94,15 +97,26 @@ const fail = (message) => { throw new Error(message); };
   await page.waitForSelector('#result-search');
   await page.fill('#result-search', 'bruno');
   await page.waitForSelector('#result-count:has-text("1 adresse(s) sur")');
-  // Pourquoi : David passe à la règle par défaut à cause de l'exception.
+  // Pourquoi (replié) : David passe à la règle par défaut à cause de l'exception.
   await page.fill('#result-search', 'david');
-  await page.locator('tbody tr:not([hidden])').first().click();
+  await page.waitForSelector('#result-count:has-text("1 adresse(s) sur")');
+  await page.locator('tbody tr:not([hidden])').first().focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#result-detail h2:has-text("David Nguyen")');
+  await page.click('#result-why summary');
   await page.waitForSelector('#result-why >> text=David Nguyen reçoit la signature « Signature classique »');
   await page.waitForSelector('#result-why .why-step.excluded:has-text("une exception l\'exclut")');
   await page.screenshot({ path: shots + '/qui-recoit-quoi-pourquoi.png', fullPage: true });
-  // Filtre « Aucune signature » et export correspondant.
+  // Filtre « Aucune signature » (panneau « Filtres ») et export correspondant.
   await page.fill('#result-search', '');
+  await page.click('#result-filters-toggle');
   await page.selectOption('#result-template', 'none');
+  await page.waitForSelector('#result-active >> text=Aucune signature');
+  // Échap referme le panneau ; le filtre reste visible en puce.
+  await page.focus('#result-template');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#result-filters', { state: 'hidden' });
+  if (!(await page.evaluate(() => document.activeElement && document.activeElement.id === 'result-filters-toggle'))) fail('Échap : le focus doit revenir sur « Filtres »');
   const visible = await page.$$eval('tbody tr:not([hidden])', (rows) => rows.map((r) => r.innerText));
   if (visible.length !== 1 || !visible[0].includes('noreply@exemple.fr')) fail('Filtre « Aucune signature » : ' + visible);
   const href = await page.getAttribute('#result-export', 'href');
@@ -113,8 +127,9 @@ const fail = (message) => { throw new Error(message); };
   if (!csv.includes('noreply@exemple.fr') || csv.includes('alice.martin@exemple.fr')) fail('Export filtré incorrect');
   // Lien « voir dans qui reçoit quoi » depuis une règle : filtre par règle.
   await page.goto(base + '#/result/rule:ventes');
-  await page.waitForSelector('#result-rule');
+  await page.waitForSelector('#result-rule', { state: 'attached' }); // dans le panneau « Filtres » (replié)
   if ((await page.inputValue('#result-rule')) !== 'ventes') fail('Filtre par règle non prérempli');
+  await page.waitForSelector('#result-active >> text=Équipe commerciale');
   const ruleRows = await page.$$eval('tbody tr:not([hidden])', (rows) => rows.map((r) => r.innerText));
   if (ruleRows.length !== 1 || !ruleRows[0].includes('Bruno Leroy')) fail('Filtre par règle : ' + ruleRows);
 
