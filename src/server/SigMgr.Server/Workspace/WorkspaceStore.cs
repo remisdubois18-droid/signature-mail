@@ -157,11 +157,20 @@ public sealed partial class WorkspaceStore : IDisposable
     /// Compile, signe et enregistre une nouvelle publication (numéro supérieur à toute version existante), avec ses
     /// sources et ce qui a changé (WorkspaceStore.Publications.cs).
     /// </summary>
-    public async Task<PublicationSummary> PublishAsync()
+    /// <param name="expectedToken">
+    /// Jeton de la revue d'impact vérifiée par l'administrateur (<see cref="ReviewToken"/>) : si la configuration a changé
+    /// depuis, rien n'est publié (<see cref="PublicationOutdatedException"/>). Null : publication sans revue (scripts, tests).
+    /// </param>
+    public async Task<PublicationSummary> PublishAsync(string? expectedToken = null)
     {
         await gate.WaitAsync().ConfigureAwait(false);
         try
         {
+            if (expectedToken is not null && !string.Equals(expectedToken, ReviewToken(), StringComparison.Ordinal))
+            {
+                throw new PublicationOutdatedException();
+            }
+
             return PublishLocked(null, null, null);
         }
         finally

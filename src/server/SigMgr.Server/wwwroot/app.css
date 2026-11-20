@@ -473,3 +473,54 @@ details > summary { cursor: pointer; font-weight: 600; }
 
 /* Texte lu par les lecteurs d'écran mais invisible (boutons à icône, annonces). */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* --- retour à l'écran précédent (lien contextuel) --- */
+.back-link { flex: none; }
+.back-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-size: 13px; font-weight: 600; text-decoration: none; color: var(--accent); max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.back-chip:hover { background: var(--accent-soft); }
+.back-chip:focus-visible { outline: 3px solid var(--accent-ring); outline-offset: 2px; }
+.icon.flip { transform: scaleX(-1); }
+@media (max-width: 900px) { .back-chip { max-width: 180px; } }
+
+/* --- encadrés d'état communs --- */
+.error-box { background: var(--danger-soft); color: var(--danger-strong); border-left: 4px solid var(--danger); border-radius: var(--radius-sm); padding: 10px 14px; }
+.warning-box { display: flex; gap: 10px; align-items: flex-start; background: var(--warning-soft); color: var(--warning); border: 1px solid var(--warning-border); border-radius: var(--radius-sm); padding: 10px 14px; }
+.warning-box p, .error-box p { margin: 0; }
+.unavailable-box { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: var(--surface-2); border: 1px dashed var(--border-strong); border-radius: var(--radius); padding: 14px 16px; }
+.unavailable-box p { margin: 0; flex: 1; min-width: 220px; }
+
+/* --- revue d'impact avant publication --- */
+.dialog.dialog-wide { width: min(980px, calc(100vw - 32px)); max-width: none; }
+.review-dialog .dialog-body { max-height: min(68vh, 760px); }
+.review-notice:empty { display: none; }
+.review-notice { padding: 0 22px; }
+.review-version { margin: 0 0 12px; }
+.review-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0 6px; }
+.review-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); text-decoration: none; }
+a.review-tile:hover { border-color: var(--accent); }
+.review-tile-value { font-size: 24px; font-weight: 700; line-height: 1.1; }
+.review-tile-label { font-size: 13px; color: var(--muted); }
+.review-tile.danger { border-color: #f2b8b2; background: var(--danger-soft); }
+.review-tile.danger .review-tile-value { color: var(--danger); }
+.review-tile.warning { border-color: var(--warning-border); background: var(--warning-soft); }
+.review-tile.warning .review-tile-value { color: var(--warning); }
+.review-tile.ok { border-color: #c4e6cf; background: var(--success-soft); }
+.review-tile.ok .review-tile-value { color: var(--success); }
+.review-config h3, .review-section summary { font-size: 15px; }
+.review-config-list { margin: 6px 0 12px; padding-left: 18px; }
+.review-config-list li { margin: 4px 0; }
+.review-section { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; margin: 10px 0; background: var(--surface); }
+.review-section > summary { cursor: pointer; padding: 4px 0; }
+.review-search { width: 100%; margin: 8px 0; }
+.review-address-list { list-style: none; margin: 6px 0; padding: 0; }
+.review-address { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(220px, 2fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.review-address:first-child { border-top: 0; }
+.review-address-who, .review-address-what { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.review-address.losing .review-address-what > span:first-child { color: var(--danger); font-weight: 600; }
+.example-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.example-side h3 { font-size: 14px; margin: 0 0 4px; }
+@media (max-width: 760px) {
+  .review-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .review-address { grid-template-columns: 1fr; }
+  .example-grid { grid-template-columns: 1fr; }
+}

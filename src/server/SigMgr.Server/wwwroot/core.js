@@ -178,14 +178,96 @@ export function registerViews(map) {
 
 let navToken = 0;
 
+// Adresse d'un écran : #/vue[/détail][?clé=valeur&…] (filtres, modèle présélectionné…).
+export function parseRoute(hash = location.hash) {
+  const raw = String(hash || '').replace(/^#\/?/, '');
+  const at = raw.indexOf('?');
+  const path = at >= 0 ? raw.slice(0, at) : raw;
+  const params = new URLSearchParams(at >= 0 ? raw.slice(at + 1) : '');
+  const slash = path.indexOf('/');
+  const name = slash >= 0 ? path.slice(0, slash) : path;
+  const arg = slash >= 0 ? path.slice(slash + 1) : '';
+  return { name, detail: arg ? decodeURIComponent(arg) : undefined, params };
+}
+
+// Paramètres de l'adresse de l'écran courant (URLSearchParams).
+export function routeParams() { return parseRoute().params; }
+
+// Adresse d'un écran avec paramètres : routeHref('result', 'template:x', { date: '2026-03-01' }).
+export function routeHref(view, detail, params) {
+  const query = new URLSearchParams();
+  for (const [k, v] of Object.entries(params || {})) if (v !== undefined && v !== null && v !== '') query.set(k, String(v));
+  const q = query.toString();
+  return '#/' + view + (detail ? '/' + encodeURIComponent(detail) : '') + (q ? '?' + q : '');
+}
+
+// ---------- retour à la position précédente ----------
+// Un lien « contextuel » (Voir les bénéficiaires, Ouvrir la règle…) retient d'où l'on vient : l'écran d'arrivée affiche
+// « ← Retour à … » dans l'en-tête, qui ramène à l'écran de départ, filtres et défilement compris.
+const RETURN_KEY = 'sigmgr.retour';
+const RESTORE_KEY = 'sigmgr.restaurer';
+const sameHash = (a, b) => String(a || '').replace(/^#\/?/, '') === String(b || '').replace(/^#\/?/, '');
+
+function readSession(key) {
+  try { return JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { return null; }
+}
+function writeSession(key, value) {
+  try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* facultatif */ }
+}
+
+export function currentPlaceLabel() {
+  const { name, detail } = parseRoute();
+  const meta = viewMeta[name] || viewMeta[state.currentView] || {};
+  const detailLabel = detail && meta.detail ? meta.detail(detail) : null;
+  return detailLabel ? (meta.label || '') + ' « ' + detailLabel + ' »' : (meta.label || 'l\'écran précédent');
+}
+
+// Retient l'écran courant comme point de retour pour l'adresse cible.
+export function rememberReturn(target, label) {
+  writeSession(RETURN_KEY, { to: target, from: location.hash || '#/home', label: label || currentPlaceLabel(), scroll: Math.round(window.scrollY) });
+}
+
+// Lien vers un autre écran qui garde la possibilité de revenir ici.
+export function contextLink({ href, text, className = 'date-link', title, children, attrs = {} }) {
+  return h('a', { href, class: className, title, onclick: () => rememberReturn(href), ...attrs }, text ? h('span', { text }) : null, ...(children || []));
+}
+
+// Va vers un écran en gardant le retour (pour les boutons).
+export function goWithReturn(href) {
+  rememberReturn(href);
+  location.hash = href;
+}
+
+function renderBackLink() {
+  const holder = document.getElementById('back-link');
+  if (!holder) return;
+  const back = readSession(RETURN_KEY);
+  if (!back || !sameHash(back.to, location.hash)) { holder.replaceChildren(); holder.hidden = true; return; }
+  holder.hidden = false;
+  holder.replaceChildren(h('a', {
+    href: back.from, class: 'back-chip',
+    onclick: () => { writeSession(RESTORE_KEY, { hash: back.from, scroll: back.scroll }); writeSession(RETURN_KEY, null); },
+  }, icon('arrow', { className: 'flip' }), h('span', { text: 'Retour : ' + back.label })));
+}
+
+function restoreScroll() {
+  const restore = readSession(RESTORE_KEY);
+  if (!restore || !sameHash(restore.hash, location.hash)) return;
+  writeSession(RESTORE_KEY, null);
+  requestAnimationFrame(() => window.scrollTo(0, restore.scroll || 0));
+}
+
 export async function navigate() {
   clearInterval(state.viewTimer);
   state.viewTimer = null;
+  leaveGuard = null;
+  leaveSave = null;
   const token = ++navToken;
   const fallback = registry[DEFAULT_VIEW] ? DEFAULT_VIEW : 'result';
-  const [name, arg] = (location.hash.replace(/^#\/?/, '') || fallback).split('/');
-  const view = registry[name] ? name : fallback;
-  const detail = arg ? decodeURIComponent(arg) : undefined;
+  const route = parseRoute(location.hash || '#/' + fallback);
+  const view = registry[route.name] ? route.name : fallback;
+  const detail = route.detail;
+  state.route = { view, detail, params: route.params };
   state.currentView = view;
   document.body.dataset.view = view;
   document.querySelectorAll('.nav-item').forEach((b) => {
@@ -197,10 +279,12 @@ export async function navigate() {
   main.replaceChildren(loading());
   await loadAll();
   if (token !== navToken) return; // l'utilisateur a déjà changé d'écran
-  await registry[view](main, detail);
+  await registry[view](main, detail, route.params);
   if (token !== navToken) return;
   renderBreadcrumb(view, detail);
+  renderBackLink();
   main.focus({ preventScroll: true });
+  restoreScroll();
 }
 
 // --- chantier admin-ux : coque de la console et système de design ---
@@ -213,12 +297,12 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 // Libellés des écrans pour le fil d'Ariane et le titre de l'onglet. Un écran ajouté plus tard s'inscrit avec registerViewMeta().
 export const viewMeta = {
   home: { label: 'Tableau de bord' },
-  templates: { section: 'Signatures', label: 'Modèles', detail: (id) => (state.templates.find((t) => t.id === id) || {}).name || 'Modifier le modèle' },
-  rules: { section: 'Signatures', label: 'Règles' },
+  templates: { section: 'Signatures', label: 'Modèles de signature', detail: (id) => (id === 'nouveau' ? 'Nouveau modèle' : (state.templates.find((t) => t.id === id) || {}).name || 'Modifier le modèle') },
+  rules: { section: 'Signatures', label: 'Affectations', detail: (id) => (state.rules.find((r) => r.id === id) || {}).name || 'Affectation' },
   result: { section: 'Signatures', label: 'Qui reçoit quoi' },
-  directory: { section: 'Personnes', label: 'Annuaire' },
-  agents: { section: 'Diffusion', label: 'Postes (Outlook)' },
-  publications: { section: 'Diffusion', label: 'Publications' },
+  directory: { section: 'Personnes', label: 'Annuaire', detail: (id) => (['import', 'ad'].includes(id) ? (id === 'ad' ? 'Active Directory' : 'Importer un fichier') : (state.directory.find((p) => p.id === id) ? personName(state.directory.find((p) => p.id === id)) : 'Fiche')) },
+  agents: { section: 'Diffusion', label: 'Postes Outlook', detail: () => 'Fiche du poste' },
+  publications: { section: 'Diffusion', label: 'Publications', detail: (v) => 'Version ' + v },
   settings: { section: 'Administration', label: 'Paramètres' },
   simulator: { section: 'Administration', label: 'Tester la passerelle', detail: (address) => address },
   admins: { section: 'Administration', label: 'Comptes et sécurité' },
@@ -373,10 +457,10 @@ export async function confirmDialog({ title, message, details, confirmLabel = 'C
 }
 
 // Message important à lire (un seul bouton).
-export async function alertDialog({ title, message, details, closeLabel = 'Fermer', actions = [] }) {
+export async function alertDialog({ title, message, details, closeLabel = 'Fermer', actions = [], className = '' }) {
   let dialog;
   const close = h('button', { type: 'button', class: 'primary', onclick: () => dialog.close('ok'), text: closeLabel, autofocus: true });
-  const opened = openDialog({ title, body: [...asParagraphs(message), details || null], actions: [...actions, close] });
+  const opened = openDialog({ title, body: [...asParagraphs(message), details || null], actions: [...actions, close], className });
   dialog = opened.dialog;
   await opened.result;
 }
@@ -567,45 +651,11 @@ function renderPublishState(s) {
   updateTitle();
 }
 
-// Publication (bouton de l'en-tête, du tableau de bord, du bandeau) : confirmation, puis historique des publications.
-let publishing = false;
+// Publication (bouton de l'en-tête, du tableau de bord, du bandeau) : saisie en cours enregistrée d'abord, puis revue
+// d'impact (view-publish.js), confirmation, puis suivi de la publication.
 export async function publishNow() {
-  if (publishing) return null;
-  if (!state.status) await refreshStatus();
-  const s = state.status || {};
-  const version = s.lastPublishedVersion || 0;
-  if (s.confirmBeforePublish !== false) {
-    const message = [];
-    if (version === 0) message.push('Première publication : les signatures deviennent disponibles pour les postes Outlook.');
-    else if (s.hasUnpublishedChanges === true) message.push('Depuis la version ' + version + ', vous avez modifié ' + partsText(s.unpublishedParts) + '.');
-    else if (s.hasUnpublishedChanges === false) message.push('Rien n\'a changé depuis la version ' + version + '. Vous pouvez quand même publier, par exemple pour renvoyer les signatures aux postes.');
-    message.push('Les postes Outlook allumés reçoivent la nouvelle version en moins d\'une minute. Les versions précédentes restent dans l\'historique.');
-    const ok = await confirmDialog({ title: 'Publier la version ' + (version + 1) + ' ?', message, confirmLabel: 'Publier' });
-    if (!ok) return null;
-  }
-  publishing = true;
-  const buttons = [...document.querySelectorAll('#publish-button, [data-publish]')];
-  buttons.forEach((b) => { b.disabled = true; });
-  try {
-    const r = await api('POST', '/api/publish');
-    if (r.ok) {
-      toast('Version ' + r.data.version + ' publiée : ' + r.data.addresses + ' adresses, ' + r.data.variants + ' signatures.');
-      await refreshStatus();
-      if (location.hash.startsWith('#/publications')) await navigate(); else location.hash = '#/publications';
-      return r.data;
-    }
-    toast('Publication impossible : voir les erreurs.', true);
-    await alertDialog({
-      title: 'Publication impossible',
-      message: 'Corrigez ces points, puis publiez de nouveau. Rien n\'a été envoyé aux postes.',
-      details: issuesList(r.data && r.data.issues),
-      actions: [h('a', { class: 'btn-link', href: '#/result', onclick: (e) => e.target.closest('dialog').close(''), text: 'Voir qui reçoit quoi' })],
-    });
-    return null;
-  } finally {
-    publishing = false;
-    buttons.forEach((b) => { b.disabled = false; });
-  }
+  const m = await import('./view-publish.js');
+  return m.publishFlow();
 }
 
 // ---------- fil d'Ariane, titre, menu sur petit écran ----------
@@ -668,15 +718,60 @@ export function initShell() {
 // ---------- garde « modifications non enregistrées » ----------
 
 let leaveGuard = null;
-// fn() renvoie un message si l'écran a des modifications non enregistrées, sinon rien. Remis à zéro à chaque changement d'écran.
-export function setLeaveGuard(fn) { leaveGuard = fn; }
+let leaveSave = null;
+// fn() renvoie un message si l'écran a des modifications non enregistrées, sinon rien. Remis à zéro à chaque changement
+// d'écran. save (facultatif) : async () => ({ ok: true }) ou ({ ok: false, message }) — enregistre la saisie de l'écran ;
+// en cas d'échec, l'écran garde la saisie et affiche lui-même l'erreur à côté du champ concerné.
+export function setLeaveGuard(fn, { save } = {}) { leaveGuard = fn; leaveSave = save || null; }
+
+// Message décrivant la saisie non enregistrée de l'écran courant, ou null.
+export function pendingEdits() {
+  const message = leaveGuard && leaveGuard();
+  return message || null;
+}
+
+// Enregistre la saisie de l'écran courant. Renvoie { ok, message }.
+export async function saveCurrentEdits() {
+  if (!leaveSave) return { ok: false, message: 'Cet écran ne sait pas enregistrer tout seul : utilisez son bouton « Enregistrer ».' };
+  try {
+    const result = await leaveSave();
+    if (result && result.ok === false) return { ok: false, message: result.message || 'L\'enregistrement a échoué.' };
+    delete document.body.dataset.unsaved;
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: 'L\'enregistrement a échoué (' + (e && e.message ? e.message : 'erreur inconnue') + ').' };
+  }
+}
+
+// Choix entre plusieurs actions. choices : [{ value, label, kind: 'primary' | 'danger' | '' }]. Renvoie la valeur choisie, '' si fermé.
+export async function choiceDialog({ title, message, details, choices }) {
+  let dialog;
+  const buttons = choices.map((c, i) => h('button', {
+    type: 'button', class: c.kind === 'danger' ? 'danger-solid' : c.kind || undefined, 'data-choice': c.value,
+    autofocus: (c.kind === 'primary') || (i === 0 && !choices.some((x) => x.kind === 'primary')) || undefined,
+    onclick: () => dialog.close(c.value), text: c.label,
+  }));
+  const opened = openDialog({ title, body: [...asParagraphs(message), details || null], actions: buttons });
+  dialog = opened.dialog;
+  return opened.result;
+}
 
 export async function canLeave() {
-  const message = leaveGuard && leaveGuard();
-  if (!message) { leaveGuard = null; return true; }
-  const ok = await confirmDialog({ title: 'Quitter sans enregistrer ?', message, confirmLabel: 'Quitter sans enregistrer', cancelLabel: 'Rester sur la page', danger: true });
-  if (ok) { leaveGuard = null; delete document.body.dataset.unsaved; }
-  return ok;
+  const message = pendingEdits();
+  if (!message) { leaveGuard = null; leaveSave = null; return true; }
+  const choices = [{ value: 'stay', label: 'Rester sur la page' }, { value: 'leave', label: 'Quitter sans enregistrer', kind: 'danger' }];
+  if (leaveSave) choices.push({ value: 'save', label: 'Enregistrer et continuer', kind: 'primary' });
+  const choice = await choiceDialog({ title: 'Modifications non enregistrées', message, choices });
+  if (choice === 'save') {
+    const saved = await saveCurrentEdits();
+    if (!saved.ok) { notify(saved.message, { kind: 'error' }); return false; }
+  } else if (choice !== 'leave') {
+    return false;
+  }
+  leaveGuard = null;
+  leaveSave = null;
+  delete document.body.dataset.unsaved;
+  return true;
 }
 
 // ---------- sections de l'écran Paramètres (le chantier « console partagée » y ajoute « Administrateurs ») ----------

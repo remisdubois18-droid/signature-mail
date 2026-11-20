@@ -75,7 +75,7 @@ registerSettingsSection({
   description: 'Comment la console vous accompagne quand vous publiez.',
   render(box) {
     box.append(
-      switchInput({ id: 'settings-confirm', checked: form.model.confirmBeforePublish, label: 'Demander une confirmation avant de publier', description: 'Une fenêtre résume ce qui a changé avant l\'envoi aux postes.', onChange: (v) => { form.model.confirmBeforePublish = v; form.onChange(); } }),
+      h('p', { class: 'small-text', text: 'Avant chaque publication, la console affiche toujours le bilan : ce qui a été modifié, les adresses qui changent de signature et celles qui vont la perdre.' }),
       switchInput({ id: 'settings-remind', checked: form.model.remindUnpublished, label: 'Rappeler les modifications non publiées', description: 'Un bandeau jaune s\'affiche en haut des écrans tant qu\'une modification n\'est pas publiée.', onChange: (v) => { form.model.remindUnpublished = v; form.onChange(); } }));
   },
 });
@@ -138,8 +138,9 @@ export async function renderSettings(main) {
     if (dirty) document.body.dataset.unsaved = '1'; else delete document.body.dataset.unsaved;
   };
   form.onChange = refreshSaveBar;
-  setLeaveGuard(() => (isDirty() ? 'Vos modifications des paramètres ne sont pas enregistrées.' : null));
+  setLeaveGuard(() => (isDirty() ? 'Vos modifications des paramètres ne sont pas enregistrées.' : null), { save: () => save() });
 
+  // Renvoie { ok, message } (utilisé aussi par « Publier » et en quittant l'écran) ; en cas d'échec, la saisie reste à l'écran.
   async function save() {
     saveButton.disabled = true;
     errorBox.hidden = true;
@@ -149,12 +150,13 @@ export async function renderSettings(main) {
       errorBox.hidden = false;
       toast('Paramètres non enregistrés : ' + errorBox.textContent, true);
       refreshSaveBar();
-      return;
+      return { ok: false, message: 'Paramètres non enregistrés : ' + errorBox.textContent };
     }
     load(r.data);
     draw();
     await refreshStatus();
     toast('Paramètres enregistrés.');
+    return { ok: true };
   }
 
   const content = h('div', { class: 'settings-content' });

@@ -1,0 +1,212 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using SigMgr.Publishing;
+using SigMgr.Rendering;
+using SigMgr.Rules;
+using SigMgr.Server.Workspace;
+
+namespace SigMgr.Server;
+
+/// <summary>Signature d'une adresse dans la revue d'impact (avant ou après).</summary>
+public sealed record ReviewSignature(string? TemplateId, string? TemplateName, string? RuleId, string? RuleName, bool None, bool Scheduled);
+
+/// <summary>Adresse dont la signature change avec la prochaine publication, et pourquoi.</summary>
+public sealed record ReviewAddress(string Address, string Name, string? PersonId, ReviewSignature? Before, ReviewSignature? After, string Change, string Detail);
+
+/// <summary>Impact par adresse : compteurs complets, listes nominatives (limitées à <see cref="Limit"/> par catégorie).</summary>
+public sealed record ReviewAddresses(
+    int Total, int WithSignature, int Unchanged, int ChangedCount, int GainingCount, int LosingCount,
+    IReadOnlyList<ReviewAddress> Changed, IReadOnlyList<ReviewAddress> Gaining, IReadOnlyList<ReviewAddress> Losing, int Limit);
+
+/// <summary>Revue d'impact de la prochaine publication (calculée sur ce qui est enregistré).</summary>
+public sealed record PublicationReview(
+    string Token, long LastPublishedVersion, DateTimeOffset? LastPublishedAtUtc, long NextVersion, bool HasUnpublishedChanges,
+    IReadOnlyList<string>? UnpublishedParts, bool CanPublish, IReadOnlyList<PublicationIssue> Issues, PublicationChanges? Changes, ReviewAddresses? Addresses);
+
+/// <summary>Exemple avant / après pour une adresse.</summary>
+public sealed record ReviewExample(string Address, string Name, ReviewExampleSide? Before, ReviewExampleSide? After);
+
+public sealed record ReviewExampleSide(string? TemplateName, string? RuleName, string Html);
+
+/// <summary>API : revue d'impact avant publication (adresses qui changent, perdent ou reçoivent une signature).</summary>
+public static partial class ServerApp
+{
+    /// <summary>Nombre maximal d'adresses citées par catégorie dans la revue (les compteurs restent complets).</summary>
+    public const int MaxReviewListed = 2000;
+
+    private static void MapReviewApi(RouteGroupBuilder api)
+    {
+        api.MapGet("/publications/review", (WorkspaceStore store) => Results.Ok(BuildReview(store)));
+
+        api.MapGet("/publications/review/example", (string address, WorkspaceStore store) =>
+        {
+            long last = store.Info.LastPublishedVersion;
+            TryCompileDraft(store, null, out PublicationResult? draft, out _);
+            PublishedAssignment? before = last > 0
+                ? store.PublishedAssignments(last)?.FirstOrDefault(a => string.Equals(a.Address, address, StringComparison.OrdinalIgnoreCase))
+                : null;
+            PublishedVariant? beforeVariant = before?.VariantId is { } id ? store.PublishedVariants(last)?.FirstOrDefault(v => v.Id == id) : null;
+            PublishedAssignment? after = draft?.Assignments.FirstOrDefault(a => string.Equals(a.Address, address, StringComparison.OrdinalIgnoreCase));
+            PublishedVariant? afterVariant = draft?.VariantFor(address);
+            if (before is null && after is null)
+            {
+                return Results.NotFound(new { Message = "Adresse inconnue : elle n'est ni dans la dernière publication ni dans la configuration actuelle." });
+            }
+
+            Names names = Names.For(store, last);
+            return Results.Ok(new ReviewExample(
+                address,
+                names.Person(after?.PersonId ?? before?.PersonId, address),
+                beforeVariant is null ? null : new ReviewExampleSide(names.Template(before!.TemplateId), names.Rule(before.RuleId), beforeVariant.Html),
+                afterVariant is null ? null : new ReviewExampleSide(names.Template(after!.TemplateId), names.Rule(after.RuleId), afterVariant.Html)));
+        });
+    }
+
+    /// <summary>Revue d'impact : compile la configuration enregistrée et la compare à la dernière publication.</summary>
+    internal static PublicationReview BuildReview(WorkspaceStore store)
+    {
+        string token = store.ReviewToken();
+        long last = store.Info.LastPublishedVersion;
+        bool ok = TryCompileDraft(store, null, out PublicationResult? draft, out IReadOnlyList<PublicationIssue> issues);
+        ReviewAddresses? addresses = null;
+        if (ok)
+        {
+            IReadOnlyList<PublishedAssignment> previous = last > 0 ? store.PublishedAssignments(last) ?? [] : [];
+            addresses = CompareAddresses(previous, draft!.Assignments, Names.For(store, last));
+        }
+
+        return new PublicationReview(token, last, store.LastPublishedAtUtc(), last + 1, store.HasUnpublishedChanges(), store.UnpublishedParts(),
+            ok, issues, last > 0 ? store.GetPendingChanges() : null, addresses);
+    }
+
+    internal static ReviewAddresses CompareAddresses(IReadOnlyList<PublishedAssignment> previous, IReadOnlyList<PublishedAssignment> current, Names names)
+    {
+        var before = Index(previous);
+        var after = Index(current);
+        var changed = new List<ReviewAddress>();
+        var gaining = new List<ReviewAddress>();
+        var losing = new List<ReviewAddress>();
+        int unchanged = 0;
+        foreach (string address in before.Keys.Union(after.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(a => a, StringComparer.Ordinal))
+        {
+            before.TryGetValue(address, out PublishedAssignment? old);
+            after.TryGetValue(address, out PublishedAssignment? now);
+            bool hadSignature = old is not null && Signs(old);
+            bool hasSignature = now is not null && Signs(now);
+            string name = names.Person(now?.PersonId ?? old?.PersonId, address);
+            string? personId = now?.PersonId ?? old?.PersonId;
+            if (hadSignature && !hasSignature)
+            {
+                string detail = now is null
+                    ? "Adresse absente de la nouvelle publication (personne désactivée ou retirée de l'annuaire)."
+                    : "L'affectation « " + names.Rule(now.RuleId) + " » ne donne aucune signature.";
+                losing.Add(new ReviewAddress(address, name, personId, names.Signature(old), now is null ? null : names.Signature(now), "losing", detail));
+            }
+            else if (!hadSignature && hasSignature)
+            {
+                gaining.Add(new ReviewAddress(address, name, personId, old is null ? null : names.Signature(old), names.Signature(now), "gaining",
+                    "Reçoit la signature « " + names.Template(now!.TemplateId) + " » (affectation « " + names.Rule(now.RuleId) + " »)."));
+            }
+            else if (hadSignature && hasSignature && !PublicationComparer.SameSignature(old!, now!))
+            {
+                (string kind, string detail) = Describe(old!, now!, names);
+                changed.Add(new ReviewAddress(address, name, personId, names.Signature(old), names.Signature(now), kind, detail));
+            }
+            else if (hadSignature || hasSignature || (old is not null && now is not null))
+            {
+                unchanged++;
+            }
+        }
+
+        int withSignature = after.Values.Count(Signs);
+        return new ReviewAddresses(after.Count, withSignature, unchanged, changed.Count, gaining.Count, losing.Count,
+            changed.Take(MaxReviewListed).ToList(), gaining.Take(MaxReviewListed).ToList(), losing.Take(MaxReviewListed).ToList(), MaxReviewListed);
+    }
+
+    private static bool Signs(PublishedAssignment assignment) =>
+        assignment.Action == RuleAction.ApplyTemplate || (assignment.Periods ?? []).Any(p => p.Action == RuleAction.ApplyTemplate);
+
+    private static (string Kind, string Detail) Describe(PublishedAssignment old, PublishedAssignment now, Names names)
+    {
+        if (!string.Equals(old.TemplateId, now.TemplateId, StringComparison.Ordinal) || old.Action != now.Action)
+        {
+            return ("template", "Passe de « " + names.Template(old.TemplateId) + " » à « " + names.Template(now.TemplateId) + " » (affectation « " + names.Rule(now.RuleId) + " »).");
+        }
+
+        if (!string.Equals(old.VariantId, now.VariantId, StringComparison.Ordinal))
+        {
+            return ("content", "Signature « " + names.Template(now.TemplateId) + " » mise à jour (contenu du modèle ou informations de la personne).");
+        }
+
+        bool samePeriods = (old.Periods ?? []).Count == (now.Periods ?? []).Count
+            && (old.Periods ?? []).Zip(now.Periods ?? []).All(p => p.First.From == p.Second.From && p.First.Until == p.Second.Until
+                && string.Equals(p.First.VariantId, p.Second.VariantId, StringComparison.Ordinal) && p.First.Action == p.Second.Action);
+        return !samePeriods
+            ? ("schedule", "Signature temporaire programmée ou modifiée (campagne, période).")
+            : ("lock", "Verrouillage modifié (imposée / modifiable).");
+    }
+
+    private static Dictionary<string, PublishedAssignment> Index(IEnumerable<PublishedAssignment> list)
+    {
+        var index = new Dictionary<string, PublishedAssignment>(StringComparer.OrdinalIgnoreCase);
+        foreach (PublishedAssignment a in list.Where(a => !string.IsNullOrWhiteSpace(a.Address)))
+        {
+            index[a.Address.Trim().ToLowerInvariant()] = a;
+        }
+
+        return index;
+    }
+
+    /// <summary>Noms lisibles : configuration actuelle d'abord, puis sources de la dernière publication (éléments supprimés).</summary>
+    internal sealed class Names
+    {
+        private readonly Dictionary<string, string> persons = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> templates = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> rules = new(StringComparer.Ordinal);
+
+        public static Names For(WorkspaceStore store, long publishedVersion)
+        {
+            var names = new Names();
+            if (publishedVersion > 0)
+            {
+                names.Add(store.PublishedSourcesOf(publishedVersion));
+            }
+
+            names.Add(new PublishedSources(store.GetTemplates(), store.GetRules(), store.GetDirectory()));
+            return names;
+        }
+
+        public void Add(PublishedSources sources)
+        {
+            foreach (DirectoryRecord person in sources.Directory)
+            {
+                persons[person.Id] = person.DisplayName;
+            }
+
+            foreach (SignatureTemplate template in sources.Templates.Values)
+            {
+                templates[template.Id] = string.IsNullOrWhiteSpace(template.Name) ? template.Id : template.Name;
+            }
+
+            foreach (SignatureRule rule in sources.Rules)
+            {
+                rules[rule.Id] = string.IsNullOrWhiteSpace(rule.Name) ? rule.Id : rule.Name;
+            }
+        }
+
+        public string Person(string? id, string address) => id is not null && persons.TryGetValue(id, out string? name) ? name : address;
+
+        public string Template(string? id) => id is null ? "aucune" : templates.GetValueOrDefault(id, id);
+
+        public string Rule(string? id) => id is null ? "?" : rules.GetValueOrDefault(id, id);
+
+        public ReviewSignature Signature(PublishedAssignment? a) => a is null
+            ? new ReviewSignature(null, null, null, null, true, false)
+            : new ReviewSignature(a.TemplateId, a.TemplateId is null ? null : Template(a.TemplateId), a.RuleId, Rule(a.RuleId),
+                a.Action == RuleAction.NoSignature, (a.Periods ?? []).Count > 0);
+    }
+}

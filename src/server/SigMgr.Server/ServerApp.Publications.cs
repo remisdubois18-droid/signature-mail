@@ -27,13 +27,20 @@ namespace SigMgr.Server;
 /// <summary>API : Publication signée, historique, kit passerelle.</summary>
 public static partial class ServerApp
 {
+    public sealed record PublishRequest(string? ReviewToken);
+
     private static void MapPublicationsApi(RouteGroupBuilder api)
     {
-        api.MapPost("/publish", async (WorkspaceStore store) =>
+        // Corps facultatif { reviewToken } : jeton de la revue d'impact vérifiée ; refus (409) si la configuration a changé depuis.
+        api.MapPost("/publish", async (PublishRequest? request, WorkspaceStore store) =>
         {
             try
             {
-                return Results.Ok(await store.PublishAsync().ConfigureAwait(false));
+                return Results.Ok(await store.PublishAsync(string.IsNullOrWhiteSpace(request?.ReviewToken) ? null : request.ReviewToken).ConfigureAwait(false));
+            }
+            catch (PublicationOutdatedException ex)
+            {
+                return Results.Conflict(new { ex.Message, Outdated = true });
             }
             catch (PublicationException ex)
             {
