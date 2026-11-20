@@ -3,7 +3,7 @@
 // garantit que ce qui est publié est exactement ce qui a été vérifié (sinon le bilan est actualisé).
 import {
   h, api, icon, notify, alertDialog, choiceDialog, pendingEdits, saveCurrentEdits, refreshStatus, issuesList,
-  frDateTime, previewFrame, rememberReturn,
+  frDateTime, previewFrame, rememberReturn, helpTip,
 } from './core.js';
 
 const PART_NAMES = { templates: 'modèles', rules: 'affectations', directory: 'annuaire', settings: 'informations par défaut' };
@@ -168,7 +168,8 @@ function reviewContent(review) {
   if (warnings.length) {
     parts.push(h('details', { class: 'review-warnings' }, h('summary', { text: plural(warnings.length, 'point d\'attention (n\'empêche pas de publier)', 'points d\'attention (n\'empêchent pas de publier)') }), issuesList(warnings)));
   }
-  parts.push(h('p', { class: 'muted small-text', text: 'Les postes Outlook allumés appliquent la nouvelle version en quelques minutes. La version actuelle reste dans l\'historique : vous pourrez y revenir.' }));
+  parts.push(helpTip(['Les postes Outlook allumés appliquent la nouvelle version en quelques minutes. La version actuelle reste dans l\'historique : vous pourrez y revenir.',
+    'Les nombres comptent des adresses d\'envoi : une personne peut en avoir plusieurs.'], { label: 'Et ensuite ?' }));
   return parts;
 }
 
@@ -179,7 +180,7 @@ export function impactView(a, { first = false, after = 'Après publication', exa
     tile(a.changedCount, 'changent de signature', 'change de signature', a.changedCount ? 'warning' : 'neutral', '#review-changed'),
     tile(a.gainingCount, 'reçoivent une signature', 'reçoit une signature', a.gainingCount ? 'ok' : 'neutral', '#review-gaining'),
     tile(a.unchanged, 'sans changement', 'sans changement', 'neutral', null)),
-  h('p', { class: 'muted small-text', text: 'Compteurs en adresses d\'envoi (une personne peut avoir plusieurs adresses). ' + after + ' : ' + plural(a.withSignature, 'adresse avec signature', 'adresses avec signature') + ' sur ' + a.total + '.' })];
+  h('p', { class: 'muted small-text', text: after + ' : ' + plural(a.withSignature, 'adresse avec signature', 'adresses avec signature') + ' sur ' + a.total + '.' })];
   if (a.losingCount) parts.push(addressSection('review-losing', 'Adresses qui vont perdre leur signature', a.losing, a.losingCount, a.limit, true, example));
   if (a.changedCount) parts.push(addressSection('review-changed', 'Adresses qui changent de signature', a.changed, a.changedCount, a.limit, a.changedCount <= 10, example));
   if (a.gainingCount) parts.push(addressSection('review-gaining', first ? 'Adresses qui vont recevoir une signature' : 'Adresses qui reçoivent une signature', a.gaining, a.gainingCount, a.limit, false, example));

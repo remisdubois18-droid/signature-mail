@@ -80,14 +80,7 @@ registerSettingsSection({
   },
 });
 
-// Emplacement réservé : remplacé par la section du chantier « console partagée » (comptes administrateur).
-registerSettingsSection({
-  id: 'admins', order: 50, title: 'Administrateurs', icon: 'result', placeholder: true, standalone: true,
-  description: 'Les personnes qui peuvent se connecter à la console.',
-  render(box) {
-    box.append(emptyState({ icon: 'result', title: 'Aucun compte nécessaire sur ce PC', text: 'En mode poste, la console n\'est accessible que depuis cet ordinateur. Les comptes administrateur arrivent avec la console partagée (installée sur un serveur).' }));
-  },
-});
+// Section « Administrateurs » : ajoutée seulement en console partagée (view-login.js) ; rien à montrer en mode poste.
 
 registerSettingsSection({
   id: 'about', order: 90, title: 'À propos', icon: 'info', standalone: true,

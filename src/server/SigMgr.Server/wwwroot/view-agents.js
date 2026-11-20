@@ -306,7 +306,6 @@ function tiles(data) {
   const latest = data.latestVersion || 0;
   const parts = [plural(s.total, 'poste connu', 'postes connus')];
   parts.push(latest ? (s.upToDate || 0) + ' sur ' + s.total + ' ont signalé la version ' + latest : 'rien de publié');
-  if (s.withAlerts) parts.push(plural(s.withAlerts, 'à traiter', 'à traiter'));
   return h('p', { class: 'fleet-summary', id: 'fleet-summary', text: parts.join(' · ') + '.' });
 }
 
@@ -462,9 +461,9 @@ const badge = (text, kind) => h('span', { class: 'pill ' + kind, text });
 async function renderAgentDetail(main, id) {
   const diag = diagnosticCard();
   const openSections = new Set();
-  const back = h('a', { href: '#/agents', class: 'back-link', text: '← Tous les postes' });
+  // Le fil d'Ariane (« Postes Outlook › Fiche du poste ») ramène à la liste.
   const body = h('div', { class: 'stack' });
-  main.replaceChildren(back, body);
+  main.replaceChildren(body);
   const draw = async (force = false) => {
     const active = document.activeElement;
     if (!force && active && active.tagName === 'SELECT' && main.contains(active)) return;
