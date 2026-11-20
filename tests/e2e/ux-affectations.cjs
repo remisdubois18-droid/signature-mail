@@ -95,7 +95,7 @@ const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() +
   await page.keyboard.type('conserv');
   await page.waitForSelector('#target-search-list:not([hidden]) >> text=Groupe Conservatoire');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('#audience-box ul.chips >> text=Groupe Conservatoire');
+  await page.waitForSelector('#audience-box ul.uc-chips >> text=Groupe Conservatoire');
   // Période de deux semaines.
   await page.click('#rule-period');
   await page.fill('#rule-from', from);
@@ -112,7 +112,7 @@ const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() +
   await page.keyboard.type('accueil du');
   await page.waitForSelector('#target-except-list:not([hidden]) >> text=Accueil du conservatoire');
   await page.keyboard.press('Enter');
-  await page.waitForSelector('#audience-box ul.chips[aria-label="Exceptions"] >> text=Accueil du conservatoire');
+  await page.waitForSelector('#audience-box ul.uc-chips[aria-label="Exceptions"] >> text=Accueil du conservatoire');
   await appliedIs(42);
   const gap = await page.innerText('#check-gap');
   for (const expected of ['3 personnes ne la recevront pas', 'Accueil du conservatoire', 'exclu(e) par une exception (boîte partagée)', 'Camille Directrice', 'la ligne « Direction », plus haut dans la liste, décide pour elle', 'Ancien professeur', 'désactivé(e) dans Personnes et services']) {
@@ -151,8 +151,8 @@ const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() +
   await page.click('#rule-save-draft');
   await page.waitForSelector('#rule-form-error:not([hidden]) >> text=Votre saisie est conservée');
   if ((await page.inputValue('#rule-from')) !== from || (await page.inputValue('#rule-until')) !== until) fail('Dates perdues après l\'erreur');
-  if (!(await page.isVisible('#audience-box ul.chips[aria-label="Exceptions"] >> text=Accueil du conservatoire'))) fail('Exception perdue après l\'erreur');
-  if (!(await page.isVisible('#audience-box ul.chips >> text=Groupe Conservatoire'))) fail('Destinataires perdus après l\'erreur');
+  if (!(await page.isVisible('#audience-box ul.uc-chips[aria-label="Exceptions"] >> text=Accueil du conservatoire'))) fail('Exception perdue après l\'erreur');
+  if (!(await page.isVisible('#audience-box ul.uc-chips >> text=Groupe Conservatoire'))) fail('Destinataires perdus après l\'erreur');
   await page.screenshot({ path: shots + '/ux-affectations-erreur-conservee.png' });
   await page.click('#rule-save-draft');
   await page.waitForSelector('#rules-done >> text=Brouillon enregistré');
@@ -174,7 +174,7 @@ const plusDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() +
   await page.click('#draft-list .assign-row:has-text("Le groupe Conservatoire") a:has-text("Reprendre")');
   await page.waitForSelector('h1:has-text("Reprendre le brouillon « Portes ouvertes — Conservatoire »")');
   if ((await page.inputValue('#rule-from')) !== from || (await page.inputValue('#rule-until')) !== until) fail('Dates du brouillon perdues');
-  await page.waitForSelector('#audience-box ul.chips[aria-label="Exceptions"] >> text=Accueil du conservatoire');
+  await page.waitForSelector('#audience-box ul.uc-chips[aria-label="Exceptions"] >> text=Accueil du conservatoire');
   await appliedIs(42);
   await page.click('#rule-save');
   await page.waitForSelector('#rules-done >> text=Enregistrée, prête à envoyer');

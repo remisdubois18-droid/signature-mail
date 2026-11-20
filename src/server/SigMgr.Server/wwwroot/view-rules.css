@@ -10,22 +10,8 @@
 /* ---------- briques communes (phrases, choix, recherche, période) ---------- */
 .dest-screen .rule-sentence { margin: 0; font-size: 15.5px; line-height: 1.45; overflow-wrap: anywhere; }
 .dest-screen .rule-sentence.big { font-size: 17px; }
-.dest-screen .choice-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.dest-screen .choice-row .choice { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px; cursor: pointer; background: var(--surface); }
-.dest-screen .choice-row .choice.selected, .dest-screen .choice-row .choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
-.dest-screen .choice-row .choice:focus-within { outline: 3px solid var(--accent-ring); outline-offset: 1px; }
 .dest-screen .audience-picker > * + *, .dest-screen .period-picker > * + * { margin-top: 10px; }
 .dest-screen .audience-chooser > * + * { margin-top: 8px; }
-.dest-screen .search-picker { position: relative; }
-.dest-screen .search-picker input { width: 100%; }
-.dest-screen .suggestions { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 25; max-height: 280px; overflow-y: auto; list-style: none; margin: 0; padding: 4px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); }
-.dest-screen .suggestions li { display: flex; flex-direction: column; padding: 7px 10px; border-radius: 4px; cursor: pointer; }
-.dest-screen .suggestions li.active, .dest-screen .suggestions li:hover { background: var(--accent-soft); }
-.dest-screen .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.dest-screen li.chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-strong); border-radius: 999px; padding: 3px 4px 3px 12px; font-size: 13px; cursor: default; max-width: 100%; overflow-wrap: anywhere; }
-.dest-screen .chip-remove { border: none; background: none; padding: 0 6px; min-height: 0; color: var(--accent-strong); display: inline-flex; align-items: center; }
-.dest-screen .chip-remove .icon { width: 14px; height: 14px; }
-.dest-screen .chip-remove:hover { color: var(--danger); background: none; }
 .dest-screen .fold > summary { font-size: 13.5px; color: var(--accent); }
 .dest-screen .fold[open] > summary { margin-bottom: 8px; }
 .dest-screen .period-dates { display: flex; flex-wrap: wrap; gap: 12px; }
