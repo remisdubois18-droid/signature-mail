@@ -113,8 +113,15 @@ function joinNames(list) {
 }
 
 // « tout le personnel », « le groupe Ventes », « les groupes Ventes et Direction », « Camille Rousseau »,
-// « le groupe Ventes et Camille Rousseau », « 12 personnes choisies ».
-export function audienceText(rule, { exceptions = true } = {}) {
+// « le groupe Ventes et Camille Rousseau », « 12 personnes choisies ». of : complément introduit par « de »
+// (« de tout le personnel », « du groupe Ventes », « des groupes … », « de Camille Rousseau »).
+export function audienceText(rule, { exceptions = true, of = false } = {}) {
+  const text = audienceBase(rule, exceptions);
+  if (!of) return text;
+  return text.startsWith('le ') ? 'du ' + text.slice(3) : text.startsWith('les ') ? 'des ' + text.slice(4) : 'de ' + text;
+}
+
+function audienceBase(rule, exceptions) {
   const targets = targetsOf(rule);
   let text;
   if (!targets.length || targets.some((t) => t.kind === 'All')) {
@@ -147,9 +154,9 @@ export function ruleSentence(rule, { tag = 'p', className = 'rule-sentence', id 
     const t = templateOf(rule.templateId);
     const removal = t && (!t.blocks || !t.blocks.length) && (t.removeImages || []).length;
     if (removal) {
-      return h(tag, { class: className, id }, 'L\'image ', h('strong', { text: '« ' + templateName(rule.templateId) + ' »' }), ' est retirée de la signature personnelle de ', h('strong', { text: who }), tail);
+      return h(tag, { class: className, id }, 'L\'image ', h('strong', { text: '« ' + templateName(rule.templateId) + ' »' }), ' est retirée de la signature personnelle ', h('strong', { text: audienceText(rule, { of: true }) }), tail);
     }
-    return h(tag, { class: className, id }, 'La bannière ', h('strong', { text: '« ' + templateName(rule.templateId) + ' »' }), ' est ajoutée sous la signature de ', h('strong', { text: who }), tail);
+    return h(tag, { class: className, id }, 'La bannière ', h('strong', { text: '« ' + templateName(rule.templateId) + ' »' }), ' est ajoutée sous la signature ', h('strong', { text: audienceText(rule, { of: true }) }), tail);
   }
   const subject = h('strong', { text: capital(who) });
   if (rule.action === 'NoSignature') return h(tag, { class: className, id }, subject, ' ne reçoit aucune signature', tail);
@@ -212,18 +219,18 @@ export function audiencePicker({ value, onChange, idPrefix = 'aud' }) {
     if (onChange) onChange(current);
   };
 
-  const radios = h('div', { class: 'choice-row', role: 'radiogroup', 'aria-label': 'Qui la reçoit ?' });
+  const radios = h('div', { class: 'uc-choice-row', role: 'radiogroup', 'aria-label': 'Qui la reçoit ?' });
   const options = [['all', 'Tout le personnel'], ['groups', 'Un ou plusieurs groupes'], ['people', 'Des personnes précises']];
   const chooserBox = h('div', { class: 'audience-chooser' });
   const exceptionsBox = h('div', { class: 'audience-exceptions' });
 
-  const drawRadios = () => radios.replaceChildren(...options.map(([key, label]) => h('label', { class: 'choice' + (mode === key ? ' selected' : '') },
+  const drawRadios = () => radios.replaceChildren(...options.map(([key, label]) => h('label', { class: 'uc-choice' + (mode === key ? ' selected' : '') },
     h('input', { type: 'radio', name: idPrefix + '-mode', value: key, id: idPrefix + '-' + key, checked: mode === key, onchange: () => { mode = key; if (key !== 'people') chosen = chosen.filter((t) => t.kind === 'Group'); drawAll(); emit(); } }),
     h('span', { text: label }))));
 
-  const chips = (list, onRemove, label) => h('ul', { class: 'chips', 'aria-label': label }, list.map((t, i) => h('li', { class: 'chip' },
+  const chips = (list, onRemove, label) => h('ul', { class: 'uc-chips', 'aria-label': label }, list.map((t, i) => h('li', { class: 'uc-chip' },
     h('span', { text: t.kind === 'Group' ? 'Groupe ' + t.value : targetName(t) }),
-    h('button', { type: 'button', class: 'chip-remove', 'aria-label': 'Retirer ' + (t.kind === 'Group' ? 'le groupe ' + t.value : targetName(t)), onclick: () => onRemove(i) }, icon('close')))));
+    h('button', { type: 'button', class: 'uc-chip-remove', 'aria-label': 'Retirer ' + (t.kind === 'Group' ? 'le groupe ' + t.value : targetName(t)), onclick: () => onRemove(i) }, icon('close')))));
 
   const drawChooser = () => {
     if (mode === 'all') { chooserBox.replaceChildren(); return; }
@@ -258,7 +265,7 @@ export function audiencePicker({ value, onChange, idPrefix = 'aud' }) {
 // Recherche dans l'annuaire (personnes et groupes) avec liste de suggestions au clavier.
 export function searchPicker({ id, placeholder, kinds = ['User', 'Group'], exclude = [], onPick, limit = 8 }) {
   const input = h('input', { type: 'search', id, placeholder, autocomplete: 'off', role: 'combobox', 'aria-expanded': 'false', 'aria-autocomplete': 'list', 'aria-controls': id + '-list' });
-  const list = h('ul', { class: 'suggestions', id: id + '-list', role: 'listbox', hidden: true });
+  const list = h('ul', { class: 'uc-suggestions', id: id + '-list', role: 'listbox', hidden: true });
   let items = [];
   let active = -1;
   const fold = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -292,7 +299,7 @@ export function searchPicker({ id, placeholder, kinds = ['User', 'Group'], exclu
     if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) draw(); else move(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); } else if (e.key === 'Enter') { if (!list.hidden && active >= 0) { e.preventDefault(); pick(items[active]); } } else if (e.key === 'Escape') { close(); }
   });
   input.addEventListener('blur', () => setTimeout(close, 150));
-  return h('div', { class: 'search-picker' }, h('label', { class: 'sr-only', for: id, text: placeholder }), input, list);
+  return h('div', { class: 'uc-search-picker' }, h('label', { class: 'sr-only', for: id, text: placeholder }), input, list);
 }
 
 // ---------- période ----------
@@ -319,10 +326,10 @@ export function periodPicker({ validFrom, validUntil, onChange, idPrefix = 'per'
       : v.validFrom || v.validUntil ? 'Visible ' + periodSentence(v.validFrom, v.validUntil) + (v.validUntil ? ', puis retirée automatiquement.' : '.') : 'Choisissez le premier et le dernier jour.';
     if (onChange) onChange({ ...v, valid: !bad && (mode === 'always' || Boolean(v.validFrom || v.validUntil)) });
   };
-  const radio = (key, label) => h('label', { class: 'choice' + (mode === key ? ' selected' : '') },
-    h('input', { type: 'radio', name: idPrefix + '-mode', value: key, id: idPrefix + '-' + key, checked: mode === key, onchange: () => { mode = key; radios.querySelectorAll('.choice').forEach((c) => c.classList.toggle('selected', c.querySelector('input').checked)); update(); if (key === 'period' && !from.value) from.focus(); } }),
+  const radio = (key, label) => h('label', { class: 'uc-choice' + (mode === key ? ' selected' : '') },
+    h('input', { type: 'radio', name: idPrefix + '-mode', value: key, id: idPrefix + '-' + key, checked: mode === key, onchange: () => { mode = key; radios.querySelectorAll('.uc-choice').forEach((c) => c.classList.toggle('selected', c.querySelector('input').checked)); update(); if (key === 'period' && !from.value) from.focus(); } }),
     h('span', { text: label }));
-  const radios = h('div', { class: 'choice-row', role: 'radiogroup', 'aria-label': 'Quand ?' }, radio('always', 'Sans date de fin'), radio('period', 'Pendant une période'));
+  const radios = h('div', { class: 'uc-choice-row', role: 'radiogroup', 'aria-label': 'Quand ?' }, radio('always', 'Sans date de fin'), radio('period', 'Pendant une période'));
   from.addEventListener('change', update);
   until.addEventListener('change', update);
   from.addEventListener('input', update);

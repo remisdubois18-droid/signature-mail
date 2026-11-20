@@ -290,9 +290,26 @@ public static partial class ServerApp
         bool samePeriods = (old.Periods ?? []).Count == (now.Periods ?? []).Count
             && (old.Periods ?? []).Zip(now.Periods ?? []).All(p => p.First.From == p.Second.From && p.First.Until == p.Second.Until
                 && string.Equals(p.First.VariantId, p.Second.VariantId, StringComparison.Ordinal) && p.First.Action == p.Second.Action);
-        return !samePeriods
-            ? ("schedule", "Signature temporaire programmée ou modifiée (campagne, période).")
-            : ("lock", "Verrouillage modifié (imposée / modifiable).");
+        if (!samePeriods)
+        {
+            // Bannière programmée : « Bannière « Noël » ajoutée du 01/12/2026 au 31/12/2026 ».
+            var banners = new List<string>();
+            foreach (PublishedPeriod period in now.Periods ?? [])
+            {
+                foreach (string banner in names.AdditionsOf(period.VariantId).Except(after.Additions, StringComparer.Ordinal).Where(b => !banners.Any(x => x.Contains("« " + b + " »", StringComparison.Ordinal))))
+                {
+                    string from = period.From.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+                    string text = period.Until is { } until
+                        ? "du " + from + " au " + until.AddDays(-1).ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) + " inclus"
+                        : "à partir du " + from;
+                    banners.Add("Bannière « " + banner + " » ajoutée " + text + ".");
+                }
+            }
+
+            return ("schedule", banners.Count > 0 ? string.Join(" ", banners) : "Signature temporaire programmée ou modifiée (campagne, période).");
+        }
+
+        return ("lock", "Verrouillage modifié (imposée / modifiable).");
     }
 
     private static Dictionary<string, PublishedAssignment> Index(IEnumerable<PublishedAssignment> list)
@@ -353,6 +370,10 @@ public static partial class ServerApp
                 variants[variant.Id] = variant;
             }
         }
+
+        /// <summary>Noms des bannières empilées dans une variante (vide si aucune ou inconnue).</summary>
+        public IReadOnlyList<string> AdditionsOf(string? variantId) =>
+            variantId is not null && variants.TryGetValue(variantId, out PublishedVariant? v) ? [.. (v.Additions ?? []).Select(Template)] : [];
 
         public string Person(string? id, string address) => id is not null && persons.TryGetValue(id, out string? name) ? name : address;
 

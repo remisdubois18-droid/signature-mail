@@ -551,3 +551,4 @@ a.review-tile:hover { border-color: var(--accent); }
 .publish-state[data-state="pending"], .publish-state[data-state="never"] { cursor: pointer; }
 .publish-state[data-state="pending"]:hover, .publish-state[data-state="never"]:hover { filter: brightness(0.97); }
 .publish-state:focus-visible { outline: 3px solid var(--accent-ring); outline-offset: 2px; }
+.view-host { display: block; min-width: 0; }

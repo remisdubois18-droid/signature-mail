@@ -11,8 +11,9 @@ import { renderAgents } from './view-agents.js';
 import { renderPublications } from './view-publications.js';
 import { renderAdmins } from './view-admins.js';
 import { initSession } from './view-login.js';
+import { renderBanniere, renderImage } from './view-banniere.js';
 
-registerViews({ home: renderHome, settings: renderSettings, result: renderResult, simulator: renderSimulator, templates: renderTemplates, rules: renderRules, directory: renderDirectory, publications: renderPublications, agents: renderAgents, admins: renderAdmins });
+registerViews({ home: renderHome, settings: renderSettings, result: renderResult, simulator: renderSimulator, templates: renderTemplates, rules: renderRules, directory: renderDirectory, publications: renderPublications, agents: renderAgents, admins: renderAdmins, banniere: renderBanniere, image: renderImage });
 
 // ---------- démarrage ----------
 

@@ -327,10 +327,14 @@ export async function navigate() {
   closeSidebar(false);
   renderBreadcrumb(view, detail);
   const main = document.getElementById('view');
-  main.replaceChildren(loading());
+  // Chaque écran dessine dans son propre conteneur : un écran quitté qui termine un chargement en retard écrit dans
+  // un conteneur détaché, jamais par-dessus l'écran suivant.
+  const host = h('div', { class: 'view-host', 'data-view': view });
+  main.replaceChildren(host);
+  host.replaceChildren(loading());
   await loadAll();
   if (token !== navToken) return; // l'utilisateur a déjà changé d'écran
-  await registry[view](main, detail, route.params);
+  await registry[view](host, detail, route.params);
   if (token !== navToken) return;
   renderBreadcrumb(view, detail);
   renderBackLink(arrived);

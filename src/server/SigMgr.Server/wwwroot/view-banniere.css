@@ -1,0 +1,66 @@
+/* Assistants « Ajouter une bannière » et « Retirer ou remplacer une image » (view-banniere.js). */
+
+.assistant-head h1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.assistant { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 18px; align-items: start; }
+.assistant-steps { display: grid; gap: 14px; min-width: 0; }
+.assistant-preview { position: sticky; top: calc(var(--topbar-height) + 12px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; min-width: 0; }
+.assistant-preview h2 { margin-bottom: 8px; }
+.preview-person { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.preview-person label { font-weight: 600; font-size: 13px; }
+
+.assistant-step { scroll-margin-top: calc(var(--topbar-height) + 12px); }
+.step-title { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 17px; }
+.step-number { width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent); color: #fff; font-size: 14px; font-weight: 700; flex: none; }
+.step-body { display: grid; gap: 14px; }
+.step-body .field input[type="text"], .step-body .field input[type="url"] { max-width: 520px; }
+.help { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+
+.dropzone {
+  display: grid; justify-items: center; gap: 6px; text-align: center; padding: 28px 18px; border: 2px dashed var(--border-strong);
+  border-radius: var(--radius); background: var(--surface-2); cursor: pointer; color: var(--text);
+}
+.dropzone .icon { width: 34px; height: 34px; color: var(--accent); }
+.dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--accent-soft); }
+.dropzone:focus-visible { outline: 3px solid var(--accent-ring); outline-offset: 2px; }
+
+.chosen-image { display: flex; align-items: center; gap: 14px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.chosen-image.old { border-color: var(--warning-border); background: var(--warning-soft); }
+.chosen-thumb { max-width: 220px; max-height: 110px; border-radius: 4px; background: #fff; border: 1px solid var(--border); flex: none; }
+.chosen-text { display: grid; gap: 4px; justify-items: start; min-width: 0; }
+.keep-line { display: flex; gap: 8px; align-items: flex-start; margin: 0; color: var(--success); font-size: 13px; }
+.keep-line .icon { flex: none; margin-top: 1px; }
+
+.audience-live { margin-top: 12px; }
+.audience-count { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 15px; }
+.audience-count .icon { color: var(--accent); }
+.people-list { columns: 2; margin: 0; padding-left: 18px; font-size: 13px; }
+.people-fold { margin-top: 2px; }
+
+.bilan-sentence { font-size: 16px; line-height: 1.5; margin: 0 0 12px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--accent-soft); }
+.bilan-list { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; }
+.bilan-list li.warn { color: var(--warning); }
+.bilan-fix { font-size: 13px; white-space: nowrap; }
+.missing-list { margin: 0; padding-left: 18px; }
+.assistant-actions { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; margin-top: 6px; }
+.assistant-actions > p { margin: 0; }
+.assistant-buttons { justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.before-after h3 { font-size: 13px; margin: 0 0 4px; }
+.before-after .preview-frame { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff; }
+
+@media (max-width: 1100px) {
+  .assistant { grid-template-columns: minmax(0, 1fr); }
+  /* Tablette : l'aperçu suit l'image choisie, juste sous l'étape 1 (même saisie, rien à basculer). */
+  .assistant { display: flex; flex-direction: column; }
+  .assistant-steps { display: contents; }
+  #step-image { order: 1; }
+  .assistant-preview { order: 2; position: static; }
+  #step-qui { order: 3; }
+  #step-quand { order: 4; }
+  #step-bilan { order: 5; }
+}
+@media (max-width: 640px) {
+  .before-after { grid-template-columns: 1fr; }
+  .people-list { columns: 1; }
+  .chosen-image { flex-direction: column; align-items: flex-start; }
+}
