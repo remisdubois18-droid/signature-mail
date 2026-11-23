@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 using Microsoft.Win32;
@@ -12,6 +14,7 @@ namespace SigMgr.Agent.Host;
 /// Installation de l'agent pour l'utilisateur, sans droits d'administrateur : copie dans
 /// %LOCALAPPDATA%\Programs\SignatureManager, démarrage à l'ouverture de session (clé « Run » de l'utilisateur), relance
 /// toutes les 5 minutes s'il a été arrêté (tâche planifiée de l'utilisateur), sans fenêtre. Une seule instance tourne.
+/// Raccourci « Mes coordonnées (signature) » dans le menu Démarrer de l'utilisateur (fenêtre où chacun complète sa signature).
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static class Installation
@@ -23,6 +26,9 @@ internal static class Installation
     private static string LocalAppData => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
     public static string InstalledExecutable => Path.Combine(AgentLayout.InstallDirectory(LocalAppData), AgentLayout.ExecutableName);
+
+    /// <summary>Raccourci du menu Démarrer de l'utilisateur (%APPDATA%\Microsoft\Windows\Start Menu\Programs).</summary>
+    public static string DetailsShortcut => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Mes coordonnées (signature).lnk");
 
     public static bool IsInstalled()
     {
@@ -129,6 +135,7 @@ internal static class Installation
         }
 
         bool watchdog = Schtasks("/Create", "/F", "/SC", "MINUTE", "/MO", "5", "/TN", AgentLayout.AutoStartName, "/TR", command);
+        CreateDetailsShortcut(target, log);
         Process.Start(new ProcessStartInfo(target, AgentLayout.BackgroundArgument) { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
 
         log("Agent installé dans " + Path.GetDirectoryName(target) + ".");
@@ -148,6 +155,7 @@ internal static class Installation
         }
 
         Schtasks("/Delete", "/F", "/TN", AgentLayout.AutoStartName);
+        RemoveDetailsShortcut(log);
         StopRunningAgent(log);
         string target = InstalledExecutable;
         if (!File.Exists(target))
@@ -179,6 +187,67 @@ internal static class Installation
         }
 
         log("Démarrage automatique retiré.");
+    }
+
+    /// <summary>
+    /// Raccourci « Mes coordonnées (signature) » du menu Démarrer vers l'agent installé (<c>--mes-coordonnees</c>), créé par
+    /// WScript.Shell. Facultatif : en cas d'échec, une ligne dans le journal et l'installation continue.
+    /// </summary>
+    private static void CreateDetailsShortcut(string target, Action<string> log)
+    {
+        object? shell = null;
+        object? link = null;
+        try
+        {
+            Type type = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("WScript.Shell introuvable sur ce PC.");
+            shell = Activator.CreateInstance(type) ?? throw new InvalidOperationException("WScript.Shell indisponible.");
+            Directory.CreateDirectory(Path.GetDirectoryName(DetailsShortcut)!);
+            link = Invoke(shell, "CreateShortcut", BindingFlags.InvokeMethod, DetailsShortcut)
+                ?? throw new InvalidOperationException("Raccourci non créé.");
+            Invoke(link, "TargetPath", BindingFlags.SetProperty, target);
+            Invoke(link, "Arguments", BindingFlags.SetProperty, "--mes-coordonnees");
+            Invoke(link, "WorkingDirectory", BindingFlags.SetProperty, Path.GetDirectoryName(target)!);
+            Invoke(link, "Description", BindingFlags.SetProperty, "Compléter ou corriger les informations de ma signature de messagerie");
+            Invoke(link, "IconLocation", BindingFlags.SetProperty, target + ",0");
+            Invoke(link, "Save", BindingFlags.InvokeMethod);
+            log("Raccourci « Mes coordonnées (signature) » ajouté au menu Démarrer.");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            log("Raccourci « Mes coordonnées (signature) » non créé dans le menu Démarrer (" + (ex.InnerException ?? ex).Message
+                + ") : la fenêtre reste accessible avec « " + AgentLayout.ExecutableName + " --mes-coordonnees ».");
+        }
+        finally
+        {
+            if (link is not null && Marshal.IsComObject(link))
+            {
+                Marshal.FinalReleaseComObject(link);
+            }
+
+            if (shell is not null && Marshal.IsComObject(shell))
+            {
+                Marshal.FinalReleaseComObject(shell);
+            }
+        }
+    }
+
+    private static object? Invoke(object target, string member, BindingFlags flags, params object[] arguments) =>
+        target.GetType().InvokeMember(member, flags, null, target, arguments, System.Globalization.CultureInfo.InvariantCulture);
+
+    private static void RemoveDetailsShortcut(Action<string> log)
+    {
+        try
+        {
+            if (File.Exists(DetailsShortcut))
+            {
+                File.Delete(DetailsShortcut);
+                log("Raccourci « Mes coordonnées (signature) » retiré du menu Démarrer.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log("Raccourci « Mes coordonnées (signature) » non retiré (" + ex.Message + ") : vous pouvez le supprimer du menu Démarrer.");
+        }
     }
 
     /// <summary>Arrête l'agent qui tourne déjà (signal d'arrêt, puis fermeture forcée des anciennes versions sans ce signal).</summary>

@@ -1,11 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using SigMgr.Agent;
 
 namespace SigMgr.Agent.Host;
@@ -20,10 +26,16 @@ namespace SigMgr.Agent.Host;
 /// SignatureManagerAgent --une-fois          un seul cycle, puis s'arrête
 /// SignatureManagerAgent --diagnostic        affiche ce que l'agent voit d'Outlook (à envoyer au support)
 /// SignatureManagerAgent --desinstaller      retire le démarrage automatique, les signatures installées, et rétablit les réglages d'origine
+/// SignatureManagerAgent --mes-coordonnees   (alias --my-details) fenêtre « Mes coordonnées » (raccourci du menu Démarrer) : la personne
+///                                           complète ou corrige les informations de sa signature ; sans fenêtre de messages
+///   [--invitation]                          ouverte par l'agent lui-même, une fois, quand la console signale une fiche absente ou incomplète
 /// Options : --serveur http://127.0.0.1:5080   --intervalle 60   --etat DOSSIER
 /// </code>
+/// « Mes coordonnées » : l'agent se présente à la console (comptes Outlook actuels du PC), démarre un relais local
+/// (http://127.0.0.1:PORT/ouvrir?t=JETON, à usage unique) et ouvre Microsoft Edge en mode application (sinon le navigateur
+/// par défaut) ; il s'arrête quand la fenêtre est fermée ou après quelques minutes sans nouvelles d'elle.
 /// </summary>
-public static class Program
+public static partial class Program
 {
     private static readonly object LogGate = new();
     private static string? logFile;
@@ -37,7 +49,8 @@ public static class Program
             return 2;
         }
 
-        bool background = args.Any(a => a.TrimStart('-', '/') is "arriere-plan" or "background");
+        // Démarrage automatique et « Mes coordonnées » : aucune fenêtre de messages.
+        bool background = args.Any(a => a.TrimStart('-', '/') is "arriere-plan" or "background" or "mes-coordonnees" or "my-details");
         if (background)
         {
             ConsoleWindow.Hide();
@@ -83,6 +96,11 @@ public static class Program
         if (options.ContainsKey("diagnostic"))
         {
             return Diagnostic(host, state, serverUri);
+        }
+
+        if (options.ContainsKey("mes-coordonnees"))
+        {
+            return MyDetails(host, state, serverUri, options.ContainsKey("invitation"));
         }
 
         if (options.ContainsKey("desinstaller"))
@@ -215,6 +233,9 @@ public static class Program
             return guard.Status;
         };
         runner.SendCheckProbe = probe;
+        // Invitation à compléter ses coordonnées : fenêtre « Mes coordonnées » ouverte une fois par compte (agent en continu seulement).
+        Func<IReadOnlyList<string>, bool> invite = _ => LaunchDetailsWindow(options, explicitServer);
+        runner.DetailsInvitation = invite;
         bool contactConsole = true;
         bool waiting = true;
         while (true)
@@ -228,7 +249,12 @@ public static class Program
                     serverUri = found;
                     server.Dispose();
                     server = Connect(serverUri, state);
-                    runner = new AgentRunner(host, server, state, Log) { SendCheckProbe = probe, TrustNewConsole = TrustNewConsole(serverUri, state, localAppData) };
+                    runner = new AgentRunner(host, server, state, Log)
+                    {
+                        SendCheckProbe = probe,
+                        TrustNewConsole = TrustNewConsole(serverUri, state, localAppData),
+                        DetailsInvitation = invite,
+                    };
                     active = runner;
                     Log("Console trouvée à l'adresse " + serverUri + ".");
                     report = runner.RunCycle();
@@ -262,6 +288,139 @@ public static class Program
             }
         }
     }
+
+    /// <summary>
+    /// Fenêtre « Mes coordonnées » : présentation à la console (comptes Outlook actuels de ce PC, sans rien installer),
+    /// relais local, puis fenêtre du navigateur ; rend la main quand la fenêtre est fermée (ou oubliée quelques minutes).
+    /// </summary>
+    /// <param name="invitation">Ouverte par l'agent (fiche incomplète) : en cas de problème, rien n'est affiché.</param>
+    [SupportedOSPlatform("windows")]
+    private static int MyDetails(WindowsOutlookHost host, string state, Uri serverUri, bool invitation)
+    {
+        using HttpAgentServer server = Connect(serverUri, state);
+        try
+        {
+            new AgentRunner(host, server, state, Log).CheckInOnly();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException)
+        {
+            Log("« Mes coordonnées » : console injoignable (" + ex.GetType().Name + ").");
+            if (!invitation)
+            {
+                ShowMessage(ex is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized }
+                    ? "Ce PC n'est pas autorisé par la console de signature. Prévenez la personne qui gère les signatures de votre organisation."
+                    : serverUri.IsLoopback
+                        ? "La console Signature Manager n'est pas ouverte sur ce PC. Lancez SignatureManager.exe, puis rouvrez « Mes coordonnées »."
+                        : "La console de signature ne répond pas pour l'instant. Réessayez dans un moment ; si cela continue, prévenez la personne qui gère les signatures de votre organisation.");
+            }
+
+            return 3;
+        }
+
+        DetailsRelay relay = DetailsRelay.Start(server, new DetailsRelayOptions { Invitation = invitation, Log = Log });
+        try
+        {
+            if (!OpenWindow(relay.StartUrl))
+            {
+                if (!invitation)
+                {
+                    ShowMessage("Impossible d'ouvrir le navigateur pour afficher « Mes coordonnées ». Réessayez, ou prévenez la personne qui gère les signatures de votre organisation.");
+                }
+
+                return 4;
+            }
+
+            Log("Fenêtre « Mes coordonnées » ouverte" + (invitation ? " (invitation à compléter la fiche)." : "."));
+            relay.Completion.GetAwaiter().GetResult();
+            return 0;
+        }
+        finally
+        {
+            relay.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+    }
+
+    /// <summary>
+    /// Ouvre la page : Microsoft Edge en mode application (petite fenêtre sans barre d'adresse) s'il est présent, sinon le
+    /// navigateur par défaut.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static bool OpenWindow(Uri url)
+    {
+        string[] roots =
+        [
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        ];
+        string? edge = roots.Where(r => r.Length > 0).Select(r => Path.Combine(r, "Microsoft", "Edge", "Application", "msedge.exe")).FirstOrDefault(File.Exists);
+        if (edge is not null)
+        {
+            try
+            {
+                var info = new ProcessStartInfo(edge) { UseShellExecute = false };
+                info.ArgumentList.Add("--app=" + url.AbsoluteUri);
+                info.ArgumentList.Add("--window-size=780,900");
+                Process.Start(info)?.Dispose();
+                return true;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                Log("Microsoft Edge n'a pas pu être lancé (" + ex.Message + ") : navigateur par défaut.");
+            }
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+            return true;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Log("Navigateur introuvable pour « Mes coordonnées » (" + ex.Message + ").");
+            return false;
+        }
+    }
+
+    /// <summary>Lance la fenêtre « Mes coordonnées » en invitation (nouveau processus : l'agent continue sans l'attendre).</summary>
+    private static bool LaunchDetailsWindow(Dictionary<string, string> options, bool explicitServer)
+    {
+        string? executable = Environment.ProcessPath;
+        if (executable is null)
+        {
+            return false;
+        }
+
+        var info = new ProcessStartInfo(executable) { UseShellExecute = false };
+        info.ArgumentList.Add("--mes-coordonnees");
+        info.ArgumentList.Add("--invitation");
+        if (options.TryGetValue("etat", out string? folder))
+        {
+            info.ArgumentList.Add("--etat");
+            info.ArgumentList.Add(folder);
+        }
+
+        if (explicitServer)
+        {
+            info.ArgumentList.Add("--serveur");
+            info.ArgumentList.Add(options["serveur"]);
+        }
+
+        using Process? process = Process.Start(info);
+        return process is not null;
+    }
+
+    /// <summary>Message à la personne (lancement sans fenêtre de messages, depuis le menu Démarrer).</summary>
+    [SupportedOSPlatform("windows")]
+    private static void ShowMessage(string text)
+    {
+        const uint iconWarning = 0x30;
+        const uint setForeground = 0x10000;
+        _ = MessageBoxW(IntPtr.Zero, text, "Mes coordonnées", iconWarning | setForeground);
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int MessageBoxW(IntPtr owner, string text, string caption, uint type);
 
     [SupportedOSPlatform("windows")]
     private static int Diagnostic(WindowsOutlookHost host, string state, Uri serverUri)
@@ -407,6 +566,7 @@ public static class Program
             ["desinstaller"] = "desinstaller", ["uninstall"] = "desinstaller", ["etat"] = "etat", ["state"] = "etat",
             ["installer"] = "installer", ["install"] = "installer", ["arriere-plan"] = "arriere-plan", ["background"] = "arriere-plan",
             ["console"] = "console", ["cle"] = "cle", ["key"] = "cle", ["empreinte"] = "empreinte", ["fingerprint"] = "empreinte",
+            ["mes-coordonnees"] = "mes-coordonnees", ["my-details"] = "mes-coordonnees", ["invitation"] = "invitation",
         };
         string[] withValue = ["serveur", "intervalle", "etat", "console", "cle", "empreinte"];
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -415,7 +575,7 @@ public static class Program
             string raw = args[i].TrimStart('-', '/');
             if (!aliases.TryGetValue(raw, out string? name))
             {
-                throw new ArgumentException("Option inconnue : " + args[i] + " (options : --installer [--console URL] [--cle CLÉ --empreinte EMPREINTE], --une-fois, --diagnostic, --desinstaller, --serveur URL, --intervalle N, --etat DOSSIER)");
+                throw new ArgumentException("Option inconnue : " + args[i] + " (options : --installer [--console URL] [--cle CLÉ --empreinte EMPREINTE], --une-fois, --diagnostic, --desinstaller, --mes-coordonnees [--invitation], --serveur URL, --intervalle N, --etat DOSSIER)");
             }
 
             if (withValue.Contains(name))

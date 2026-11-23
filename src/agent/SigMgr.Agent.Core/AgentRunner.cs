@@ -118,6 +118,31 @@ public sealed class AgentRunner
         return new CycleReport(reached, applied, statuses, corrections) { Refusal = refusal };
     }
 
+    /// <summary>
+    /// Se présente seulement à la console (comptes Outlook actuels de ce PC), sans rien installer, sans compte rendu et sans
+    /// invitation : avant d'ouvrir la fenêtre « Mes coordonnées », pour que la console sache quels comptes y montrer. L'état
+    /// de l'agent n'est pas réécrit (l'agent en arrière-plan reste seul à le tenir à jour).
+    /// </summary>
+    /// <returns>La réponse de la console (comptes à inviter compris).</returns>
+    /// <exception cref="HttpRequestException">Console injoignable, ou poste non autorisé (code 401).</exception>
+    public AgentConfiguration CheckInOnly()
+    {
+        string agentId = AgentCredentials.EnsureAgentId(stateDirectory);
+        IReadOnlyList<string> accounts = host.OfficeVersion is null ? [] : host.AccountAddresses();
+        return server.CheckIn(new AgentCheckIn(agentId, Environment.MachineName, Environment.UserName, host.OfficeVersion, accounts, store.ReadActiveVersion() ?? 0)
+        {
+            AgentVersion = AgentVersionInfo.Current,
+        });
+    }
+
+    /// <summary>
+    /// Invitation à compléter ses coordonnées, fournie par l'hôte Windows (ouvre la fenêtre « Mes coordonnées »). Appelée
+    /// quand la console signale des comptes de ce PC dont la fiche est absente ou incomplète et qui n'ont jamais été invités,
+    /// avec ces comptes ; vrai si la fenêtre a été ouverte : les comptes sont alors notés et ne seront plus réinvités.
+    /// Absente (tests, <c>--une-fois</c>, diagnostic) : aucune invitation.
+    /// </summary>
+    public Func<IReadOnlyList<string>, bool>? DetailsInvitation { get; set; }
+
     /// <summary>Retire les signatures installées par l'agent et rétablit les réglages d'origine d'Outlook.</summary>
     public void Uninstall()
     {
@@ -341,6 +366,7 @@ public sealed class AgentRunner
             consoleWasReached = true;
             state.Mappings = new Dictionary<string, string>(config.Mappings, StringComparer.OrdinalIgnoreCase);
             state.HideOtherSignatures = config.HideOtherSignatures;
+            InviteForDetails(state, accounts, config.CompleteDetails);
             if (config.InstallationId is { Length: > 0 } installation && state.InstallationId is not null
                 && !string.Equals(installation, state.InstallationId, StringComparison.Ordinal))
             {
@@ -380,6 +406,47 @@ public sealed class AgentRunner
 
             consoleWasReached = false;
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Ouvre une fois la fenêtre « Mes coordonnées » pour les comptes de ce PC que la console invite à compléter leur fiche
+    /// et qui n'ont pas encore été invités (voir <see cref="DetailsInvitation"/>).
+    /// </summary>
+    private void InviteForDetails(AgentState state, IReadOnlyList<string> accounts, IReadOnlyList<string>? toInvite)
+    {
+        if (DetailsInvitation is null || toInvite is null || toInvite.Count == 0)
+        {
+            return;
+        }
+
+        state.DetailsInvited ??= [];
+        List<string> fresh = [.. toInvite
+            .Where(a => !string.IsNullOrWhiteSpace(a) && accounts.Contains(a, StringComparer.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(a => !state.DetailsInvited.Contains(a, StringComparer.OrdinalIgnoreCase))];
+        if (fresh.Count == 0)
+        {
+            return;
+        }
+
+        bool opened;
+        try
+        {
+            opened = DetailsInvitation(fresh);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // L'invitation ne doit jamais gêner l'agent : nouvel essai au prochain passage.
+            Notice("Fenêtre « Mes coordonnées » impossible à ouvrir (" + ex.GetType().Name + ") : nouvel essai au prochain passage.");
+            opened = false;
+        }
+
+        if (opened)
+        {
+            state.DetailsInvited.AddRange(fresh);
+            state.Save(stateDirectory);
+            log("Fenêtre « Mes coordonnées » ouverte pour inviter à compléter la fiche de " + string.Join(", ", fresh) + ".");
         }
     }
 

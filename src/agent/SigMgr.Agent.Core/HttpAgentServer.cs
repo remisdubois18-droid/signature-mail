@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -8,8 +10,17 @@ using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace SigMgr.Agent;
+
+/// <summary>Réponse de la console relayée telle quelle à la fenêtre « Mes coordonnées » (voir <see cref="DetailsRelay"/>).</summary>
+/// <param name="StatusCode">Code HTTP de la console.</param>
+/// <param name="ContentType">Type du contenu (null : aucun).</param>
+/// <param name="Body">Contenu de la réponse.</param>
+/// <param name="Headers">En-têtes de sécurité repris de la console (liste fermée : <see cref="HttpAgentServer.RelayedHeaders"/>).</param>
+public sealed record RelayedResponse(int StatusCode, string? ContentType, byte[] Body, IReadOnlyList<KeyValuePair<string, string>> Headers);
 
 /// <summary>Résultat d'un enrôlement auprès d'une console partagée.</summary>
 public enum EnrollmentOutcome
@@ -37,6 +48,25 @@ public enum EnrollmentOutcome
 public sealed class HttpAgentServer : IAgentServer, IDisposable
 {
     public const string CsrfHeader = "X-SigMgr-Csrf";
+
+    /// <summary>Identifiant du poste présenté à la console en mode poste (sans secret) pour « Mes coordonnées ».</summary>
+    public const string AgentHeader = "X-SigMgr-Agent";
+
+    /// <summary>Page « Mes coordonnées » servie par la console (fichiers statiques, sans identification).</summary>
+    public const string DetailsPagePrefix = "/moi/";
+
+    /// <summary>Coordonnées de la personne (lecture et enregistrement).</summary>
+    public const string DetailsApiPath = "/api/agent/coordonnees";
+
+    /// <summary>Aperçu de la signature avec les coordonnées saisies (sans enregistrer).</summary>
+    public const string DetailsPreviewPath = "/api/agent/coordonnees/apercu";
+
+    /// <summary>
+    /// En-têtes de la console repris par le relais (liste fermée : jamais de cookie ni de HSTS, qui n'ont pas de sens pour
+    /// la page locale en http://127.0.0.1).
+    /// </summary>
+    public static IReadOnlyList<string> RelayedHeaders { get; } = ["Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy", "Cache-Control"];
+
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly HttpClient client;
@@ -144,6 +174,97 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
         }
     }
 
+    /// <summary>
+    /// Relais de la fenêtre « Mes coordonnées » : transmet une requête de la page locale à la console, avec l'identité du
+    /// poste (secret du poste en console partagée, en-tête <see cref="AgentHeader"/> en mode poste), et rend la réponse
+    /// telle quelle (erreurs comprises : la page affiche le message de la console). Seules la page (<c>/moi/…</c>) et les
+    /// adresses des coordonnées sont relayées (<see cref="IsRelayPath"/>).
+    /// </summary>
+    /// <exception cref="ArgumentException">Adresse non relayée.</exception>
+    /// <exception cref="HttpRequestException">Console injoignable (ou certificat inattendu).</exception>
+    public async Task<RelayedResponse> RelayAsync(HttpMethod method, string pathAndQuery, byte[]? body, string? contentType, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(method);
+        if (!IsRelayPath(pathAndQuery))
+        {
+            throw new ArgumentException("Adresse non relayée vers la console : " + pathAndQuery, nameof(pathAndQuery));
+        }
+
+        using var request = new HttpRequestMessage(method, new Uri(pathAndQuery, UriKind.Relative));
+        if (body is not null)
+        {
+            request.Content = new ByteArrayContent(body);
+            if (contentType is not null && MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? type))
+            {
+                request.Content.Headers.ContentType = type;
+            }
+        }
+
+        Authorize(request);
+        if (stateDirectory is not null)
+        {
+            request.Headers.Add(AgentHeader, AgentState.Load(stateDirectory).AgentId);
+        }
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException) when (certificateMismatch)
+        {
+            Refused(CertificateMismatchMessage);
+            throw;
+        }
+
+        using (response)
+        {
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                Refused(NotAuthorizedMessage);
+            }
+
+            byte[] content = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+            var headers = new List<KeyValuePair<string, string>>();
+            foreach (string name in RelayedHeaders)
+            {
+                if (response.Headers.TryGetValues(name, out IEnumerable<string>? values) || response.Content.Headers.TryGetValues(name, out values))
+                {
+                    headers.Add(new KeyValuePair<string, string>(name, string.Join(", ", values)));
+                }
+            }
+
+            return new RelayedResponse((int)response.StatusCode, response.Content.Headers.ContentType?.ToString(), content, headers);
+        }
+    }
+
+    /// <summary>
+    /// Adresse que le relais « Mes coordonnées » peut transmettre : la page (<c>/moi/</c> et ses fichiers, caractères simples
+    /// seulement, sans <c>..</c>) ou exactement l'une des deux adresses des coordonnées. Jamais d'adresse absolue (autre
+    /// serveur) ni d'autre partie de l'API.
+    /// </summary>
+    public static bool IsRelayPath(string? pathAndQuery)
+    {
+        if (string.IsNullOrEmpty(pathAndQuery) || pathAndQuery.Length > 512)
+        {
+            return false;
+        }
+
+        if (pathAndQuery is DetailsApiPath or DetailsPreviewPath)
+        {
+            return true;
+        }
+
+        int question = pathAndQuery.IndexOf('?', StringComparison.Ordinal);
+        string path = question < 0 ? pathAndQuery : pathAndQuery[..question];
+        string query = question < 0 ? string.Empty : pathAndQuery[(question + 1)..];
+        return path.StartsWith(DetailsPagePrefix, StringComparison.Ordinal)
+            && !path.Contains("..", StringComparison.Ordinal)
+            && !path.Contains("//", StringComparison.Ordinal)
+            && path.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '.' or '-' or '_')
+            && query.All(c => char.IsAsciiLetterOrDigit(c) || c is '=' or '&' or '.' or '-' or '_');
+    }
+
     public void Dispose() => client.Dispose();
 
     private T Get<T>(string path)
@@ -163,20 +284,7 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
     {
         using (request)
         {
-            if (stateDirectory is not null)
-            {
-                if (Enroll() == EnrollmentOutcome.KeyRefused)
-                {
-                    Refused("La console refuse la clé d'enrôlement de ce poste : réinstallez l'agent avec la commande affichée dans la console.");
-                }
-
-                AgentCredentials credentials = AgentCredentials.Load(stateDirectory);
-                if (!string.IsNullOrEmpty(credentials.Secret))
-                {
-                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AgentState.Load(stateDirectory).AgentId + "." + credentials.Secret);
-                }
-            }
-
+            Authorize(request);
             HttpResponseMessage response;
             try
             {
@@ -184,15 +292,14 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
             }
             catch (HttpRequestException) when (certificateMismatch)
             {
-                Refused("Le certificat de la console ne correspond pas à l'empreinte donnée à l'installation : la console a changé de certificat, "
-                    + "ou un autre serveur se fait passer pour elle. Réinstallez l'agent avec la commande affichée dans la console.");
+                Refused(CertificateMismatchMessage);
                 throw;
             }
 
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
                 response.Dispose();
-                Refused("Ce poste n'est pas (ou plus) autorisé par la console : réinstallez l'agent avec la commande affichée dans la console (clé d'enrôlement).");
+                Refused(NotAuthorizedMessage);
                 throw new HttpRequestException("Poste non autorisé par la console.", null, HttpStatusCode.Unauthorized);
             }
 
@@ -208,6 +315,33 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
             }
 
             return response;
+        }
+    }
+
+    private const string CertificateMismatchMessage =
+        "Le certificat de la console ne correspond pas à l'empreinte donnée à l'installation : la console a changé de certificat, "
+        + "ou un autre serveur se fait passer pour elle. Réinstallez l'agent avec la commande affichée dans la console.";
+
+    private const string NotAuthorizedMessage =
+        "Ce poste n'est pas (ou plus) autorisé par la console : réinstallez l'agent avec la commande affichée dans la console (clé d'enrôlement).";
+
+    /// <summary>Identifie le poste auprès de la console : enrôlement si nécessaire, puis secret du poste (console partagée).</summary>
+    private void Authorize(HttpRequestMessage request)
+    {
+        if (stateDirectory is null)
+        {
+            return;
+        }
+
+        if (Enroll() == EnrollmentOutcome.KeyRefused)
+        {
+            Refused("La console refuse la clé d'enrôlement de ce poste : réinstallez l'agent avec la commande affichée dans la console.");
+        }
+
+        AgentCredentials credentials = AgentCredentials.Load(stateDirectory);
+        if (!string.IsNullOrEmpty(credentials.Secret))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AgentState.Load(stateDirectory).AgentId + "." + credentials.Secret);
         }
     }
 

@@ -21,8 +21,13 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
   non affiché, adresse affichée. La modification attend « Envoyer aux PC » ; le bilan nomme son auteur.
 - Éditeur : « Téléphone interne » dans les réglages rapides ; import/export CSV : colonne « Téléphone interne ».
 - API : `/api/agent/coordonnees` (+ `/apercu`), page `/moi/` ; `CompleteDetails` dans la réponse au PC (T-89).
-- Tests : 10 tests .NET (correction, mise en forme, portable masqué, personne hors annuaire, compte d'un autre PC
-  refusé, synchronisation AD qui garde la correction, console, invitation) ; parcours `mes-coordonnees.cjs`.
+- Programme du PC : commande `--mes-coordonnees` (Edge en mode application, sinon le navigateur par défaut), relais
+  local (jeton à usage unique, cookie propre à la fenêtre, contrôle de `Host`, d'`Origin` et de l'en-tête anti-CSRF,
+  tailles bornées, arrêt sans signe de vie), raccourci du menu Démarrer créé à l'installation et retiré à la
+  désinstallation, invitation au premier passage mémorisée par compte.
+- Tests : 38 tests .NET (correction, mise en forme, portable masqué, personne hors annuaire, compte d'un autre PC
+  refusé, synchronisation AD qui garde la correction, console, invitation ; relais : jeton, cookie, Host/Origin,
+  requêtes malformées ou trop grosses, console partagée avec secret du PC, arrêt) ; parcours `mes-coordonnees.cjs`.
 
 ### Ajouté (2026-11-23) — plusieurs logos différents, toutes les images, plusieurs images à la fois
 - **Retirer ou remplacer une image** : « Quelles images retirer ? » — **une ou plusieurs images précises** (jusqu'à

@@ -120,9 +120,12 @@ function draw() {
   const p = person();
   const people = state.data.people;
   const org = (state.data.organisation || '').trim();
+  // Fenêtre ouverte d'elle-même par le PC (fiche absente ou incomplète) : on dit pourquoi.
+  const invited = new URLSearchParams(location.search).get('invitation') === '1';
   const head = h('header', { class: 'moi-head' },
     h('p', { class: 'moi-org', text: org ? org + ' — votre signature e-mail' : 'Votre signature e-mail' }),
     h('h1', { text: 'Mes coordonnées' }),
+    invited ? h('p', { class: 'moi-invite', id: 'moi-invite', text: 'Il manque des informations pour votre signature. Prenez une minute pour les vérifier : cette fenêtre ne s\'ouvrira plus d\'elle-même. Vous la retrouverez dans le menu Démarrer, « Mes coordonnées (signature) ».' }) : null,
     h('p', { class: 'moi-intro', text: p.known
       ? 'Ces informations apparaissent dans votre signature Outlook. Celles de l\'annuaire sont déjà remplies : corrigez ce qui ne va pas, complétez ce qui manque.'
       : 'Vous n\'êtes pas encore dans l\'annuaire : remplissez vos informations, elles serviront à votre signature Outlook.' }));

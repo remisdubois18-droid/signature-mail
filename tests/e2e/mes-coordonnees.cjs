@@ -99,6 +99,14 @@ const assert = (ok, message) => { if (!ok) throw new Error(message); };
     await page2.screenshot({ path: shots + '/mes-coordonnees-3-nouvelle-personne.png', fullPage: true });
     await ctx2.close();
 
+    // ---------- Fenêtre ouverte d'elle-même (invitation) : elle dit pourquoi ----------
+    const ctx4 = await browser.newContext({ viewport: { width: 780, height: 700 }, locale: 'fr-FR', extraHTTPHeaders: { 'X-SigMgr-Agent': pc2 } });
+    const page4 = await ctx4.newPage();
+    await page4.goto(base + 'moi/?invitation=1');
+    await page4.waitForSelector('#moi-invite');
+    assert((await page4.locator('#moi-invite').innerText()).includes('menu Démarrer'), 'Invitation non expliquée');
+    await ctx4.close();
+
     // ---------- Sans PC identifié : renvoi au menu Démarrer ----------
     const ctx3 = await browser.newContext({ viewport: { width: 780, height: 600 }, locale: 'fr-FR' });
     const page3 = await ctx3.newPage();

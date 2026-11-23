@@ -45,6 +45,12 @@ public sealed class AgentState
     /// <summary>Dossiers où des signatures de l'utilisateur ont été mises de côté (à restaurer).</summary>
     public List<string> HiddenSignatures { get; set; } = [];
 
+    /// <summary>
+    /// Comptes Outlook déjà invités à compléter leurs coordonnées (fenêtre « Mes coordonnées » ouverte une fois) : jamais
+    /// réinvités. Absent des fichiers d'état plus anciens : liste vide.
+    /// </summary>
+    public List<string> DetailsInvited { get; set; } = [];
+
     public static AgentState Load(string directory)
     {
         string path = Path.Combine(directory, FileName);
