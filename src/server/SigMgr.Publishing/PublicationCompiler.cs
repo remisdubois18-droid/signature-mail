@@ -60,6 +60,14 @@ public sealed record PublishedVariant(
     public IReadOnlyList<string>? RemoveImages { get; init; }
 
     /// <summary>
+    /// Complément : retirer toutes les images de la signature personnelle (le texte est conservé). Absent sinon
+    /// (format des paquets antérieurs inchangé).
+    /// </summary>
+    [JsonPropertyName("removeAllImages")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RemoveAllImages { get; init; }
+
+    /// <summary>
     /// Ajouts empilés sous la signature (modèles des bannières), pour l'affichage dans la console. Absent sans ajout
     /// (format des paquets antérieurs inchangé) ; ignoré par les postes et la passerelle.
     /// </summary>
@@ -430,8 +438,9 @@ public static class PublicationCompiler
             ? [.. templates.Where(t => t.Placement == TemplatePlacement.AppendToPersonal).SelectMany(t => t.RemoveImages ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]
             : [];
         List<string>? removed = removedAll.Count > 0 ? removedAll : null;
+        bool removeAll = complement && templates.Any(t => t.Placement == TemplatePlacement.AppendToPersonal && t.RemoveAllImages);
         string templateId = templateIds[0];
-        string id = VariantId(string.Join("+", templateIds), rendered, complement, removed);
+        string id = VariantId(string.Join("+", templateIds), rendered, complement, removed, removeAll);
         if (!variants.ContainsKey(id))
         {
             variants[id] = new PublishedVariant(
@@ -444,6 +453,7 @@ public static class PublicationCompiler
             {
                 Placement = complement ? PublishedVariant.AppendToPersonal : null,
                 RemoveImages = removed,
+                RemoveAllImages = removeAll ? true : null,
                 Additions = additionIds.Count > 0 ? [.. additionIds] : null,
             };
         }
@@ -451,10 +461,10 @@ public static class PublicationCompiler
         return id;
     }
 
-    private static string VariantId(string templateId, RenderedSignature rendered, bool complement = false, IReadOnlyList<string>? removed = null)
+    private static string VariantId(string templateId, RenderedSignature rendered, bool complement = false, IReadOnlyList<string>? removed = null, bool removeAll = false)
     {
         // Le mode complément et les images à retirer font partie de l'identité : les changer change la variante.
-        string extra = complement ? "\ncomplement:" + string.Join(",", removed ?? []) : string.Empty;
+        string extra = complement ? "\ncomplement:" + string.Join(",", removed ?? []) + (removeAll ? "\nremove-all-images" : string.Empty) : string.Empty;
         byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(templateId + "\n" + rendered.Html + "\n" + rendered.Text + extra));
         return "v-" + Convert.ToHexStringLower(digest, 0, 8);
     }

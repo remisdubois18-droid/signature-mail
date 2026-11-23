@@ -348,6 +348,71 @@ public sealed class ComplementSignatureTests
     }
 
     [Fact]
+    public async Task Toutes_les_images_retirees_logos_differents_texte_conserve_nouvelles_images_dessous()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        using HttpClient client = server.Client();
+        var outlook = new FakeOutlook();
+        WritePersonal(outlook, "Technicien Système et Réseau");
+        // Signature faite à une autre époque : un autre logo (inconnu de la console) et une icône en ligne, en plus de
+        // l'ancien logo (VML + image de repli).
+        File.WriteAllBytes(Path.Combine(outlook.SignaturesDirectory, Personal + "_files", "image003.png"), Stripes());
+        string personal = Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(outlook.SignaturesDirectory, Personal + ".htm")));
+        personal = personal.Replace("</body>", "<p class=MsoNormal><img width=90 height=40 src=\"Jordan%20MARKUT_files/image003.png\"> "
+            + "<a href=\"https://reseau.example/ville\"><img src=\"https://reseau.example/icone.png\" width=16 height=16></a> Suivez-nous</p>\r\n</body>", StringComparison.Ordinal);
+        File.WriteAllBytes(Path.Combine(outlook.SignaturesDirectory, Personal + ".htm"), Encoding.Latin1.GetBytes(personal));
+        outlook.Settings[AgentRunner.NewSignatureSetting] = Personal;
+        Assert.True((await client.PostAsync("/api/directory/person", new StringContent("{\"email\":\"" + Account + "\",\"displayName\":\"Jordan Markut\"}", Encoding.UTF8, "application/json"))).IsSuccessStatusCode);
+
+        JsonNode defaut = JsonNode.Parse(await client.GetStringAsync("/api/rules"))!["rules"]!.AsArray().Single(r => r!["id"]!.GetValue<string>() == "defaut")!.DeepClone();
+        defaut["action"] = "KeepPersonal";
+        defaut["templateId"] = null;
+        Assert.True((await client.PutAsync("/api/rules/defaut", new StringContent(defaut.ToJsonString(), Encoding.UTF8, "application/json"))).IsSuccessStatusCode);
+
+        // Toutes les images retirées, deux nouvelles images ajoutées dessous en une fois.
+        string logo = await Upload(client, Logo(christmas: true));
+        string label = await Upload(client, Logo(scale: 3));
+        var request = new JsonObject
+        {
+            ["rule"] = new JsonObject { ["name"] = "Nouvelle identité", ["target"] = new JsonObject { ["kind"] = "All" } },
+            ["template"] = new JsonObject
+            {
+                ["name"] = "Nouvelle identité", ["removeAllImages"] = true,
+                ["blocks"] = new JsonArray(
+                    new JsonObject { ["type"] = "image", ["source"] = "asset:" + logo, ["altText"] = "Ville de Montluçon", ["widthPx"] = 120, ["heightPx"] = 50 },
+                    new JsonObject { ["type"] = "image", ["source"] = "asset:" + label, ["altText"] = "Label", ["widthPx"] = 90, ["heightPx"] = 40 }),
+            },
+        };
+        HttpResponseMessage saved = await client.PostAsync("/api/ajouts", new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json"));
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        Assert.True(JsonNode.Parse(await saved.Content.ReadAsStringAsync())!["template"]!["removeAllImages"]!.GetValue<bool>());
+        JsonNode travaux = JsonNode.Parse(await client.GetStringAsync("/api/travaux"))!;
+        Assert.Contains("\"kind\":\"image\"", travaux.ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/publish", null)).StatusCode);
+
+        using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+        var runner = new AgentRunner(outlook, http, Path.Combine(Path.GetTempPath(), "sigmgr-agent-" + Guid.NewGuid().ToString("N")), _ => { });
+        AgentAccountStatus status = Assert.Single(runner.RunCycle().Accounts);
+        Assert.Equal(AgentAccountState.Installed, status.Status);
+        Assert.Contains("3 ancienne(s) image(s) retirée(s)", status.Detail, StringComparison.Ordinal);
+        string composite = outlook.Composite();
+        // Texte et mise en forme conservés, lien texte conservé ; aucune ancienne image, même en ligne.
+        Assert.Contains("<b>Jordan MARKUT</b><br>Technicien Système et Réseau", composite, StringComparison.Ordinal);
+        Assert.Contains("Ville de Montluçon<br>Cité administrative", composite, StringComparison.Ordinal);
+        Assert.Contains("Suivez-nous", composite, StringComparison.Ordinal);
+        foreach (string gone in new[] { "image001.png", "image002.png", "image003.png", "icone.png", "v:imagedata" })
+        {
+            Assert.DoesNotContain(gone, composite, StringComparison.Ordinal);
+        }
+
+        int text = composite.IndexOf("Suivez-nous", StringComparison.Ordinal);
+        Assert.True(text < composite.IndexOf(logo, StringComparison.Ordinal) && composite.IndexOf(logo, StringComparison.Ordinal) < composite.IndexOf(label, StringComparison.Ordinal),
+            "Les nouvelles images doivent être sous la signature personnelle, dans l'ordre choisi.");
+        Assert.StartsWith("Jordan MARKUT", File.ReadAllText(Path.Combine(outlook.SignaturesDirectory, SignatureInstaller.BaseName + ".txt")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Sans_signature_personnelle_le_complement_est_installe_seul()
     {
         await using var server = new ServerFixture();
@@ -381,5 +446,12 @@ public sealed class ComplementSignatureTests
         HttpResponseMessage refused = await client.PutAsync("/api/templates/classique", new StringContent(classic.ToJsonString(), Encoding.UTF8, "application/json"));
         string body = await refused.Content.ReadAsStringAsync();
         Assert.True(refused.StatusCode == HttpStatusCode.BadRequest || body.Contains("Seule une bannière", StringComparison.Ordinal), body);
+
+        // « Toutes les images » : de même, réservé à un ajout sous la signature de chacun.
+        JsonNode all = JsonNode.Parse(await client.GetStringAsync("/api/templates/classique"))!;
+        all["removeAllImages"] = true;
+        HttpResponseMessage refusedAll = await client.PutAsync("/api/templates/classique", new StringContent(all.ToJsonString(), Encoding.UTF8, "application/json"));
+        string bodyAll = await refusedAll.Content.ReadAsStringAsync();
+        Assert.True(refusedAll.StatusCode == HttpStatusCode.BadRequest || bodyAll.Contains("Seule une bannière", StringComparison.Ordinal), bodyAll);
     }
 }

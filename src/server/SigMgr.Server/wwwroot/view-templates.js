@@ -5,7 +5,7 @@ import {
 import { personalExampleHtml, ruleSentence, plural } from './ui-commun.js';
 import { renderTemplateEditor as openEditor } from './ui-modeles-editeur.js';
 import {
-  pendingBadge, usageLine, popupMenu, beforeAfter, isAddition, isRemovalOnly, additionRuleOf, openHref, wizardHref,
+  pendingBadge, usageLine, popupMenu, beforeAfter, isAddition, isRemovalOnly, additionRuleOf, openHref, wizardHref, wizardOf,
   peopleHref, recipientsHref, ruleHref, rulesUsing,
 } from './ui-modeles-commun.js';
 
@@ -112,7 +112,7 @@ function actionsBand() {
     }),
     tile({
       kind: 'image', title: 'Retirer ou remplacer une image',
-      text: 'Seule l\'image choisie (un ancien logo…) est retirée ou remplacée ; le reste est conservé.',
+      text: 'Un ancien logo, plusieurs logos différents ou toutes les images sont retirés, et remplacés si vous le souhaitez ; le texte est conservé.',
       action: h('a', { class: 'btn-link', href: '#/image', id: 'tpl-replace-image' }, icon('swap'), h('span', { text: 'Retirer ou remplacer une image' })),
     }));
 }
@@ -130,6 +130,10 @@ const assetUrl = (name) => '/api/assets/' + encodeURIComponent(String(name).repl
 
 function thumbnail(t) {
   // Image retirée : l'ancienne image recherchée, barrée ; ce qui est conservé est dit en clair.
+  if (isRemovalOnly(t) && t.removeAllImages) {
+    return h('div', { class: 'tpl-thumb tpl-thumb-removal' },
+      h('p', { class: 'small-text', text: 'Toutes les images de la signature de chacun sont retirées (anciens logos, photo, icônes) ; le texte est conservé.' }));
+  }
   if (isRemovalOnly(t)) {
     return h('div', { class: 'tpl-thumb tpl-thumb-removal' },
       h('div', { class: 'tpl-removal-images' }, (t.removeImages || []).slice(0, 3).map((name) => h('span', { class: 'tpl-removal-image' }, h('img', { src: assetUrl(name), alt: '' })))),
@@ -214,7 +218,7 @@ async function duplicateTemplate(t) {
     if (!r.ok) { notify((r.data && r.data.message) || 'Duplication impossible.', { kind: 'error' }); return; }
     notify('Copie créée en brouillon, avec les mêmes destinataires et les mêmes dates : rien n\'est envoyé.', { kind: 'success' });
     await refreshStatus();
-    location.hash = '#/' + (isRemovalOnly(t) ? 'image' : 'banniere') + '/' + encodeURIComponent(r.data.rule.id);
+    location.hash = '#/' + wizardOf(t) + '/' + encodeURIComponent(r.data.rule.id);
     return;
   }
   const r = await api('POST', '/api/templates', { name: ('Copie de ' + t.name).slice(0, 80), copyFrom: t.id });

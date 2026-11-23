@@ -53,7 +53,7 @@ Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une
 - En haut à droite : la pastille (« 3 changements prêts », « Tout est envoyé ») et le bouton **Envoyer aux PC**. **Rien ne part aux PC sans ce bouton.**
 
 **Étape 2 — Ajouter la bannière de Noël** (bouton **Ajouter une bannière** de l'accueil) — *le parcours principal, sans rien connaître de l'outil*
-1. **Votre bannière** : déposez l'image (ou cliquez pour la choisir). Elle apparaît aussitôt à droite, sous un exemple de signature. Donnez-lui un nom (« Noël »), et un lien si vous voulez.
+1. **Votre bannière** : déposez l'image (ou cliquez pour la choisir). Elle apparaît aussitôt à droite, sous un exemple de signature. Donnez-lui un nom (« Noël »), et un lien si vous voulez. Plusieurs images (logo + label, partenaires…) : déposez-les ensemble ou avec « Ajouter une autre image », puis « L'une sous l'autre » ou « Côte à côte ».
 2. **Qui la reçoit ?** : Tout le personnel, un ou plusieurs groupes, ou des personnes précises ; « Ajouter des exceptions » si besoin. Le nombre de personnes s'affiche, avec la liste.
 3. **Quand ?** : **Pendant une période**, premier et dernier jour (les deux sont **inclus**). La phrase sous les dates le confirme.
 4. **Vérifier et envoyer** : une phrase résume tout (« La bannière « Noël » sera ajoutée sous la signature de 79 personnes, du mardi 1er décembre au jeudi 31 décembre 2026 inclus… »). Chaque point a son lien « Modifier » : on corrige sans recommencer.
@@ -61,7 +61,10 @@ Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une
 - La bannière s'ajoute **sous** la signature de chacun : la signature de l'organisation, ou celle que la personne a écrite dans Outlook, reste telle quelle.
 
 **Étape 3 — Retirer ou remplacer une image** (bouton de l'accueil) — par exemple l'ancien logo que chacun a recopié dans sa signature
-- Déposez l'ancien logo : la console montre l'image recherchée, dit si elle sera reconnue à coup sûr (PNG : oui, même réenregistrée ; JPG/GIF : seulement le même fichier), et ce qui est **conservé** (le texte de chacun, ses autres images). Choisissez « La retirer seulement » ou « La remplacer par une nouvelle image » (ajoutée dessous). Avant / après à droite, puis même fin qu'à l'étape 2.
+- **Quelles images retirer ?** « Une ou plusieurs images précises » : déposez l'ancien logo (et, si les signatures ont été faites à des époques différentes, les autres anciens logos : ensemble ou l'un après l'autre, 10 au plus). La console montre chaque image recherchée, dit si elle sera reconnue à coup sûr (PNG : oui, même réenregistrée ; JPG/GIF : seulement le même fichier), et ce qui est **conservé** (le texte de chacun, ses autres images).
+- Ou **« Toutes les images de leur signature »** : tous les logos, quelle que soit leur version, la photo et les icônes sont retirés ; le texte reste. À essayer sur une signature Outlook qui contient deux logos différents et une icône.
+- Puis « Les retirer seulement » ou « Les remplacer par une nouvelle image » (ajoutée dessous). Vous pouvez déposer **plusieurs images à la fois** et choisir « L'une sous l'autre » ou « Côte à côte ». Avant / après à droite, puis même fin qu'à l'étape 2.
+- À vérifier dans le vrai Outlook : après l'envoi et le passage de l'agent, la signature « Signature Manager » garde votre texte, sans aucune des anciennes images, avec la ou les nouvelles images dessous. **L'agent du PC doit être celui de ce paquet** (un agent plus ancien ignore « toutes les images »).
 - Cela concerne les personnes qui **gardent leur propre signature**. Pour l'activer pour tout le monde : **Destinataires et périodes** → la ligne « tout le personnel » → « Chacun garde sa propre signature ».
 
 **Étape 4 — Signatures et bannières** (menu)

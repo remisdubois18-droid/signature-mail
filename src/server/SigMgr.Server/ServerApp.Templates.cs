@@ -51,7 +51,7 @@ public static partial class ServerApp
             {
                 t.Id, t.Name, Blocks = t.Blocks.Count, Errors = TemplateValidator.Validate(t).Count(i => i.Severity == IssueSeverity.Error),
                 // Refonte : bannière (ajout sous la signature) ou signature de l'organisation, images retirées, images utilisées.
-                t.Placement, t.RemoveImages,
+                t.Placement, t.RemoveImages, t.RemoveAllImages,
                 Assets = AssetReference.Find(System.Text.Json.JsonSerializer.Serialize(t.Blocks, WorkspaceStore.Json)).Distinct(StringComparer.Ordinal).ToList(),
             })));
 
@@ -89,6 +89,7 @@ public static partial class ServerApp
                         Thumbnail = thumbnail,
                         Addition = t.Placement == TemplatePlacement.AppendToPersonal ? html : null,
                         t.RemoveImages,
+                        t.RemoveAllImages,
                     };
                 }));
         });

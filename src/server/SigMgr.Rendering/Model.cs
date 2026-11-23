@@ -41,6 +41,14 @@ public sealed class SignatureTemplate
     /// poste les y reconnaît, par exemple un ancien logo recopié par chaque personne.
     /// </summary>
     public Collection<string> RemoveImages { get; init; } = [];
+
+    /// <summary>
+    /// Complément seulement : retirer TOUTES les images de la signature personnelle (anciens logos différents selon
+    /// l'époque où chacun a écrit la sienne, photo, icônes…), le texte étant conservé. Absent des fichiers tant qu'il
+    /// est faux (format antérieur inchangé).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RemoveAllImages { get; set; }
 }
 
 /// <summary>Place de la signature gérée par l'outil dans Outlook.</summary>

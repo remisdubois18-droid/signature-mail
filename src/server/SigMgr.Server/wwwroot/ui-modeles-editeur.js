@@ -158,7 +158,7 @@ export async function renderTemplateEditor(main, id, params) {
   template.blocks = template.blocks || [];
 
   // ---------- état de l'éditeur ----------
-  const snap = () => JSON.stringify({ name: template.name, style: template.style, blocks: template.blocks, customHtml: template.customHtml || null, customText: template.customText || null, placement: template.placement || 'Replace', removeImages: template.removeImages || [] });
+  const snap = () => JSON.stringify({ name: template.name, style: template.style, blocks: template.blocks, customHtml: template.customHtml || null, customText: template.customText || null, placement: template.placement || 'Replace', removeImages: template.removeImages || [], removeAllImages: Boolean(template.removeAllImages) });
   let savedSnap = isNew ? null : snap();
   let current = snap();
   const past = [];
@@ -263,6 +263,7 @@ export async function renderTemplateEditor(main, id, params) {
     template.customText = data.customText;
     template.placement = data.placement || 'Replace';
     template.removeImages = Array.isArray(data.removeImages) ? data.removeImages : [];
+    template.removeAllImages = Boolean(data.removeAllImages);
     expert = Boolean(template.customHtml && template.customHtml.trim());
     selectedRef = previousKey ? blockAt(previousKey) || null : null;
     lastRecord = { kind: null, key: null, at: 0 };
@@ -385,7 +386,10 @@ export async function renderTemplateEditor(main, id, params) {
       previewBox.append(h('p', { class: 'preview-legend' }, icon('info'),
         h('span', { text: 'En pointillés : un exemple de signature personnelle. La vraie, écrite par chacun dans Outlook, est conservée telle quelle.' })));
     }
-    if (addition && (template.removeImages || []).length) {
+    if (addition && template.removeAllImages) {
+      previewBox.append(h('p', { class: 'preview-legend tpl-removed-legend' }, icon('info'),
+        h('span', { text: 'Toutes les images de la signature personnelle (anciens logos, photo, icônes) sont enlevées ; son texte est conservé.' })));
+    } else if (addition && (template.removeImages || []).length) {
       previewBox.append(h('p', { class: 'preview-legend tpl-removed-legend' }, icon('info'),
         h('span', { text: (template.removeImages.length > 1 ? 'Les images à retirer sont enlevées' : 'L\'image à retirer est enlevée') + ' de la signature personnelle quand le PC la reconnaît ; tout le reste est conservé.' })));
     }
@@ -990,7 +994,7 @@ export async function renderTemplateEditor(main, id, params) {
       const radio = h('input', { type: 'radio', name: 'tpl-placement', value, id: 'tpl-placement-' + value, checked: current === value, disabled: disabled || undefined, 'data-focus': 'placement' });
       radio.addEventListener('change', () => {
         template.placement = value;
-        if (value === 'Replace') template.removeImages = [];
+        if (value === 'Replace') { template.removeImages = []; template.removeAllImages = false; }
         drawGeneral();
         commit('edit');
         quick.draw(true);

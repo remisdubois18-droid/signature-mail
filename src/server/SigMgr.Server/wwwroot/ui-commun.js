@@ -155,9 +155,11 @@ export function ruleSentence(rule, { tag = 'p', className = 'rule-sentence', id 
   if (rule.layer === 'Addition') {
     const t = templateOf(rule.templateId);
     const blocks = t ? (typeof t.blocks === 'number' ? t.blocks : (t.blocks || []).length) : 0;
-    const removal = t && !blocks && (t.removeImages || []).length;
-    if (removal) {
-      return h(tag, { class: className, id }, 'L\'image ', h('strong', { text: '« ' + templateName(rule.templateId) + ' »' }), ' est retirée de la signature personnelle ', h('strong', { text: audienceText(rule, { of: true }) }), tail);
+    if (removesImages(t)) {
+      const count = (t.removeImages || []).length;
+      const what = t.removeAllImages ? 'toutes les images' : count > 1 ? count + ' anciennes images' : 'l\'ancienne image';
+      return h(tag, { class: className, id }, h('strong', { text: '« ' + templateName(rule.templateId) + ' »' }), ' retire ' + what + ' de la signature personnelle ', h('strong', { text: audienceText(rule, { of: true }) }),
+        blocks ? (except ? ', et ajoute la nouvelle image dessous' : ' et ajoute la nouvelle image dessous') : null, tail);
     }
     return h(tag, { class: className, id }, 'La bannière ', h('strong', { text: '« ' + templateName(rule.templateId) + ' »' }), ' est ajoutée sous la signature ', h('strong', { text: audienceText(rule, { of: true }) }), tail);
   }
@@ -351,13 +353,19 @@ const escapeHtml = (t) => String(t === undefined || t === null ? '' : t).replace
 
 // Exemple de signature personnelle (la vraie est sur le PC de chacun, la console ne la connaît pas).
 // imageSrc : image à montrer dans l'exemple (ancien logo recherché).
-export function personalExampleHtml({ name, title, imageSrc } = {}) {
+// images : plusieurs images dans l'exemple (anciens logos d'époques différentes, icône…), côte à côte.
+export function personalExampleHtml({ name, title, imageSrc, images } = {}) {
+  const list = [...(imageSrc ? [imageSrc] : []), ...(images || [])];
   return '<div style="border:1px dashed #9aa4b2;border-radius:6px;padding:8px 10px 10px;margin:0 0 8px;font-family:Arial,sans-serif;font-size:13px;color:#333;background:#fbfbfc">'
     + '<div style="font-size:11px;color:#6b7686;margin:0 0 6px;text-transform:uppercase;letter-spacing:.04em">Exemple de signature personnelle</div>'
     + '<strong>' + escapeHtml(name || 'Camille Rousseau') + '</strong><br>' + escapeHtml(title || 'Chargée de mission') + '<br><span style="color:#555">04 70 00 00 00</span>'
-    + (imageSrc ? '<br><img src="' + escapeHtml(imageSrc) + '" alt="" style="max-width:180px;max-height:80px;margin-top:6px">' : '')
+    + (list.length ? '<br>' + list.map((src) => '<img src="' + escapeHtml(src) + '" alt="" style="max-width:' + (list.length > 1 ? 130 : 180) + 'px;max-height:80px;margin:6px 8px 0 0;vertical-align:middle">').join('') : '')
     + '</div>';
 }
+
+// Bannière (ajout sous la signature de chacun) qui retire des images de la signature personnelle : une ou plusieurs
+// images précises, ou toutes ses images.
+export const removesImages = (t) => Boolean(t) && ((t.removeImages || []).length > 0 || Boolean(t.removeAllImages));
 
 // Aperçu d'une bannière : la signature du dessus (organisation, ou exemple personnel), puis la bannière.
 // example : réponse « example » de POST /api/ajouts/bilan, ou { baseKind: 'personnelle', additionHtml } avant tout calcul.
@@ -365,7 +373,7 @@ export function bannerPreview(example, { personName: who, legend = true } = {}) 
   const ex = example || {};
   const top = ex.baseKind === 'organisation' && ex.baseHtml ? ex.baseHtml : personalExampleHtml({ name: ex.name || who });
   const others = (ex.otherAdditions || []).join('');
-  const frame = previewFrame(top + others + '<div data-ajout="1">' + (ex.additionHtml || '') + '</div>');
+  const frame = previewFrame(top + others + '<div data-ajout="1">' + (ex.additionHtml || '') + '</div>', { fit: true });
   const caption = !legend ? null : ex.baseKind === 'organisation'
     ? h('p', { class: 'preview-legend' }, icon('info'), h('span', { text: 'Signature de l\'organisation « ' + (ex.baseName || '') + ' » de ' + (ex.name || '') + ', inchangée ; la bannière s\'ajoute dessous' + (others ? ', après celle déjà en place.' : '.') }))
     : h('p', { class: 'preview-legend' }, icon('info'), h('span', { text: 'En pointillés : un exemple de signature personnelle. La vraie, écrite par chacun dans Outlook, est conservée telle quelle ; la bannière s\'ajoute dessous.' }));

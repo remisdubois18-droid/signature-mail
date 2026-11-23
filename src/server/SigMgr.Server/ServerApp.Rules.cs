@@ -121,8 +121,8 @@ public static partial class ServerApp
 
             PublishedVariant? variant = result!.VariantFor(address);
             return variant is null
-                ? Results.Ok(new { Ok = true, Html = (string?)null, Text = (string?)null, Complement = false, RemoveImages = (IReadOnlyList<string>?)null })
-                : Results.Ok(new { Ok = true, variant.Html, variant.Text, Complement = string.Equals(variant.Placement, PublishedVariant.AppendToPersonal, StringComparison.Ordinal), variant.RemoveImages });
+                ? Results.Ok(new { Ok = true, Html = (string?)null, Text = (string?)null, Complement = false, RemoveImages = (IReadOnlyList<string>?)null, RemoveAllImages = false })
+                : Results.Ok(new { Ok = true, variant.Html, variant.Text, Complement = string.Equals(variant.Placement, PublishedVariant.AppendToPersonal, StringComparison.Ordinal), variant.RemoveImages, RemoveAllImages = variant.RemoveAllImages == true });
         });
     }
 

@@ -91,6 +91,12 @@ const fail = (message) => { throw new Error(message); };
   await page.click('#tpl-undo');
   await page.waitForSelector('#tpl-removed-images img.tpl-removed-thumb');
   if (!(await page.isChecked('#tpl-placement-AppendToPersonal'))) fail('Annuler doit rétablir l\'ajout sous la signature');
+  // « Toutes les images de leur signature » : la liste des images précises s'efface, la note dit ce qui reste ; décocher la rétablit.
+  await page.check('#tpl-remove-all');
+  await page.waitForSelector('#tpl-remove-all-note');
+  if (await page.locator('#tpl-removed-images').count()) fail('Images précises encore listées avec « toutes les images »');
+  await page.uncheck('#tpl-remove-all');
+  await page.waitForSelector('#tpl-removed-images img.tpl-removed-thumb');
 
   // Catalogue : famille « Bannières et images ajoutées sous la signature », sous un exemple de signature personnelle.
   await page.goto(base + '#/templates');
@@ -105,14 +111,15 @@ const fail = (message) => { throw new Error(message); };
   await page.screenshot({ path: shots + '/ux-complement-catalogue.png', fullPage: true });
 
   // Destinataires : une règle d'ajout pour tout le personnel (ce que fait l'assistant). La carte s'ouvre alors dans
-  // l'assistant ; l'éditeur le rappelle et garde le type « Ajout sous la signature de chacun ».
+  // l'assistant (« Retirer ou remplacer une image », puisqu'elle retire l'ancien logo) ; l'éditeur le rappelle et garde le type « Ajout sous la signature de chacun ».
   const rule = (await call('PUT', '/api/rules/nouvelle', { name: 'Noël à Montval', enabled: true, layer: 'Addition', target: { kind: 'All' }, exclusions: [], action: 'ApplyTemplate', templateId: id, lock: 'Enforced' })).data.rule;
   await page.reload();
   await card.waitFor();
-  if ((await card.locator('a.tpl-edit').getAttribute('href')) !== '#/banniere/' + rule.id) fail('La bannière doit s\'ouvrir dans l\'assistant');
+  // Elle retire aussi l'ancien logo : elle s'ouvre dans « Retirer ou remplacer une image », qui montre les deux.
+  if ((await card.locator('a.tpl-edit').getAttribute('href')) !== '#/image/' + rule.id) fail('La bannière doit s\'ouvrir dans l\'assistant');
   if (!/(Prévue pour|Reçue par) \d+ personnes/.test(await card.innerText()) || !(await card.innerText()).includes('Prête à envoyer')) fail('Utilisation de la bannière : ' + await card.innerText());
   await page.goto(base + '#/templates/' + id);
-  await page.waitForSelector('#tpl-wizard-hint a[href="#/banniere/' + rule.id + '"]');
+  await page.waitForSelector('#tpl-wizard-hint a[href="#/image/' + rule.id + '"]');
   if (!(await page.isDisabled('#tpl-placement-Replace'))) fail('Une bannière qui a ses destinataires reste un ajout sous la signature');
 
   // Envoi aux PC (décision explicite, hors de cet écran) : la carte n'a plus rien à signaler, l'éditeur dit « Envoyée ».

@@ -217,6 +217,16 @@ export function quickPanel({ template, commit, drawBlocks, reveal, announce, isE
   function removedRow() {
     if (template.placement !== 'AppendToPersonal') return null;
     const removed = Array.isArray(template.removeImages) ? template.removeImages : [];
+    // Toutes les images : utile quand chacun a un logo différent selon l'époque où il a écrit sa signature.
+    const all = h('input', { type: 'checkbox', id: 'tpl-remove-all', checked: Boolean(template.removeAllImages) });
+    all.addEventListener('change', () => { template.removeAllImages = all.checked; commit('edit'); draw(true); });
+    const allRow = h('label', { class: 'check', for: 'tpl-remove-all' }, all, h('span', { text: 'Retirer toutes les images de leur signature (le texte est conservé)' }));
+    if (template.removeAllImages) {
+      return h('div', { class: 'tpl-quick-row tpl-removed', id: 'tpl-removed' },
+        h('h3', { class: 'tpl-quick-label', text: 'Images à retirer de leur signature' }),
+        h('div', { class: 'tpl-quick-body' }, allRow,
+          h('p', { class: 'muted small-text', id: 'tpl-remove-all-note', text: 'Toutes les images de la signature personnelle de chacun sont retirées : anciens logos (quelle que soit leur version), photo, icônes. Le nom, la fonction, le téléphone et les liens écrits restent.' })));
+    }
     const picker = removed.length < 10 ? imagePicker((img) => {
       const name = String(img.source || '').replace(/^asset:/, '');
       if (!name || removed.includes(name)) return;
@@ -237,13 +247,14 @@ export function quickPanel({ template, commit, drawBlocks, reveal, announce, isE
             h('span', { class: 'tpl-removed-arrow', 'aria-hidden': 'true', text: '→' }),
             h('span', { class: 'small-text tpl-removed-after', text: 'retirée' })),
           h('button', { type: 'button', class: 'small', 'aria-label': 'Ne plus retirer cette image', text: 'Ne plus la retirer', onclick: () => { template.removeImages = removed.filter((n) => n !== name); commit('edit'); draw(true); } })))) : null,
-        picker ? h('div', { class: 'row' }, picker) : null));
+        picker ? h('div', { class: 'row' }, picker) : null,
+        allRow));
   }
 
   // Clé des informations montrées : le panneau n'est redessiné que si elles changent (pas à chaque frappe ailleurs).
   function keyOf() {
     const all = walk(template);
-    return JSON.stringify([template.placement, isExpert(), template.style, template.removeImages,
+    return JSON.stringify([template.placement, isExpert(), template.style, template.removeImages, Boolean(template.removeAllImages),
       all.filter((e) => ['image', 'banner'].includes(e.block.type)).map((e) => [e.block.type, e.block.source, e.block.altText, e.block.linkUrl]),
       CONTACTS.map((c) => all.filter((e) => uses(e.block, c.key)).map((e) => e.block.type))]);
   }

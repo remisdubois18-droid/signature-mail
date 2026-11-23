@@ -41,7 +41,7 @@ function actionsBlock() {
       featured,
       h('ul', { class: 'home-actions' },
         other('home-signature', '#/templates', 'pen', 'Créer ou modifier une signature', 'La signature complète de l\'organisation : logo, coordonnées, couleurs.'),
-        other('home-image', '#/image', 'swap', 'Retirer ou remplacer une image', 'Par exemple l\'ancien logo que chacun a recopié dans sa signature.'),
+        other('home-image', '#/image', 'swap', 'Retirer ou remplacer une image', 'L\'ancien logo que chacun a recopié (ou plusieurs logos différents, ou toutes les images), remplacé si besoin.'),
         other('home-recipients', '#/rules?nouvelle=1', 'people', 'Choisir qui reçoit une signature', 'Un service, un groupe, des personnes, avec ou sans dates.'))),
     personSearch());
 }

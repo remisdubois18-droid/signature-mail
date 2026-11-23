@@ -9,7 +9,7 @@ import {
 } from './core.js';
 import {
   ruleSentence, ruleState, stateBadge, STATES, stampText, templateName, ruleLabel, plural, audienceText, periodSentence,
-  longDayText, addDays, bannerPreview, personalExampleHtml, dayText,
+  longDayText, addDays, bannerPreview, personalExampleHtml, dayText, removesImages,
 } from './ui-commun.js';
 import { isAddition, editHref } from './ui-affectations-text.js';
 import { asLive, coverageFor, gapView, timelineFor, timelineView, checkDates, foldList } from './ui-affectations-checks.js';
@@ -60,7 +60,10 @@ export async function renderCampagne(main, detail, params) {
     if (index < 0) index = list.length;
     list.splice(index, 0, { ...asLive(rule), enabled: true });
   }
-  const isImage = banner && template && !(template.blocks || []).length && (template.removeImages || []).length > 0;
+  // Retrait d'images (un ou plusieurs logos, ou toutes les images), avec ou sans nouvelle image dessous.
+  const isImage = banner && removesImages(template);
+  const removedText = !isImage ? null : template.removeAllImages ? 'Toutes les images retirées'
+    : (template.removeImages || []).length > 1 ? template.removeImages.length + ' images retirées' : 'Image retirée';
   const kind = isImage ? 'image' : banner ? 'banniere' : 'signature';
   const reference = rule.validFrom && (rule.validFrom > today || (rule.validUntil && rule.validUntil < today)) ? rule.validFrom
     : rule.validUntil && rule.validUntil < today ? rule.validUntil : today;
@@ -123,7 +126,7 @@ export async function renderCampagne(main, detail, params) {
   const summary = h('section', { class: 'card stack', id: 'campagne-summary', 'aria-labelledby': 'campagne-summary-title' },
     h('h2', { id: 'campagne-summary-title', text: 'En résumé' }),
     h('dl', { class: 'campagne-facts' },
-      row(banner ? (isImage ? 'Image retirée' : 'Bannière ajoutée') : 'Signature', rule.action === 'KeepPersonal' ? 'Chacun garde sa propre signature' : rule.action === 'NoSignature' ? 'Aucune signature'
+      row(banner ? (isImage ? removedText + ((template.blocks || []).length ? ', nouvelle image dessous' : '') : 'Bannière ajoutée') : 'Signature', rule.action === 'KeepPersonal' ? 'Chacun garde sa propre signature' : rule.action === 'NoSignature' ? 'Aucune signature'
         : contextLink({ href: '#/templates/' + encodeURIComponent(rule.templateId || ''), text: '« ' + templateName(rule.templateId) + ' »' })),
       row('Pour qui', capital(audienceText(rule))),
       row('Combien', h('strong', { id: 'campagne-count', text: countText }), resultLink ? [' · ', resultLink] : null),
@@ -233,7 +236,7 @@ export async function renderCampagne(main, detail, params) {
   main.replaceChildren(h('div', { class: 'dest-screen stack campagne' },
     h('div', { class: 'page-head' },
       h('div', { class: 'page-head-text' }, back,
-        h('p', { class: 'campagne-kind small-text muted' }, icon(isImage ? 'image' : banner ? 'banner' : 'calendar'), h('span', { text: banner ? (isImage ? 'Image retirée de la signature' : 'Bannière ajoutée sous la signature') : rule.validFrom || rule.validUntil ? 'Signature avec des dates' : 'Signature de chacun' })),
+        h('p', { class: 'campagne-kind small-text muted' }, icon(isImage ? 'image' : banner ? 'banner' : 'calendar'), h('span', { text: banner ? (isImage ? (template.removeAllImages ? 'Toutes les images retirées de la signature' : 'Image retirée de la signature') : 'Bannière ajoutée sous la signature') : rule.validFrom || rule.validUntil ? 'Signature avec des dates' : 'Signature de chacun' })),
         h('h1', {}, h('span', { text: ruleLabel(rule) }), ' ', stateBadge(st)),
         ruleSentence(rule, { className: 'rule-sentence big', id: 'campagne-sentence' })),
       h('div', { class: 'row page-actions' }, primary)),

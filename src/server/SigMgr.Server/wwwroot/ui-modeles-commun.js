@@ -2,17 +2,20 @@
 // d'une signature ou d'une bannière, état d'envoi aux PC, schémas « avant / après » des trois façons d'agir, menu
 // déroulant. Mots de la refonte (docs/chantiers/REFONTE.md) : jamais « modèle », « affectation » ni « publication ».
 import { h, badge, contextLink, state, routeHref, isoToday } from './core.js';
-import { dayTextAuto, addDays, plural, periodText } from './ui-commun.js';
+import { dayTextAuto, addDays, plural, periodText, removesImages } from './ui-commun.js';
 
 // ---------- nature d'une signature ----------
 
 export const isAddition = (t) => Boolean(t) && t.placement === 'AppendToPersonal';
 
-// Bannière qui ne fait que retirer une image (aucun bloc, au moins une image à retirer).
+// Bannière qui ne fait que retirer des images (aucun bloc ; une ou plusieurs images précises, ou toutes).
 export function isRemovalOnly(t) {
   const blocks = typeof t.blocks === 'number' ? t.blocks : (t.blocks || []).length;
-  return isAddition(t) && blocks === 0 && (t.removeImages || []).length > 0;
+  return isAddition(t) && blocks === 0 && removesImages(t);
 }
+
+// Assistant qui ouvre une bannière : « Retirer ou remplacer une image » dès qu'elle retire des images.
+export const wizardOf = (t) => (isAddition(t) && removesImages(t) ? 'image' : 'banniere');
 
 // Règle d'ajout (bannière préparée avec l'assistant) qui utilise cette bannière, s'il y en a une.
 export function additionRuleOf(templateId) {
@@ -24,7 +27,7 @@ export function additionRuleOf(templateId) {
 export function wizardHref(t) {
   const rule = additionRuleOf(t.id);
   if (!rule) return null;
-  return '#/' + (isRemovalOnly(t) ? 'image' : 'banniere') + '/' + encodeURIComponent(rule.id);
+  return '#/' + wizardOf(t) + '/' + encodeURIComponent(rule.id);
 }
 
 // Où ouvrir une carte du catalogue : l'assistant pour une bannière qui a ses destinataires, sinon l'éditeur.
@@ -38,8 +41,7 @@ export const peopleHref = (templateId) => '#/result/template:' + encodeURICompon
 export const recipientsHref = (templateId) => {
   const t = state.templates.find((x) => x.id === templateId);
   if (t && t.placement === 'AppendToPersonal') {
-    const removal = !(typeof t.blocks === 'number' ? t.blocks : (t.blocks || []).length) && (t.removeImages || []).length;
-    return routeHref(removal ? 'image' : 'banniere', null, { modele: templateId });
+    return routeHref(wizardOf(t), null, { modele: templateId });
   }
   return routeHref('rules', null, { nouvelle: 1, modele: templateId });
 };

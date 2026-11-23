@@ -141,7 +141,10 @@ export function previewFrame(html, options = {}) {
   const frame = h('iframe', { class: 'preview-frame', sandbox: 'allow-same-origin', title: 'Aperçu de la signature', srcdoc: doc });
   frame.addEventListener('load', () => {
     const body = frame.contentDocument && frame.contentDocument.documentElement;
-    if (body) frame.style.height = (body.scrollHeight + 8) + 'px';
+    if (!body) return;
+    // options.fit : contenu plus large que l'aperçu (images côte à côte, grande bannière) réduit pour être vu en entier.
+    if (options.fit && frame.clientWidth > 0 && body.scrollWidth > frame.clientWidth + 2) frame.contentDocument.body.style.zoom = String(Math.max(0.3, frame.clientWidth / body.scrollWidth));
+    frame.style.height = (body.scrollHeight + 8) + 'px';
   });
   return frame;
 }

@@ -4,6 +4,24 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-23) — plusieurs logos différents, toutes les images, plusieurs images à la fois
+- **Retirer ou remplacer une image** : « Quelles images retirer ? » — **une ou plusieurs images précises** (jusqu'à
+  10 : les différents logos que chacun a recopiés selon l'époque de sa signature, déposés ensemble ou l'un après
+  l'autre) ou **toutes les images de leur signature** (anciens logos quelle que soit leur version, photo, icônes,
+  images en ligne ; le texte, les liens écrits et la mise en forme sont conservés). Avant / après avec un exemple de
+  logos d'époques différentes ; bilan et fiche de campagne adaptés ; une bannière qui retire des images se rouvre
+  toujours dans cet assistant.
+- **Plusieurs images à la fois** (bannière, ou nouvelles images d'un remplacement) : jusqu'à 6, déposées ensemble,
+  chacune avec son lien, sa taille et son texte de remplacement, dans l'ordre choisi (Monter / Descendre), **l'une
+  sous l'autre** ou **côte à côte** (3 par ligne, la ligne tient en 600 pixels). Aperçus réduits pour être vus en
+  entier.
+- Éditeur : case « Retirer toutes les images de leur signature » dans les réglages rapides d'une bannière.
+- Paquet signé : consigne `removeAllImages` (absente sinon) ; agent : retrait de toutes les images de la signature
+  personnelle composée (T-88). **Mettre à jour l'agent des PC** avant d'utiliser « toutes les images ».
+- Tests : 534 tests .NET (dont logos différents, photo et icône en ligne retirés, texte conservé, deux nouvelles
+  images dessous, jusqu'au poste) ; parcours `refonte-parcours.cjs` étendu (plusieurs anciens logos, toutes les
+  images, deux nouvelles images côte à côte, reprise).
+
 ### Modifié (2026-11-20) — refonte « agir d'abord » de toute la console
 Conception et vocabulaire : `docs/chantiers/REFONTE.md` ; rapports `refonte-signatures.md`, `refonte-destinataires.md`,
 `refonte-personnes-envois.md`. Critère : ajouter une bannière de Noël, choisir destinataires et dates, vérifier et

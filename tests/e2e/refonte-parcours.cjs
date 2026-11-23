@@ -1,7 +1,8 @@
 // Refonte « agir d'abord » (docs/chantiers/REFONTE.md) : les parcours de bout en bout demandés par le commanditaire.
 // Usage : node tests/e2e/refonte-parcours.cjs http://127.0.0.1:5092/ <dossier captures>  (console neuve, mode poste)
 // 1. Préparer la bannière de Noël, quitter, reprendre le brouillon le lendemain, modifier la date, confirmer l'envoi.
-// 2. Remplacer un ancien logo en conservant le texte personnel et les autres images.
+// 2. Remplacer un ancien logo en conservant le texte personnel et les autres images ; puis plusieurs anciens logos
+//    différents (selon l'époque des signatures), puis toutes les images, remplacées par deux nouvelles côte à côte.
 // 4. Deux collègues (console partagée) : l'un envoie ce qui est prêt, le brouillon gardé pour plus tard par l'autre reste
 //    intact ; le bilan montre aussi le changement préparé par le collègue.
 // (Le parcours 3, signature d'une personne et PC en retard, est dans refonte-personne.cjs.)
@@ -50,6 +51,13 @@ function watch(page, errors) {
   fs.writeFileSync(oldLogo, png(160, 60, (x, y) => (x < 60 && (x - 30) ** 2 + (y - 30) ** 2 < 500 ? [240, 190, 20] : x > 70 && y > 20 && y < 40 ? [20, 60, 160] : [255, 255, 255])));
   const newLogo = path.join(work, 'logo-montval-2027.png');
   fs.writeFileSync(newLogo, png(180, 60, (x, y) => (x < 60 ? [20, 60, 160] : y > 25 && y < 35 ? [240, 120, 20] : [255, 255, 255])));
+  // Logos plus anciens encore (signatures faites à d'autres époques) et un label à ajouter à côté du nouveau logo.
+  const logo2010 = path.join(work, 'logo-2010.png');
+  fs.writeFileSync(logo2010, png(150, 50, (x, y) => (y < 25 ? [120, 20, 90] : [250, 230, 240])));
+  const logo2018 = path.join(work, 'logo-2018.png');
+  fs.writeFileSync(logo2018, png(150, 50, (x, y) => ((x >> 3) % 2 ? [30, 140, 120] : [240, 250, 245])));
+  const labelPng = path.join(work, 'label.png');
+  fs.writeFileSync(labelPng, png(120, 60, (x, y) => ((x - 60) ** 2 + (y - 30) ** 2 < 700 ? [200, 160, 20] : [255, 255, 255])));
 
   const call = async (method, p, body) => {
     const r = await fetch(new URL(p, base), { method, headers: { 'Content-Type': 'application/json', 'X-SigMgr-Csrf': '1' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -172,6 +180,63 @@ function watch(page, errors) {
     const replaced = (await call('GET', 'api/signature?address=' + encodeURIComponent(someone))).data;
     assert(replaced.complement === true && (replaced.removeImages || []).length === 1, 'Ancien logo non demandé au retrait : ' + JSON.stringify(replaced.removeImages));
     assert(/asset:[0-9a-f]{32}\.png/.test(replaced.html), 'Nouvelle image absente');
+    await context.close();
+
+    // ---------- 2 bis. Plusieurs anciens logos différents, puis toutes les images, deux nouvelles images côte à côte ----------
+    context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'fr-FR' });
+    page = await context.newPage();
+    watch(page, errors);
+    await page.goto(base + '#/image');
+    await page.waitForSelector('#old-drop');
+    // Deux anciens logos déposés ensemble, un troisième ensuite.
+    await page.setInputFiles('#old-drop-file', [oldLogo, logo2010]);
+    await page.waitForSelector('#old-thumb-2');
+    await page.setInputFiles('#old-drop-file', logo2018);
+    await page.waitForSelector('#old-thumb-3');
+    assert(await page.inputValue('#img-name') === 'Retrait des anciens logos', 'Nom proposé pour plusieurs logos : ' + await page.inputValue('#img-name'));
+    assert((await page.locator('#old-keep').innerText()).includes('l\'une de celles-ci'), 'Ce qui est conservé (plusieurs images) n\'est pas dit');
+    await page.waitForFunction(() => /Les 3 anciennes images seront retirées/.test((document.getElementById('bilan-sentence') || {}).textContent || ''));
+    // L'une n'est plus cherchée.
+    await page.click('#old-remove-3');
+    await page.waitForFunction(() => /Les 2 anciennes images seront retirées/.test((document.getElementById('bilan-sentence') || {}).textContent || ''));
+    await page.screenshot({ path: shots + '/refonte-2b-plusieurs-logos.png', fullPage: true });
+
+    // Toutes les images : le choix précis disparaît, l'avertissement dit ce qui part et ce qui reste.
+    await page.click('#img-which-all');
+    await page.waitForSelector('#old-all');
+    assert(await page.locator('#old-drop').count() === 0, 'Le dépôt d\'image précise reste affiché');
+    assert((await page.locator('#old-all').innerText()).includes('photo'), 'Avertissement « toutes les images » incomplet');
+    assert((await page.locator('#old-keep').innerText()).includes('texte'), 'Texte conservé non dit');
+    await page.click('#img-replace-oui');
+    await page.waitForSelector('#new-drop');
+    // Deux nouvelles images d'un coup, puis côte à côte.
+    await page.setInputFiles('#new-drop-file', [newLogo, labelPng]);
+    await page.waitForSelector('#new-thumb-2');
+    await page.click('#new-layout-row');
+    assert(await page.inputValue('#img-name') === 'Nouvelle image à la place des anciennes', 'Nom proposé (toutes les images) : ' + await page.inputValue('#img-name'));
+    await page.waitForFunction(() => /Toutes les images seront retirées/.test((document.getElementById('bilan-sentence') || {}).textContent || '')
+      && /Les 2 nouvelles images s'ajouteront dessous/.test(document.getElementById('bilan-sentence').textContent));
+    assert((await page.locator('#bilan-list').innerText()).includes('2 nouvelles images ajoutées dessous, côte à côte'), 'Bilan : disposition absente');
+    assert(await page.locator('.before-after iframe').count() === 2, 'Avant / après absent (toutes les images)');
+    await page.screenshot({ path: shots + '/refonte-2b-toutes-les-images.png', fullPage: true });
+    await page.click('#assistant-send');
+    await page.waitForSelector('.review-dialog');
+    await page.click('#review-publish');
+    await page.waitForFunction(() => location.hash.startsWith('#/publications/'), null, { timeout: 20000 });
+    const all = (await call('GET', 'api/signature?address=' + encodeURIComponent(someone))).data;
+    assert(all.complement === true && all.removeAllImages === true, 'Retrait de toutes les images non demandé aux PC : ' + JSON.stringify({ c: all.complement, a: all.removeAllImages }));
+    const newAssets = new Set(all.html.match(/asset:[0-9a-f]{32}\.png/g) || []);
+    assert(newAssets.size >= 2 && /<table/i.test(all.html), 'Deux nouvelles images côte à côte attendues : ' + newAssets.size);
+    // À la reprise, l'assistant retrouve « toutes les images » et les deux images côte à côte.
+    const travaux = (await call('GET', 'api/travaux')).data;
+    const allLine = JSON.stringify(travaux).includes('"kind":"image"');
+    assert(allLine, 'Le retrait d\'images n\'est pas reconnu comme tel');
+    const allRule = (await call('GET', 'api/rules')).data.rules.find((r) => r.name === 'Nouvelle image à la place des anciennes');
+    await page.goto(base + '#/banniere/' + encodeURIComponent(allRule.id));
+    await page.waitForFunction(() => location.hash.startsWith('#/image/'));
+    await page.waitForSelector('#old-all');
+    assert(await page.isChecked('#img-which-all') && await page.isChecked('#new-layout-row'), 'Choix non repris');
+    assert(await page.locator('#new-images > li').count() === 2, 'Images non reprises');
     await context.close();
   } finally {
     await browser.close().catch(() => {});

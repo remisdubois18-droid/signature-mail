@@ -485,7 +485,7 @@ public static partial class ServerApp
             Rule = rule,
             State = state,
             Kind = rule.Layer == RuleLayer.Addition
-                ? (rule.TemplateId is { } t && templates.TryGetValue(t, out SignatureTemplate? b) && b.Blocks.Count == 0 && b.RemoveImages.Count > 0 ? "image" : "banniere")
+                ? (rule.TemplateId is { } t && templates.TryGetValue(t, out SignatureTemplate? b) && (b.RemoveImages.Count > 0 || b.RemoveAllImages) ? "image" : "banniere")
                 : "signature",
             TemplateName = rule.Action == RuleAction.ApplyTemplate ? TemplateLabel(RuleAction.ApplyTemplate, rule.TemplateId, templates) : null,
             Audience = Audience(rule),

@@ -582,7 +582,7 @@ public sealed class AgentRunner
         }
 
         personalInUse = personal.Name;
-        PersonalSignature.Composition composed = personal.Compose(name, variant.Html, variant.Text, published.RemovedImagesFor(variant));
+        PersonalSignature.Composition composed = personal.Compose(name, variant.Html, variant.Text, published.RemovedImagesFor(variant), variant.RemoveAllImages == true);
         var all = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         foreach ((string file, byte[] bytes) in images.Concat(composed.CopiedFiles))
         {

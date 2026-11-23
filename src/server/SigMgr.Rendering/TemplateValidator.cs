@@ -119,6 +119,11 @@ public static class TemplateValidator
             }
         }
 
+        if (template.RemoveAllImages && template.Placement != TemplatePlacement.AppendToPersonal)
+        {
+            issues.Add(Error("Images à retirer", "Seule une bannière ajoutée sous la signature de chacun peut retirer des images de sa signature."));
+        }
+
         if (template.IsExpert)
         {
             // Mode expert : les blocs sont conservés mais ignorés ; le HTML est assaini au rendu.
@@ -138,8 +143,8 @@ public static class TemplateValidator
 
         int total = 0;
         ValidateBlocks(template.Blocks, string.Empty, allowColumns: true, issues, ref total);
-        // Un complément peut seulement retirer des images (ancien logo) sans rien ajouter.
-        if (total == 0 && !(template.Placement == TemplatePlacement.AppendToPersonal && template.RemoveImages is { Count: > 0 }))
+        // Un complément peut seulement retirer des images (ancien logo, toutes les images) sans rien ajouter.
+        if (total == 0 && !(template.Placement == TemplatePlacement.AppendToPersonal && (template.RemoveAllImages || template.RemoveImages is { Count: > 0 })))
         {
             issues.Add(Error("Signature", "La signature ne contient aucun élément."));
         }

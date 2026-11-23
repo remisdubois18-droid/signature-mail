@@ -44,7 +44,8 @@
 .assistant-actions { display: grid; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; margin-top: 6px; }
 .assistant-actions > p { margin: 0; }
 .assistant-buttons { justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* Avant au-dessus d'après : chaque aperçu a toute la largeur (images côte à côte comprises). */
+.before-after { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .before-after h3 { font-size: 13px; margin: 0 0 4px; }
 .before-after .preview-frame { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff; }
 
@@ -60,7 +61,23 @@
   #step-bilan { order: 5; }
 }
 @media (max-width: 640px) {
-  .before-after { grid-template-columns: 1fr; }
   .people-list { columns: 1; }
   .chosen-image { flex-direction: column; align-items: flex-start; }
+}
+
+/* Plusieurs images : liste numérotée, zone d'ajout compacte, actions par image. */
+.image-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.image-list .chosen-image { align-items: flex-start; }
+.image-list .chosen-thumb { width: 160px; object-fit: contain; }
+.image-list .chosen-text { flex: 1; }
+.image-actions { flex-wrap: wrap; gap: 6px; }
+.compact-field { margin: 2px 0 0; width: 100%; }
+.compact-field input { max-width: 420px; width: 100%; }
+.dropzone.compact { padding: 12px 14px; grid-auto-flow: column; justify-content: start; align-items: center; text-align: left; gap: 10px; }
+.dropzone.compact .icon { width: 22px; height: 22px; }
+.dropzone.compact .small-text { grid-column: 3; }
+.warning-box.remove-all { display: grid; gap: 4px; }
+@media (max-width: 640px) {
+  .dropzone.compact { grid-auto-flow: row; justify-items: start; }
+  .dropzone.compact .small-text { grid-column: auto; }
 }

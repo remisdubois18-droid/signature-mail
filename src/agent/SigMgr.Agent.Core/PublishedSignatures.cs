@@ -31,6 +31,9 @@ public sealed class PublishedSignatures
         /// <summary>Images du paquet à retirer de la signature personnelle quand on les y reconnaît.</summary>
         public List<string>? RemoveImages { get; init; }
 
+        /// <summary>Retirer toutes les images de la signature personnelle (le texte est conservé).</summary>
+        public bool? RemoveAllImages { get; init; }
+
         public bool IsComplement => string.Equals(Placement, "appendToPersonal", StringComparison.Ordinal);
     }
 

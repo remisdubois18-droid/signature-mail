@@ -82,7 +82,11 @@ public sealed partial class PersonalSignature
     /// </summary>
     /// <param name="managedHtml">HTML du complément (références « asset: » réécrites ensuite par l'installateur).</param>
     /// <param name="removeImages">Images à retirer (contenu) : ancien logo…</param>
-    public Composition Compose(string targetName, string managedHtml, string managedText, IReadOnlyList<byte[]> removeImages)
+    /// <param name="removeAll">
+    /// Retirer toutes les images de la signature personnelle (logos différents selon l'époque, photo, icônes, images
+    /// en ligne) : le texte et la mise en forme sont conservés.
+    /// </param>
+    public Composition Compose(string targetName, string managedHtml, string managedText, IReadOnlyList<byte[]> removeImages, bool removeAll = false)
     {
         ArgumentNullException.ThrowIfNull(managedHtml);
         ArgumentNullException.ThrowIfNull(removeImages);
@@ -99,7 +103,22 @@ public sealed partial class PersonalSignature
 
         string html = Html;
         int removed = 0;
-        if (removedFiles.Count > 0)
+        if (removeAll)
+        {
+            // Variante VML d'une image (Outlook) : retirée ; puis chaque image, avec le lien qui n'entoure qu'elle.
+            html = VmlBlock().Replace(html, m => m.Value.Contains("imagedata", StringComparison.OrdinalIgnoreCase) ? string.Empty : m.Value);
+            html = LinkedImage().Replace(html, _ =>
+            {
+                removed++;
+                return string.Empty;
+            });
+            html = ImageTag().Replace(html, _ =>
+            {
+                removed++;
+                return string.Empty;
+            });
+        }
+        else if (removedFiles.Count > 0)
         {
             // Variante VML d'Outlook (<!--[if gte vml 1]> … <v:imagedata src=…> … <![endif]-->) : bloc retiré en entier.
             html = VmlBlock().Replace(html, m => LocalFile(m.Value) is { } f && removedFiles.Contains(f) ? string.Empty : m.Value);
