@@ -302,4 +302,26 @@ public sealed class ArrierePlanTests : IClassFixture<ServerFixture>
         Assert.Equal(TrayStatus.TooltipLimit, tooltip.Length);
         Assert.EndsWith("…", tooltip, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData(new string[0], false, LaunchKind.Application)]
+    [InlineData(new string[0], true, LaunchKind.Window)]
+    [InlineData(new[] { "--fenetre" }, false, LaunchKind.Window)]
+    [InlineData(new[] { "--arriere-plan" }, false, LaunchKind.Background)]
+    [InlineData(new[] { "--ouvrir" }, true, LaunchKind.Background)]
+    [InlineData(new[] { "--installer-poste" }, false, LaunchKind.Window)]
+    [InlineData(new[] { "--serveur" }, true, LaunchKind.Window)]
+    public void Double_clic_sans_fenetre_a_fermer_par_erreur(string[] args, bool parentConsole, LaunchKind expected)
+    {
+        // Double-clic (aucune option, aucune invite de commandes) : comme une application, en arrière-plan.
+        Assert.Equal(expected, LocalConsoleLayout.DecideLaunch(args, Program.SilentArguments, () => parentConsole));
+    }
+
+    [Fact]
+    public void Double_clic_ne_cherche_pas_l_invite_de_commandes_pour_un_lancement_sans_fenetre()
+    {
+        bool asked = false;
+        Assert.Equal(LaunchKind.Background, LocalConsoleLayout.DecideLaunch(["--arriere-plan"], Program.SilentArguments, () => asked = true));
+        Assert.False(asked);
+    }
 }

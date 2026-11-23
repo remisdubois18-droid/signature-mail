@@ -31,16 +31,16 @@ Le plus simple : utilisez le fichier **SignatureManager-win-x64.zip** que je vou
 ## 2. Lancer
 
 **Comme une application (conseillé)** :
-1. Double-cliquez sur **Installer la console sur ce PC** (même avertissement Windows que ci-dessous). La console s'ouvre dans votre navigateur ; appuyez sur une touche pour fermer la fenêtre noire : la console continue **sans fenêtre**.
+1. Double-cliquez sur **Installer la console sur ce PC** (même avertissement Windows que ci-dessous). La console s'ouvre dans votre navigateur ; la fenêtre noire d'installation se ferme toute seule (la fermer n'arrête rien) : la console tourne **sans fenêtre**, en arrière-plan.
 2. Double-cliquez sur **Installer l'agent**.
 3. Désormais, tout est dans le **menu Démarrer** : **« Signature Manager (console) »** ouvre la console dans le navigateur (elle démarre toute seule si besoin), **« Mes coordonnées (signature) »** ouvre la fenêtre de l'étape 8 bis. Les deux programmes démarrent tout seuls à chaque ouverture de session, sans fenêtre noire. Vos données sont les mêmes qu'en lançant SignatureManager.exe à la main.
 4. **À côté de l'horloge** (en bas à droite) : l'icône de l'agent, une enveloppe bleue avec un stylo. Clic droit : **« Mes coordonnées… »** (aussi au double-clic), **« Ouvrir la console de signatures »**, et en gris où en est votre signature (« Signature à jour (envoi n° 3) », « Console injoignable : nouvel essai dans 1 minute », « Aucun compte Outlook trouvé »…). Windows range souvent les nouvelles icônes derrière la flèche **« ^ »** : cliquez dessus et faites glisser l'enveloppe sur la barre des tâches pour la garder visible (ou : clic droit sur la barre des tâches → « Paramètres de la barre des tâches » → « Autres icônes… » → activez « Signature Manager (agent) »).
 
-**Sans rien installer** (essai rapide, comme avant) :
+**Sans rien installer** (essai rapide) :
 1. Double-cliquez sur **SignatureManager.exe**.
 2. Windows peut afficher « Windows a protégé votre ordinateur », car le programme n'est pas encore signé numériquement. Cliquez sur **Informations complémentaires**, puis sur **Exécuter quand même**.
-3. Une fenêtre noire s'ouvre et votre navigateur affiche la console. Si le navigateur ne s'ouvre pas, copiez l'adresse affichée dans la fenêtre noire, par exemple `http://127.0.0.1:5080`.
-4. Pour arrêter, fermez la fenêtre noire.
+3. La console démarre **en arrière-plan, sans fenêtre** (rien à fermer par erreur) et votre navigateur l'affiche. Si le navigateur ne s'ouvre pas, tapez `http://127.0.0.1:5080`. Fermer le navigateur n'arrête pas la console : double-cliquez de nouveau pour la rouvrir.
+4. Elle s'arrête à la fermeture de la session Windows (installée, elle redémarre toute seule). Pour un diagnostic seulement : `SignatureManager.exe --fenetre` ouvre l'ancienne fenêtre de messages (la fermer arrête la console).
 
 La console n'est accessible que depuis votre PC : elle n'écoute que l'adresse locale `127.0.0.1`.
 
@@ -50,7 +50,7 @@ L'outil démarre avec une société fictive, « Exemple SA » : 7 personnes, 3 m
 
 Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une capture d'écran. Les étapes sont indépendantes : **pour voir tout de suite votre signature dans Outlook, allez directement à l'étape 8.**
 
-> **Vous aviez déjà essayé une version précédente ?** Le programme reprend vos anciennes données. Pour retrouver exactement les résultats décrits ci-dessous, fermez la fenêtre noire, supprimez le dossier `%LOCALAPPDATA%\SignatureManager\poste` (collez ce chemin dans la barre d'adresse de l'Explorateur), puis relancez.
+> **Vous aviez déjà essayé une version précédente ?** Le programme reprend vos anciennes données. Pour retrouver exactement les résultats décrits ci-dessous, fermez la session Windows (ou « Retirer la signature Outlook »), supprimez le dossier `%LOCALAPPDATA%\SignatureManager\poste` (collez ce chemin dans la barre d'adresse de l'Explorateur), puis relancez.
 
 **Étape 1 — L'accueil : par où commencer**
 - En haut, **« Que souhaitez-vous faire ? »** : le grand bouton bleu **Ajouter une bannière**, et à côté **Créer ou modifier une signature**, **Retirer ou remplacer une image**, **Choisir qui reçoit une signature**.
@@ -100,7 +100,7 @@ Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une
 Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (et votre logo si vous l'avez ajouté à l'étape 2), en bas de chaque nouveau message dans Outlook. Votre signature actuelle n'est **pas effacée**.
 
 1. La console est ouverte. Cliquez sur **PC équipés** dans le menu de gauche. Un encadré **« Essayer dans votre Outlook »** affiche 3 étapes ; il se met à jour tout seul (une fois l'essai fait, il reste en haut, replié).
-2. Ouvrez le dossier où se trouve SignatureManager.exe et double-cliquez sur **SignatureManagerAgent.exe** (même avertissement Windows qu'au début : « Informations complémentaires » puis « Exécuter quand même »). Une deuxième fenêtre noire s'ouvre : **laissez-la ouverte** (vous pouvez la réduire).
+2. Ouvrez le dossier où se trouve SignatureManager.exe et double-cliquez sur **SignatureManagerAgent.exe** (même avertissement Windows qu'au début : « Informations complémentaires » puis « Exécuter quand même »), ou sur **Installer l'agent**. L'agent démarre **en arrière-plan, sans fenêtre** : un message le confirme et son icône apparaît à côté de l'horloge.
    → Dans la console, l'étape 1 devient verte (« Agent connecté ») et **votre adresse e-mail apparaît toute seule**.
 3. Étape 2 de l'encadré : tapez **votre nom et prénom** (la fonction, la société et le téléphone sont facultatifs), puis cliquez sur **Installer dans mon Outlook**.
    → Une dizaine de secondes plus tard, l'encadré affiche **« Signature installée dans votre Outlook »**.
@@ -114,7 +114,7 @@ Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (e
 
 > **Et sur un téléphone ou sur le web ?** L'agent ne protège que l'Outlook du PC où il tourne. Pour tous les appareils, c'est la **passerelle** (sur un serveur) qui remet la signature à l'envoi, y compris l'ancienne signature choisie dans Outlook ou tapée à la main. Pour le voir : **Paramètres → Outils → Tester la passerelle de messagerie**, situation **« Ancienne signature choisie dans Outlook »**.
 
-8. Facultatif — **agent installé « pour de vrai »** : double-cliquez sur **Installer l'agent** (dans le même dossier). L'agent démarre alors tout seul à chaque ouverture de session Windows, **sans fenêtre**, et redémarre dans les 5 minutes s'il est arrêté. Aucun droit d'administrateur n'est demandé. Vous pouvez fermer la fenêtre noire de l'agent : il continue en arrière-plan (un double-clic sur SignatureManagerAgent.exe montre alors ce qu'il a fait récemment). Son **icône apparaît à côté de l'horloge** (voir « 2. Lancer », point 4) : la ligne en gris de son menu suit l'état de votre signature (« Signature à jour (envoi n° 3) » après l'étape 3).
+8. Facultatif — **agent installé « pour de vrai »** : double-cliquez sur **Installer l'agent** (dans le même dossier). L'agent démarre alors tout seul à chaque ouverture de session Windows, **sans fenêtre**, et redémarre dans les 5 minutes s'il est arrêté. Aucun droit d'administrateur n'est demandé. Un double-clic sur SignatureManagerAgent.exe dit alors simplement qu'il tourne déjà (son icône est à côté de l'horloge) ; ce qu'il a fait récemment se lit dans « Diagnostic agent ». Son **icône apparaît à côté de l'horloge** (voir « 2. Lancer », point 4) : la ligne en gris de son menu suit l'état de votre signature (« Signature à jour (envoi n° 3) » après l'étape 3).
 
 **Pour tout remettre comme avant** : double-cliquez sur **Retirer la signature Outlook** (dans le même dossier). Il arrête l'agent, retire son démarrage automatique et la signature, remet vos autres signatures et vos réglages d'origine ; il retire aussi la console installée sur ce PC (raccourci du menu Démarrer, démarrage automatique), **sans toucher à vos données**. Fermez et rouvrez Outlook.
 
@@ -122,14 +122,14 @@ Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (e
 - Après « Installer la console sur ce PC » : menu Démarrer → **« Signature Manager (console) »** (avec l'icône enveloppe) ouvre la console ; aucune fenêtre noire ne reste ouverte. Fermez le navigateur, rouvrez le raccourci : la console s'affiche tout de suite.
 - **Fermez la session Windows et rouvrez-la** (ou redémarrez) : sans rien faire, l'icône de l'agent revient à côté de l'horloge (éventuellement derrière « ^ ») et le raccourci de la console s'ouvre aussitôt ; aucune fenêtre noire au démarrage.
 - Clic droit sur l'icône : les textes du menu, la ligne d'état ; double-clic : « Mes coordonnées ». « Masquer cette icône… » la retire jusqu'à la prochaine ouverture de session.
-- Double-cliquez sur **SignatureManager.exe** du dossier alors que la console tourne déjà : la fenêtre noire indique « déjà en marche », ouvre la console dans le navigateur et se ferme seule (pas de deuxième console).
+- Double-cliquez sur **SignatureManager.exe** du dossier alors que la console tourne déjà : la console s'ouvre simplement dans le navigateur, sans fenêtre noire (pas de deuxième console).
 - « Retirer la signature Outlook » : l'icône et les deux raccourcis disparaissent ; après une nouvelle ouverture de session, rien ne redémarre ; vos signatures et personnes sont toujours là si vous réinstallez.
 
 **Si ça ne marche pas** :
 
 | Ce que vous voyez | Que faire |
 |---|---|
-| L'étape 1 reste « En attente de l'agent » | Vérifiez que la fenêtre noire de l'agent est ouverte et lisez son dernier message : il dit quoi faire. |
+| L'étape 1 reste « En attente de l'agent » | Vérifiez que l'icône de l'agent est à côté de l'horloge (sinon, double-cliquez sur SignatureManagerAgent.exe) ; sa ligne grise dit quoi faire. Détail : « Diagnostic agent ». |
 | « Outlook classique est introuvable » | Vous utilisez peut-être le **nouvel Outlook** (interrupteur « Nouvel Outlook » en haut à droite) : il n'est pas encore pris en charge. Désactivez l'interrupteur pour revenir à Outlook classique. |
 | « Contrôle à l'envoi indisponible » dans la fenêtre de l'agent | Envoyez-moi le message affiché (avec son code) : c'est une information sur votre version d'Outlook. Le reste (signature installée, mode strict) fonctionne quand même. |
 | La signature n'apparaît pas dans Outlook | Outlook doit être **complètement** fermé puis rouvert (vérifiez qu'il n'est pas resté ouvert en bas à droite de l'écran). Sinon, double-cliquez sur **Diagnostic agent** et envoyez-moi le fichier `diagnostic-agent.txt` créé dans le dossier (il ne contient ni mot de passe ni message). |
@@ -161,7 +161,7 @@ Dans `%LOCALAPPDATA%\SignatureManager\poste`, que la console soit lancée à la 
 | Symptôme | Que faire |
 |---|---|
 | Rien ne s'ouvre | Vérifiez que vous avez bien extrait le zip, et non lancé le programme depuis l'intérieur du zip. |
-| Le navigateur affiche « Hôte non autorisé » | Utilisez exactement l'adresse indiquée dans la fenêtre noire (`127.0.0.1`). |
+| Le navigateur affiche « Hôte non autorisé » | Utilisez l'adresse `http://127.0.0.1:5080` (pas « localhost » ni le nom du PC). |
 | L'antivirus bloque le programme | Le programme n'est pas encore signé numériquement (prévu avant toute diffusion). Autorisez-le pour l'essai, ou attendez la version signée. |
 | « Corrigez d'abord ces erreurs » dans Tester la passerelle | Une signature ou un choix de destinataires contient une erreur : corrigez-la dans **Destinataires et périodes** ou **Signatures et bannières** (le message indique laquelle). |
 | Une version plus ancienne s'ouvre | Fermez toutes les fenêtres noires, puis relancez le nouveau fichier. |

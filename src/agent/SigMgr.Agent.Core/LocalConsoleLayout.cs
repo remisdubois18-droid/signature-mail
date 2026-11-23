@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace SigMgr.Agent;
 
@@ -52,6 +54,35 @@ public static class LocalConsoleLayout
 
     /// <summary>Ouvre la console dans le navigateur, en la démarrant d'abord si elle ne répond pas (raccourci du menu Démarrer).</summary>
     public const string OpenArgument = "--ouvrir";
+
+    /// <summary>Fenêtre de messages demandée exprès (diagnostic) : l'ancien fonctionnement, fermer la fenêtre arrête le programme.</summary>
+    public const string WindowArgument = "--fenetre";
+
+    /// <summary>
+    /// Comment se lance un programme (console ou agent) : <see cref="LaunchKind.Background"/> pour le démarrage
+    /// automatique, le menu Démarrer et les options sans fenêtre ; <see cref="LaunchKind.Application"/> pour un double-clic
+    /// sans option (démarré en arrière-plan comme une application : aucune fenêtre qu'on pourrait fermer par erreur) ;
+    /// sinon <see cref="LaunchKind.Window"/> (messages dans l'invite de commandes ou le fichier .cmd d'où on l'a lancé, ou
+    /// dans une fenêtre demandée par <see cref="WindowArgument"/>).
+    /// </summary>
+    public static LaunchKind DecideLaunch(IReadOnlyCollection<string> args, IEnumerable<string> silentOptions, Func<bool> hasParentConsole)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(silentOptions);
+        ArgumentNullException.ThrowIfNull(hasParentConsole);
+        var silent = new HashSet<string>(silentOptions, StringComparer.OrdinalIgnoreCase);
+        if (args.Any(a => silent.Contains(a)))
+        {
+            return LaunchKind.Background;
+        }
+
+        if (args.Any(a => string.Equals(a, WindowArgument, StringComparison.OrdinalIgnoreCase)))
+        {
+            return LaunchKind.Window;
+        }
+
+        return args.Count == 0 && !hasParentConsole() ? LaunchKind.Application : LaunchKind.Window;
+    }
 
     /// <summary>Raccourci du menu Démarrer de l'utilisateur.</summary>
     public const string ShortcutFileName = "Signature Manager (console).lnk";
@@ -115,4 +146,12 @@ public static class LocalConsoleLayout
 
         return sibling ? ConsoleOpening.StartSibling : ConsoleOpening.Unavailable;
     }
+}
+
+/// <summary>Lancement d'un programme : sans fenêtre, comme une application (double-clic), ou avec des messages à l'écran.</summary>
+public enum LaunchKind
+{
+    Background,
+    Application,
+    Window,
 }

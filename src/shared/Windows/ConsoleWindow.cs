@@ -20,14 +20,33 @@ internal static partial class ConsoleWindow
     private const uint FileTypeDisk = 1;
     private const uint FileTypePipe = 3;
 
-    /// <summary>Vrai si une fenêtre a été créée pour ce lancement (double-clic).</summary>
+    /// <summary>Vrai si une fenêtre a été créée pour ce lancement (option --fenetre).</summary>
     public static bool Created { get; private set; }
 
-    public static void Show()
+    private static bool attached;
+
+    /// <summary>
+    /// Vrai si les messages ont déjà où aller : sortie redirigée (fichier, tube) ou lancement depuis une invite de
+    /// commandes ou un fichier .cmd (le programme s'attache alors à sa fenêtre). Faux pour un double-clic, un raccourci
+    /// ou le démarrage automatique : le programme tourne alors sans aucune fenêtre (rien à fermer par erreur).
+    /// </summary>
+    public static bool HasParentConsole()
     {
+        if (attached)
+        {
+            return true;
+        }
+
         IntPtr output = GetStdHandle(StdOutputHandle);
         uint type = output == IntPtr.Zero || output == new IntPtr(-1) ? 0 : GetFileType(output);
-        if (type is not (FileTypeDisk or FileTypePipe) && !AttachConsole(AttachParentProcess))
+        attached = type is FileTypeDisk or FileTypePipe || AttachConsole(AttachParentProcess);
+        return attached;
+    }
+
+    /// <summary>Messages à l'écran : dans la fenêtre d'où l'on a lancé le programme, sinon dans une nouvelle fenêtre.</summary>
+    public static void Show()
+    {
+        if (!HasParentConsole())
         {
             Created = AllocConsole();
         }

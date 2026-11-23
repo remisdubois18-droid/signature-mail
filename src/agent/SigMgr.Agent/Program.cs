@@ -20,7 +20,9 @@ namespace SigMgr.Agent.Host;
 /// <summary>
 /// Agent de poste Signature Manager pour Outlook classique (CR-001).
 /// <code>
-/// SignatureManagerAgent                     tourne en continu dans une fenêtre (vérification chaque minute, et dès qu'une signature est modifiée)
+/// SignatureManagerAgent                     double-clic : démarre l'agent en arrière-plan, sans fenêtre (icône à côté de l'horloge) ;
+///                                           depuis une invite de commandes : tourne en continu dans cette fenêtre
+/// SignatureManagerAgent --fenetre           tourne en continu dans une fenêtre de messages (diagnostic : la fermer arrête l'agent)
 /// SignatureManagerAgent --installer [--console URL] [--cle CLÉ --empreinte EMPREINTE]  installe l'agent pour l'utilisateur : démarrage automatique sans fenêtre
 ///                                           (clé et empreinte : console partagée, commande à copier depuis la console)
 /// SignatureManagerAgent --arriere-plan      mode sans fenêtre (lancé par le démarrage automatique), avec une icône à côté de l'horloge
@@ -51,15 +53,21 @@ public static partial class Program
             return 2;
         }
 
-        // Démarrage automatique et « Mes coordonnées » : aucune fenêtre de messages.
-        bool background = args.Any(a => a.TrimStart('-', '/') is "arriere-plan" or "background" or "mes-coordonnees" or "my-details");
-        if (background)
+        // Démarrage automatique et « Mes coordonnées » : aucune fenêtre de messages. Double-clic : l'agent démarre en
+        // arrière-plan comme une application (icône à côté de l'horloge) — plus de fenêtre noire qu'on fermerait par
+        // erreur. --fenetre : l'ancienne fenêtre de messages (diagnostic).
+        string[] normalized = [.. args.Select(a => "--" + a.TrimStart('-', '/'))];
+        switch (LocalConsoleLayout.DecideLaunch(normalized, SilentOptions, ConsoleWindow.HasParentConsole))
         {
-            ConsoleWindow.Hide();
-        }
-        else
-        {
-            ConsoleWindow.Show();
+            case LaunchKind.Background:
+                ConsoleWindow.Hide();
+                break;
+            case LaunchKind.Application:
+                ConsoleWindow.Hide();
+                return StartInBackground();
+            default:
+                ConsoleWindow.Show();
+                break;
         }
 
         Dictionary<string, string> options;
@@ -75,6 +83,52 @@ public static partial class Program
         }
 
         return Run(options);
+    }
+
+    private static readonly string[] SilentOptions = ["--arriere-plan", "--background", "--mes-coordonnees", "--my-details"];
+
+    /// <summary>
+    /// Double-clic sur l'agent : il tourne en arrière-plan, sans fenêtre (icône à côté de l'horloge). S'il tourne déjà, on
+    /// le dit simplement ; sinon on le démarre, détaché, et on dit où le trouver.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static int StartInBackground()
+    {
+        const string Title = "Signature Manager";
+        using (Mutex? probe = Installation.AcquireInstance())
+        {
+            if (probe is null)
+            {
+                MessageWindow.Information("L'agent Signature Manager tourne déjà en arrière-plan : son icône (enveloppe bleue) est à côté de l'horloge, "
+                    + "parfois derrière la petite flèche « ^ ». Clic droit sur l'icône : « Mes coordonnées… », « Ouvrir la console de signatures ».", Title);
+                return 0;
+            }
+
+            probe.ReleaseMutex();
+        }
+
+        string? executable = Environment.ProcessPath;
+        if (executable is null)
+        {
+            return 1;
+        }
+
+        try
+        {
+            var info = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(executable)! };
+            info.ArgumentList.Add("--arriere-plan");
+            Process.Start(info)?.Dispose();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            MessageWindow.Warning("L'agent Signature Manager n'a pas pu démarrer : " + ex.Message, Title);
+            return 1;
+        }
+
+        MessageWindow.Information("L'agent Signature Manager tourne maintenant en arrière-plan, sans fenêtre : son icône (enveloppe bleue) est à côté de l'horloge, "
+            + "parfois derrière la petite flèche « ^ »."
+            + (Installation.IsInstalled() ? string.Empty : " Pour qu'il démarre tout seul à chaque ouverture de session : double-cliquez sur « Installer l'agent »."), Title);
+        return 0;
     }
 
     [SupportedOSPlatform("windows")]
@@ -203,7 +257,7 @@ public static partial class Program
         // Tant que la signature n'est pas en place (console fermée, rien choisi), vérification plus fréquente.
         int quick = Math.Min(10, interval);
         Console.WriteLine("Agent Signature Manager (console : " + serverUri + ")");
-        Console.WriteLine("Laissez cette fenêtre ouverte (vous pouvez la réduire). Pour arrêter : fermez-la.");
+        Console.WriteLine("Fermer cette fenêtre arrête l'agent. Pour qu'il tourne en arrière-plan, sans fenêtre : double-cliquez sur SignatureManagerAgent.exe (sans option) ou sur « Installer l'agent ».");
         if (!Installation.IsInstalled())
         {
             Console.WriteLine("Pour que l'agent démarre tout seul avec Windows, sans fenêtre : double-cliquez sur « Installer l'agent ».");
@@ -652,6 +706,7 @@ public static partial class Program
             ["installer"] = "installer", ["install"] = "installer", ["arriere-plan"] = "arriere-plan", ["background"] = "arriere-plan",
             ["console"] = "console", ["cle"] = "cle", ["key"] = "cle", ["empreinte"] = "empreinte", ["fingerprint"] = "empreinte",
             ["mes-coordonnees"] = "mes-coordonnees", ["my-details"] = "mes-coordonnees", ["invitation"] = "invitation",
+            ["fenetre"] = "fenetre", ["window"] = "fenetre",
         };
         string[] withValue = ["serveur", "intervalle", "etat", "console", "cle", "empreinte"];
         var options = new Dictionary<string, string>(StringComparer.Ordinal);

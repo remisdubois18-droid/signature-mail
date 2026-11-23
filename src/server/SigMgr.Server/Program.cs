@@ -50,14 +50,21 @@ public static class Program
         ArgumentNullException.ThrowIfNull(args);
         if (OperatingSystem.IsWindows())
         {
-            // Démarrage automatique, menu Démarrer, service : aucune fenêtre. Double-clic : la fenêtre noire de messages, comme avant.
-            if (RunsWithoutWindow(args))
+            // Démarrage automatique, menu Démarrer, service : aucune fenêtre. Double-clic : la console s'ouvre comme une
+            // application (démarrée en arrière-plan, affichée dans le navigateur) — plus de fenêtre noire qu'on fermerait
+            // par erreur. --fenetre : l'ancienne fenêtre de messages (diagnostic).
+            switch (LocalConsoleLayout.DecideLaunch(args, SilentArguments, ConsoleWindow.HasParentConsole))
             {
-                ConsoleWindow.Hide();
-            }
-            else
-            {
-                ConsoleWindow.Show();
+                case LaunchKind.Background:
+                    ConsoleWindow.Hide();
+                    break;
+                case LaunchKind.Application:
+                    ConsoleWindow.Hide();
+                    args = [LocalConsoleLayout.OpenArgument];
+                    break;
+                default:
+                    ConsoleWindow.Show();
+                    break;
             }
         }
 
@@ -109,7 +116,9 @@ public static class Program
 
     /// <summary>Lancements sans fenêtre de messages : arrière-plan, menu Démarrer (<c>--ouvrir</c>), service Windows.</summary>
     internal static bool RunsWithoutWindow(string[] args) =>
-        args.Any(a => a is LocalConsoleLayout.BackgroundArgument or LocalConsoleLayout.OpenArgument or "--service");
+        args.Any(a => SilentArguments.Contains(a));
+
+    internal static readonly string[] SilentArguments = [LocalConsoleLayout.BackgroundArgument, LocalConsoleLayout.OpenArgument, "--service"];
 
     /// <summary>
     /// Mode poste : console sur 127.0.0.1, dans une fenêtre (double-clic) ou sans fenêtre (<c>--arriere-plan</c>). Une seule
@@ -161,7 +170,7 @@ public static class Program
             Console.WriteLine("Signature Manager — mode poste (démonstration)");
             Console.WriteLine("Console : " + url);
             Console.WriteLine("Données : " + options.WorkspaceDirectory);
-            Console.WriteLine("Fermez cette fenêtre pour arrêter.");
+            Console.WriteLine("Fermer cette fenêtre arrête la console. Pour qu'elle tourne en arrière-plan, sans fenêtre : double-cliquez sur SignatureManager.exe (sans option) ou sur « Installer la console sur ce PC ».");
             if (OperatingSystem.IsWindows() && ConsoleWindow.Created && !PosteInstaller.IsInstalled())
             {
                 Console.WriteLine("Pour l'ouvrir comme une application (menu Démarrer, sans fenêtre noire) : double-cliquez sur « Installer la console sur ce PC ».");
@@ -410,6 +419,8 @@ public static class Program
                 case "--workspace" when i + 1 < args.Length:
                     options.WorkspaceDirectory = args[++i];
                     break;
+                case LocalConsoleLayout.WindowArgument:
+                    break; // fenêtre de messages demandée (voir Main)
                 case "--no-browser":
                     options.OpenBrowser = false;
                     break;

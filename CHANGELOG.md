@@ -14,6 +14,12 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
   (console) »** au menu Démarrer (`--ouvrir` : ouvre la console, la démarre si besoin). Données inchangées (même dossier).
   « Retirer la signature Outlook » retire aussi la console installée (données conservées). Double-cliquer
   SignatureManager.exe garde la fenêtre noire ; si la console tourne déjà, elle est simplement ouverte.
+- **Plus aucune fenêtre noire à laisser ouverte** : un double-clic sur SignatureManager.exe démarre la console en
+  arrière-plan et l'ouvre dans le navigateur (si elle tourne déjà, elle est simplement ouverte) ; un double-clic sur
+  SignatureManagerAgent.exe démarre l'agent en arrière-plan (icône à côté de l'horloge, message de confirmation). Les
+  fichiers « Installer… » se ferment tout seuls (ils ne s'arrêtent qu'en cas d'erreur) : les fermer n'arrête rien.
+  L'ancienne fenêtre de messages reste disponible pour un diagnostic : option `--fenetre` (ou lancement depuis une
+  invite de commandes).
 - Icône (enveloppe et stylo) pour les deux programmes, les raccourcis et la zone de notification.
 - Agent : Windows Forms pour l'icône de notification (programme de l'agent : environ +14 Mo). Console : programme sans
   fenêtre propre (elle ouvre sa fenêtre de messages au double-clic) ; en ligne de commande, `start /wait` pour attendre

@@ -7,9 +7,9 @@ Si Windows affiche un avertissement : « Informations complémentaires », puis 
 
 1. INSTALLER SUR CE PC (aucun droit d'administrateur n'est demandé)
    a. Double-cliquez sur « Installer la console sur ce PC ».
-      La console s'ouvre dans votre navigateur. Appuyez sur une touche pour fermer la fenêtre noire :
-      la console continue sans fenêtre.
-   b. Double-cliquez sur « Installer l'agent » (même chose : appuyez sur une touche à la fin).
+      La console s'ouvre dans votre navigateur. La fenêtre noire d'installation se ferme toute seule ;
+      la fermer n'arrête rien : la console tourne en arrière-plan.
+   b. Double-cliquez sur « Installer l'agent » (même chose : sa fenêtre se ferme toute seule).
    C'est tout. Désormais :
    - menu Démarrer > « Signature Manager (console) » : ouvre la console dans le navigateur ;
    - menu Démarrer > « Mes coordonnées (signature) » : chacun complète ses informations (point 4) ;
@@ -57,10 +57,11 @@ Si Windows affiche un avertissement : « Informations complémentaires », puis 
    Si vous avez effacé les données de la console pour repartir de zéro, l'agent reconnaît
    tout seul la nouvelle console de ce PC (message « Nouvelle console détectée »).
 
-7. ESSAI SANS RIEN INSTALLER (comme avant)
-   Double-cliquez sur SignatureManager.exe : une fenêtre noire s'ouvre et la console s'affiche
-   dans votre navigateur (fermer la fenêtre noire arrête la console). Puis double-cliquez sur
-   SignatureManagerAgent.exe : une 2e fenêtre noire, à laisser ouverte.
+7. ESSAI SANS RIEN INSTALLER
+   Double-cliquez sur SignatureManager.exe : la console démarre en arrière-plan et s'affiche dans
+   votre navigateur. Double-cliquez sur SignatureManagerAgent.exe : l'agent démarre en
+   arrière-plan (icône à côté de l'horloge). Aucune fenêtre noire : rien à fermer par erreur.
+   Ils s'arrêtent à la fermeture de la session Windows (installés, ils redémarrent tout seuls).
 
 Un problème ? Double-cliquez sur « Diagnostic agent » et envoyez le fichier
 diagnostic-agent.txt créé dans ce dossier, avec une capture d'écran. Pour la console, le
