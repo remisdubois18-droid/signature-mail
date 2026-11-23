@@ -54,6 +54,30 @@ function isManaged(person, key) {
   return Boolean(person) && person.source === 'ActiveDirectory' && (person.managedFields || []).some((f) => f.toLowerCase() === key.toLowerCase());
 }
 
+// Identité tenue par l'Active Directory (adresse, alias, groupes, compte activé) : elle décide des règles et des PC,
+// elle se corrige dans l'AD. Les coordonnées venues de l'AD, elles, ne font que pré-remplir : modifiables ici.
+const IDENTITY = ['email', 'aliases', 'groups', 'enabled'];
+const isLocked = (person, key) => IDENTITY.includes(key) && isManaged(person, key);
+
+// Correction locale d'une coordonnée (par la personne depuis son PC, ou dans la console), gardée aux synchronisations.
+function localEdit(person, key) {
+  const all = (person && person.localFields) || {};
+  const found = Object.keys(all).find((k) => k.toLowerCase() === key.toLowerCase());
+  return found ? all[found] : null;
+}
+const isHiddenField = (person, key) => ((person && person.hiddenFields) || []).some((k) => k.toLowerCase() === key.toLowerCase());
+const shortDay = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }); };
+
+// D'où vient une coordonnée (texte court) : correction de la personne ou de la console, AD, rien.
+function originText(person, key) {
+  const local = localEdit(person, key);
+  if (local) {
+    const who = local.by === 'personne' ? 'corrigé par la personne depuis son PC' : 'corrigé dans la console';
+    return who + (local.atUtc ? ' le ' + shortDay(local.atUtc) : '') + (local.sourceValue ? ' (annuaire : « ' + local.sourceValue + ' »)' : '');
+  }
+  return isManaged(person, key) ? 'pré-rempli par l\'annuaire de l\'organisation' : '';
+}
+
 function fieldFromParam(value) {
   if (!value) return null;
   const v = String(value).trim();
@@ -418,7 +442,7 @@ async function renderFiche(main, person) {
   const name = personName(p);
   returnLabel = 'fiche de ' + name;
   const items = [];
-  if (!isManaged(p, 'enabled')) items.push({ id: 'dir-toggle', label: p.enabled === false ? 'Réactiver' : 'Désactiver…', onSelect: () => toggleEnabled(p) });
+  if (!isLocked(p, 'enabled')) items.push({ id: 'dir-toggle', label: p.enabled === false ? 'Réactiver' : 'Désactiver…', onSelect: () => toggleEnabled(p) });
   if (p.source !== 'ActiveDirectory') items.push({ id: 'dir-delete', label: 'Supprimer…', danger: true, onSelect: () => removePerson(p) });
   const actions = [h('a', { class: 'btn-link primary', id: 'dir-edit', href: editHref(p) }, icon('pen'), h('span', { text: 'Modifier' }))];
   if (items.length) actions.push(moreMenu({ id: 'dir-person-actions', label: 'Plus d\'actions pour ' + name, items }));
@@ -630,14 +654,17 @@ async function drawCoordinates(card, p, d) {
     const own = value(key);
     const fallback = src && src.used[key];
     const orgDefault = src && src.defaults[key];
-    const managed = isManaged(p, key);
+    const managed = isLocked(p, key);
     const fix = (text) => ficheLink({ href: editHref(p, key), text, className: 'dir-fix', title: text + ' : ' + label.toLowerCase() });
+    const origin = originText(p, key);
     let content;
     if (own) {
       content = [h('span', { class: 'dir-coord-value', text: own }),
         managed
           ? h('span', { class: 'dir-coord-source dir-ad-help', title: managedAttributes[key] ? 'Attribut « ' + managedAttributes[key] + ' » de l\'Active Directory' : 'Active Directory' }, h('span', { class: 'dir-lock', text: 'AD' }), ' vient de l\'annuaire de l\'organisation : à corriger là-bas')
-          : fix('Corriger')];
+          : [origin ? h('span', { class: 'dir-coord-source' + (localEdit(p, key) ? ' dir-coord-local' : ''), title: isManaged(p, key) && managedAttributes[key] ? 'Attribut « ' + managedAttributes[key] + ' » de l\'Active Directory' : null }, isManaged(p, key) && !localEdit(p, key) ? h('span', { class: 'dir-lock', text: 'AD' }) : null, ' ' + origin) : null,
+            isHiddenField(p, key) ? h('span', { class: 'dir-coord-source', text: 'non affiché dans sa signature (choix de la personne)' }) : null,
+            fix('Corriger')]];
     } else if (orgDefault) {
       content = [h('span', { class: 'dir-coord-value dir-coord-default', text: orgDefault }),
         h('span', { class: 'dir-coord-source' }, 'information par défaut de l\'organisation (', ficheLink({ href: '#/settings', text: 'Réglages' }), ')'),
@@ -647,6 +674,9 @@ async function drawCoordinates(card, p, d) {
     } else {
       content = [h('span', { class: 'muted', text: src ? 'vide : n\'apparaît pas dans sa signature' : 'non renseigné' }),
         managed ? h('span', { class: 'dir-coord-source dir-ad-help', text: 'vient de l\'annuaire de l\'organisation : à corriger là-bas' }) : fix('Ajouter')];
+    }
+    if (key === 'email' && own && p.signatureEmail) {
+      content.splice(1, 0, h('span', { class: 'dir-coord-source', text: 'affiche « ' + p.signatureEmail + ' » dans sa signature (choix de la personne)' }));
     }
     return [h('dt', { text: label }), h('dd', { class: 'dir-coord', 'data-field': key }, ...content.filter(Boolean))];
   });
@@ -659,6 +689,7 @@ async function drawCoordinates(card, p, d) {
     ? 'Active Directory' + (p.syncedAtUtc ? ' — synchronisée ' + whenText(p.syncedAtUtc) : '')
     : SOURCES[p.source || 'Manual'];
   const managedList = (p.managedFields || []).map((k) => FIELD_LABELS[k] || { email: 'adresse', aliases: 'alias', groups: 'groupes', enabled: 'état' }[k] || k);
+  const localCount = Object.keys(p.localFields || {}).length;
   const shown = new Set(keys);
   const custom = Object.entries(p.fields || {}).filter(([k]) => k.toLowerCase().startsWith('ext.') && !shown.has(k));
   const others = FIELDS.filter(([k]) => !shown.has(k) && !['street', 'postalCode', 'city', 'country'].includes(k) && value(k));
@@ -674,7 +705,7 @@ async function drawCoordinates(card, p, d) {
         ...item('Autres adresses', (p.aliases || []).join(', ')),
         ...custom.flatMap(([k, v]) => item(k.slice(4), v)),
         ...item('Type', p.kind && p.kind !== 'User' ? kindLabel(p.kind) : ''),
-        ...item('Origine des données', h('span', {}, origin, managedList.length ? h('span', { class: 'muted small-text dir-managed', text: ' · viennent de l\'annuaire de l\'organisation : ' + managedList.join(', ') }) : null)))));
+        ...item('Origine des données', h('span', {}, origin, managedList.length ? h('span', { class: 'muted small-text dir-managed', text: ' · pré-remplies par l\'annuaire de l\'organisation : ' + managedList.join(', ') + (localCount ? ' (' + plural(localCount, 'correction gardée', 'corrections gardées') + ' aux synchronisations)' : '') }) : null)))));
 }
 
 // ---------- sur son PC ----------
@@ -918,21 +949,33 @@ async function renderForm(main, person, params = new URLSearchParams()) {
     if (r.ok && r.data) managedAttributes = r.data.managedAttributes || {};
   }
   const where = (key) => 'Vient de l\'annuaire de l\'organisation : à corriger là-bas' + (managedAttributes[key] ? ' (attribut « ' + managedAttributes[key] + ' »)' : '') + '.';
+  // Coordonnée pré-remplie par l'AD (ou corrigée) : modifiable ; la correction est gardée aux synchronisations.
+  const prefill = (key) => {
+    const local = localEdit(p, key);
+    if (local) return originText(p, key).replace(/^./, (c) => c.toUpperCase()) + '. Votre modification est gardée, même après la prochaine synchronisation.';
+    return isManaged(p, key) ? 'Pré-rempli par l\'annuaire de l\'organisation' + (managedAttributes[key] ? ' (attribut « ' + managedAttributes[key] + ' »)' : '') + ' : une correction faite ici est gardée, même après la prochaine synchronisation.' : null;
+  };
   const errors = new Map(); // champ → { el, error }
   const wraps = new Map(); // champ → bloc du champ (pour l'adresse directe &champ=)
 
   const control = (key, label, el, help) => {
     if (!el.id) el.id = 'dir-' + key.replace(/[^a-z0-9]/gi, '-');
     const error = h('p', { class: 'field-error', id: el.id + '-erreur', role: 'alert', hidden: true });
-    const managed = isManaged(p, key);
-    const helpText = managed ? where(key) : help;
+    const managed = isLocked(p, key);
+    const helpText = managed ? where(key) : (help || prefill(key));
     const helpEl = helpText ? h('p', { class: 'field-help' + (managed ? ' dir-ad-help' : ''), id: el.id + '-aide', text: helpText }) : null;
     el.setAttribute('aria-describedby', [helpEl ? el.id + '-aide' : '', el.id + '-erreur'].filter(Boolean).join(' '));
     if (managed) { el.readOnly = true; el.classList.add('dir-readonly'); if (el.tagName === 'SELECT' || el.type === 'checkbox') el.disabled = true; }
     errors.set(key, { el, error });
+    const fromAd = !managed && isManaged(p, key);
+    const local = localEdit(p, key);
+    // « Reprendre la valeur de l'annuaire » : annule la correction (elle n'est plus gardée).
+    const restore = local && local.sourceValue && el.tagName === 'INPUT' ? h('button', { type: 'button', class: 'small ghost dir-restore', 'data-field': key, text: 'Reprendre la valeur de l\'annuaire (« ' + local.sourceValue + ' »)',
+      onclick: () => { el.value = local.sourceValue; el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); } }) : null;
     const wrap = h('div', { class: 'field' + (managed ? ' dir-managed-field' : '') },
-      h('label', { for: el.id }, label, managed ? h('span', { class: 'dir-lock', title: 'Vient de l\'annuaire de l\'organisation (Active Directory)', text: 'AD' }) : null),
-      el, helpEl, error);
+      h('label', { for: el.id }, label, managed ? h('span', { class: 'dir-lock', title: 'Vient de l\'annuaire de l\'organisation (Active Directory)', text: 'AD' }) : null,
+        fromAd && !local ? h('span', { class: 'dir-lock dir-lock-soft', title: 'Pré-rempli par l\'annuaire de l\'organisation (Active Directory), modifiable', text: 'AD' }) : null),
+      el, helpEl, restore, error);
     wraps.set(key, wrap);
     return wrap;
   };
@@ -943,8 +986,8 @@ async function renderForm(main, person, params = new URLSearchParams()) {
   const enabled = h('input', { type: 'checkbox', id: 'dir-enabled', checked: p.enabled !== false });
   const aliases = h('textarea', { id: 'dir-aliases', rows: 2, placeholder: 'une adresse par ligne' });
   aliases.value = (p.aliases || []).join('\n');
-  const groups = groupPicker({ id: 'dir-groups', label: 'Groupes', selected: p.groups || [], available: groupsInDirectory(), disabled: isManaged(p, 'groups'),
-    help: isManaged(p, 'groups') ? where('groups') : undefined, onChange: () => refreshDirty() });
+  const groups = groupPicker({ id: 'dir-groups', label: 'Groupes', selected: p.groups || [], available: groupsInDirectory(), disabled: isLocked(p, 'groups'),
+    help: isLocked(p, 'groups') ? where('groups') : undefined, onChange: () => refreshDirty() });
   wraps.set('groups', groups);
 
   const fieldInputs = EDIT_FIELDS.map(([key, label]) => {
@@ -955,7 +998,7 @@ async function renderForm(main, person, params = new URLSearchParams()) {
   const custom = Object.entries(p.fields || {}).filter(([k]) => k.toLowerCase().startsWith('ext.'));
   const customBox = h('div', { class: 'stack' });
   const addCustom = (name = '', value = '') => {
-    const managed = Boolean(name) && isManaged(p, name);
+    const managed = Boolean(name) && isLocked(p, name);
     const row = h('div', { class: 'dir-custom' },
       h('input', { type: 'text', value: name.replace(/^ext\./i, ''), 'aria-label': 'Nom du champ personnalisé', placeholder: 'nom (ex. matricule)', disabled: managed, oninput: () => refreshDirty() }),
       h('input', { type: 'text', value, 'aria-label': 'Valeur du champ personnalisé', disabled: managed, oninput: () => refreshDirty() }),
@@ -1025,8 +1068,8 @@ async function renderForm(main, person, params = new URLSearchParams()) {
   setLeaveGuard(() => (isDirty() ? (isNew ? 'La nouvelle fiche n\'est pas enregistrée.' : 'Les informations de ' + personName(p) + ' ne sont pas enregistrées.') : null), { save });
 
   const enabledField = h('div', { class: 'field dir-enabled-field' },
-    h('label', { class: 'check', for: 'dir-enabled' }, enabled, 'Reçoit une signature (fiche active)', isManaged(p, 'enabled') ? h('span', { class: 'dir-lock', text: 'AD' }) : null),
-    isManaged(p, 'enabled') ? h('p', { class: 'field-help dir-ad-help', text: where('enabled') }) : null);
+    h('label', { class: 'check', for: 'dir-enabled' }, enabled, 'Reçoit une signature (fiche active)', isLocked(p, 'enabled') ? h('span', { class: 'dir-lock', text: 'AD' }) : null),
+    isLocked(p, 'enabled') ? h('p', { class: 'field-help dir-ad-help', text: where('enabled') }) : null);
   wraps.set('enabled', enabledField);
   // Le reste des informations, replié : rarement modifié (adresse postale, société, alias, type, champs personnalisés).
   const moreBox = h('details', { class: 'dir-form-more', id: 'dir-form-more' },
@@ -1041,15 +1084,15 @@ async function renderForm(main, person, params = new URLSearchParams()) {
 
   const cancelHref = isNew ? '#/directory' : routeHref('directory', undefined, { personne: p.id });
   const form = h('form', { class: 'stack dir-form', novalidate: true, onsubmit: (e) => e.preventDefault(), oninput: () => refreshDirty(), onchange: () => refreshDirty() },
-    p.source === 'ActiveDirectory' ? h('p', { class: 'dir-ad-note' }, h('span', { class: 'dir-lock', text: 'AD' }), ' Les champs marqués « AD » viennent de l\'annuaire de l\'organisation (Active Directory) : ils se corrigent là-bas, puis la synchronisation les reprend ici.') : null,
+    p.source === 'ActiveDirectory' ? h('p', { class: 'dir-ad-note' }, h('span', { class: 'dir-lock', text: 'AD' }), ' Les coordonnées viennent de l\'annuaire de l\'organisation (Active Directory) et restent modifiables ici : une correction est gardée aux synchronisations suivantes. L\'adresse, les groupes et l\'activation, eux, se corrigent dans l\'Active Directory.') : null,
     formError,
     h('section', { class: 'card stack', 'aria-label': 'Informations de la signature' },
       h('div', { class: 'grid-fields dir-main-fields' }, control('email', 'Adresse e-mail', email), MAIN_FIELDS.map((k) => byKey[k].wrap)),
       groups,
       moreBox),
     h('div', { class: 'save-bar dir-save-bar' }, state1, h('div', { class: 'row' }, h('a', { class: 'btn-link', href: cancelHref, text: 'Annuler' }), saveButton)));
-  if (isManaged(p, 'enabled')) enabled.disabled = true;
-  if (isManaged(p, 'email')) email.readOnly = true;
+  if (isLocked(p, 'enabled')) enabled.disabled = true;
+  if (isLocked(p, 'email')) email.readOnly = true;
 
   fill(main,
     h('div', { class: 'page-head' }, h('div', {},

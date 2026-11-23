@@ -229,3 +229,8 @@ details[open] > .dir-card-summary::before { transform: rotate(90deg); }
   .dir-dl dt { margin-top: 6px; }
   .dir-main-fields > .field:first-child { grid-column: auto; }
 }
+
+/* Coordonnées pré-remplies par l'AD, modifiables ; corrections gardées aux synchronisations. */
+.dir-lock-soft { background: transparent; border: 1px solid var(--accent); }
+.dir-coord-local { color: var(--accent-strong, var(--accent)); }
+.dir-restore { justify-self: start; margin-top: 4px; }

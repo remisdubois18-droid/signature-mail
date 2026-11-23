@@ -150,7 +150,7 @@ public sealed partial class WorkspaceStore
         ["email"] = "e-mail", ["kind"] = "type", ["enabled"] = "activation", ["aliases"] = "alias", ["groups"] = "groupes",
         [ProfileFields.DisplayName] = "nom affiché", [ProfileFields.GivenName] = "prénom", [ProfileFields.Surname] = "nom",
         [ProfileFields.JobTitle] = "fonction", [ProfileFields.Department] = "service", [ProfileFields.Company] = "société",
-        [ProfileFields.Telephone] = "téléphone", [ProfileFields.Mobile] = "mobile", [ProfileFields.Office] = "bureau",
+        [ProfileFields.Telephone] = "téléphone", [ProfileFields.InternalPhone] = "téléphone interne", [ProfileFields.Mobile] = "mobile", [ProfileFields.Office] = "bureau",
         [ProfileFields.Street] = "adresse", [ProfileFields.PostalCode] = "code postal", [ProfileFields.City] = "ville",
         [ProfileFields.Country] = "pays", [ProfileFields.Website] = "site web",
     };

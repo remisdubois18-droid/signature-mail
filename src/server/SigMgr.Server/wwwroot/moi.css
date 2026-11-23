@@ -1,0 +1,52 @@
+/* « Mes coordonnées » : petite fenêtre ouverte par le PC de la personne (page autonome, sans la console). */
+:root {
+  --bg: #f3f5f8; --surface: #fff; --border: #dde2e9; --border-strong: #c3cad5; --text: #172033; --muted: #535e70;
+  --accent: #1d5fb0; --accent-strong: #164b8c; --accent-soft: #e8f0fb; --accent-ring: rgba(29, 95, 176, .35);
+  --danger: #b42318; --danger-soft: #fdeceb; --success: #176c34; --success-soft: #e6f5eb; --radius: 10px;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; }
+.moi { max-width: 760px; margin: 0 auto; padding: 18px 16px 110px; display: grid; gap: 14px; }
+.moi-loading { color: var(--muted); }
+.moi-head h1 { margin: 2px 0 6px; font-size: 24px; }
+.moi-org { margin: 0; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+.moi-intro { margin: 0; color: var(--muted); }
+.moi-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px 16px; margin: 0; min-width: 0; }
+.moi-card legend, .moi-card h2 { font-weight: 700; font-size: 16px; padding: 0 4px; margin: 0 0 4px -4px; }
+fieldset.moi-card { padding-top: 6px; }
+.moi-form { display: grid; gap: 14px; }
+.moi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin-top: 8px; }
+.moi-grid-address { grid-template-columns: 1fr 2fr; }
+.moi-grid-address .moi-wide { grid-column: 1 / -1; }
+.moi-field { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.moi-field label { font-weight: 600; font-size: 14px; }
+.moi-hint { color: var(--muted); font-size: 12.5px; margin-top: -2px; }
+.moi-field input[type="text"], .moi-field input[type="tel"], .moi-field input[type="email"], .moi-field select {
+  width: 100%; padding: 9px 10px; border: 1px solid var(--border-strong); border-radius: 6px; font: inherit; background: #fff; color: var(--text);
+}
+.moi-field input:focus, .moi-field select:focus, button:focus-visible { outline: 3px solid var(--accent-ring); outline-offset: 1px; border-color: var(--accent); }
+.moi-field input[aria-invalid="true"] { border-color: var(--danger); }
+.moi-note { margin: 0; color: var(--muted); font-size: 12.5px; }
+.moi-error { margin: 0; color: var(--danger); font-size: 13px; font-weight: 600; }
+.moi-check { display: flex; align-items: center; gap: 8px; font-weight: 400 !important; font-size: 13.5px !important; }
+.moi-check input { width: 18px; height: 18px; }
+.moi-pick { margin-top: 8px; }
+.moi-account { max-width: 420px; }
+.moi-link { border: 0; background: none; color: var(--accent); text-decoration: underline; padding: 0; font: inherit; cursor: pointer; }
+.moi-preview .moi-frame { width: 100%; min-height: 120px; border: 1px solid var(--border); border-radius: 6px; background: #fff; margin-top: 8px; }
+.moi-actions { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); box-shadow: 0 -2px 8px rgba(16, 24, 40, .06); }
+.moi-actions > div { max-width: 760px; margin: 0 auto; padding: 0 16px; }
+.moi-buttons { display: flex; justify-content: flex-end; gap: 10px; padding-top: 10px !important; padding-bottom: 12px !important; }
+.moi-message:empty { display: none; }
+.moi-message p { margin: 10px 0 0; padding: 9px 12px; border-radius: 6px; font-size: 14px; }
+.moi-ok-box { background: var(--success-soft); color: var(--success); }
+.moi-error-box { background: var(--danger-soft); color: var(--danger); }
+button { font: inherit; cursor: pointer; border-radius: 6px; padding: 9px 18px; border: 1px solid var(--border-strong); background: #fff; color: var(--text); }
+.moi-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.moi-primary:hover { background: var(--accent-strong); }
+.moi-primary:disabled { opacity: .7; cursor: progress; }
+.moi-problem button { margin-top: 6px; }
+@media (max-width: 560px) {
+  .moi-grid, .moi-grid-address { grid-template-columns: 1fr; }
+}

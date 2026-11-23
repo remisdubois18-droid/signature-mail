@@ -19,7 +19,7 @@ public static class DirectoryCsv
     [
         (ProfileFields.DisplayName, "Nom affiché"), (ProfileFields.GivenName, "Prénom"), (ProfileFields.Surname, "Nom"),
         (ProfileFields.JobTitle, "Fonction"), (ProfileFields.Department, "Service"), (ProfileFields.Company, "Société"),
-        (ProfileFields.Telephone, "Téléphone"), (ProfileFields.Mobile, "Mobile"), (ProfileFields.Office, "Bureau"),
+        (ProfileFields.Telephone, "Téléphone"), (ProfileFields.InternalPhone, "Téléphone interne"), (ProfileFields.Mobile, "Mobile"), (ProfileFields.Office, "Bureau"),
         (ProfileFields.Street, "Adresse"), (ProfileFields.PostalCode, "Code postal"), (ProfileFields.City, "Ville"),
         (ProfileFields.Country, "Pays"), (ProfileFields.Website, "Site web"),
     ];

@@ -23,6 +23,10 @@ internal static class EmbeddedConsole
     {
         endpoints.MapGet("/", () => Serve("index.html"));
         endpoints.MapGet("/assets/{file}", (string file) => Serve(file));
+
+        // « Mes coordonnées » : fenêtre ouverte par le PC de la personne (relayée par son programme), fichiers moi.*.
+        endpoints.MapGet("/moi/", () => Serve("moi.html"));
+        endpoints.MapGet("/moi/{file}", (string file) => file.StartsWith("moi", StringComparison.Ordinal) ? Serve(file) : Results.NotFound());
     }
 
     private static IResult Serve(string file)

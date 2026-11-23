@@ -162,13 +162,14 @@ function check(condition, message) {
     await page.click('.nav-item[data-view="directory"]');
     await page.waitForSelector('.dir-panel tbody tr:has-text("Gaëlle Roux") .pill.dir-ad');
     await fiche('Chloé Dubois');
-    // Champs tenus par l'Active Directory : signalés dans la fiche, sans lien « Corriger ».
+    // Coordonnées venues de l'Active Directory : pré-remplies, modifiables (la correction est gardée aux synchronisations).
     await page.waitForSelector('#dir-coordonnees .dir-coord[data-field="jobTitle"]');
-    check((await page.innerText('#dir-coordonnees .dir-coord[data-field="jobTitle"]')).includes('vient de l\'annuaire de l\'organisation : à corriger là-bas'), 'Fonction tenue par l\'Active Directory');
-    check(await page.locator('#dir-coordonnees .dir-coord[data-field="jobTitle"] a.dir-fix').count() === 0, 'Pas de « Corriger » pour un champ tenu par l\'Active Directory');
+    check((await page.innerText('#dir-coordonnees .dir-coord[data-field="jobTitle"]')).includes('pré-rempli par l\'annuaire de l\'organisation'), 'Fonction pré-remplie par l\'Active Directory');
+    check(await page.locator('#dir-coordonnees .dir-coord[data-field="jobTitle"] a.dir-fix').count() === 1, '« Corriger » pour une coordonnée venue de l\'Active Directory');
     await page.click('#dir-edit');
     await page.waitForSelector('#dir-f-jobTitle');
-    check(await page.evaluate(() => document.getElementById('dir-f-jobTitle').readOnly), 'Fonction gérée par l\'AD : lecture seule');
+    check(!(await page.evaluate(() => document.getElementById('dir-f-jobTitle').readOnly)), 'Fonction venue de l\'AD : modifiable');
+    check(await page.evaluate(() => document.getElementById('dir-email').readOnly), 'Adresse tenue par l\'AD : lecture seule');
     check(await page.inputValue('#dir-f-jobTitle') === 'Directrice générale', 'Fonction reprise de l\'annuaire');
     check((await page.textContent('#dir-f-jobTitle-aide')).includes('attribut « title »'), 'Attribut AD à corriger indiqué');
     check(!(await page.isDisabled('#dir-kind')), 'Le type reste modifiable');

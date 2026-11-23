@@ -4,6 +4,26 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-23) — « Mes coordonnées » : chacun complète ses informations depuis son PC
+- **Fenêtre « Mes coordonnées »** ouverte par le PC (menu Démarrer « Mes coordonnées (signature) » une fois l'agent
+  installé, « Mes coordonnees » dans le dossier du paquet, et **une fois d'elle-même** si la fiche est absente ou
+  incomplète — réglage « Proposer à chacun de compléter ses coordonnées », PC équipés → Réglages des PC) : prénom, nom,
+  fonction, service, téléphone (ligne directe), **téléphone interne** (nouveau champ, attribut AD `ipPhone`), portable
+  (avec « Afficher dans ma signature »), adresse (adresses déjà utilisées proposées), adresse e-mail affichée.
+  Pré-remplie avec l'annuaire, **tout reste modifiable** ; numéros mis en forme ; aperçu de la signature pendant la
+  saisie ; une personne absente de l'annuaire crée sa fiche. La page est relayée par le programme du PC
+  (127.0.0.1, jeton à usage unique) : rien à ouvrir dans la console partagée, aucun certificat à faire accepter.
+- **L'Active Directory pré-remplit, il ne bloque plus** : une coordonnée venue de l'AD (ou d'un fichier importé) se
+  corrige dans la console ou par la personne, et la correction est **gardée aux synchronisations et imports suivants**
+  (valeur de l'annuaire notée, « Reprendre la valeur de l'annuaire » ; la correction disparaît quand l'AD donne la même
+  valeur). L'adresse, les groupes et l'activation restent tenus par l'AD.
+- Fiche d'une personne : provenance de chaque coordonnée (« corrigé par la personne depuis son PC le … »), portable
+  non affiché, adresse affichée. La modification attend « Envoyer aux PC » ; le bilan nomme son auteur.
+- Éditeur : « Téléphone interne » dans les réglages rapides ; import/export CSV : colonne « Téléphone interne ».
+- API : `/api/agent/coordonnees` (+ `/apercu`), page `/moi/` ; `CompleteDetails` dans la réponse au PC (T-89).
+- Tests : 10 tests .NET (correction, mise en forme, portable masqué, personne hors annuaire, compte d'un autre PC
+  refusé, synchronisation AD qui garde la correction, console, invitation) ; parcours `mes-coordonnees.cjs`.
+
 ### Ajouté (2026-11-23) — plusieurs logos différents, toutes les images, plusieurs images à la fois
 - **Retirer ou remplacer une image** : « Quelles images retirer ? » — **une ou plusieurs images précises** (jusqu'à
   10 : les différents logos que chacun a recopiés selon l'époque de sa signature, déposés ensemble ou l'un après

@@ -6,7 +6,7 @@ export const CSRF_HEADER = 'X-SigMgr-Csrf';
 export const FIELDS = [
   ['displayName', 'Nom affiché'], ['givenName', 'Prénom'], ['surname', 'Nom'], ['jobTitle', 'Fonction'],
   ['department', 'Service'], ['company', 'Société'], ['email', 'E-mail'], ['telephone', 'Téléphone'],
-  ['mobile', 'Mobile'], ['office', 'Bureau'], ['street', 'Adresse'], ['postalCode', 'Code postal'],
+  ['internalPhone', 'Téléphone interne'], ['mobile', 'Mobile'], ['office', 'Bureau'], ['street', 'Adresse'], ['postalCode', 'Code postal'],
   ['city', 'Ville'], ['country', 'Pays'], ['website', 'Site web'],
 ];
 export const FONTS = [

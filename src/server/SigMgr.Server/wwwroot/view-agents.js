@@ -380,13 +380,15 @@ function exportCsv(data) {
 
 // Réglages des PC : délai d'alerte, mode strict par défaut et par groupe.
 function settingsCard(settings, onSaved) {
-  const draft = { staleHours: settings.staleHours, hideOtherSignatures: settings.hideOtherSignatures, groups: (settings.groups || []).map((g) => ({ ...g })) };
+  const draft = { staleHours: settings.staleHours, hideOtherSignatures: settings.hideOtherSignatures, inviteOwnDetails: settings.inviteOwnDetails !== false, groups: (settings.groups || []).map((g) => ({ ...g })) };
   const box = h('div', { class: 'stack' });
   const draw = () => {
     const hours = h('input', { type: 'number', id: 'stale-hours', min: '1', max: '720', step: '1', value: String(draft.staleHours), class: 'narrow-input' });
     hours.addEventListener('input', () => { draft.staleHours = Number(hours.value); });
     const def = h('input', { type: 'checkbox', id: 'strict-default', checked: draft.hideOtherSignatures });
     def.addEventListener('change', () => { draft.hideOtherSignatures = def.checked; });
+    const invite = h('input', { type: 'checkbox', id: 'invite-own-details', checked: draft.inviteOwnDetails });
+    invite.addEventListener('change', () => { draft.inviteOwnDetails = invite.checked; });
     const modeSelect = (value, label, onChange) => {
       const select = h('select', { 'aria-label': label }, h('option', { value: 'on', text: 'Mode strict imposé' }), h('option', { value: 'off', text: 'Mode strict non imposé' }));
       select.value = value ? 'on' : 'off';
@@ -413,6 +415,8 @@ function settingsCard(settings, onSaved) {
       h('p', { class: 'muted small-text', text: 'Un PC éteint (week-end, congés) ne contacte plus la console : 24 h convient à un bureau ouvert tous les jours ouvrés ; 72 h évite les alertes du lundi.' }),
       h('label', { class: 'check', for: 'strict-default' }, def, h('strong', { text: 'Mode strict pour tous les PC (réglage par défaut)' })),
       h('p', { class: 'muted small-text', text: 'Mode strict : les autres signatures sont retirées de la liste d\'Outlook (mises de côté, jamais effacées) et la signature est contrôlée à chaque message envoyé.' }),
+      h('label', { class: 'check', for: 'invite-own-details' }, invite, h('strong', { text: 'Proposer à chacun de compléter ses coordonnées' })),
+      h('p', { class: 'muted small-text', text: 'Une seule fois, quand la fiche d\'une personne est absente ou incomplète (prénom, nom, fonction, téléphone), son PC ouvre la fenêtre « Mes coordonnées ». Chacun peut la rouvrir à tout moment depuis le menu Démarrer de son PC.' }),
       h('h3', { text: 'Exceptions par groupe' }),
       h('p', { class: 'muted small-text', text: 'Un PC suit les groupes des personnes de ses comptes Outlook. Si l\'une d\'elles est dans un groupe « imposé », le mode strict s\'applique ; sinon, un groupe « non imposé » l\'emporte sur le réglage par défaut.' }),
       rows.length
@@ -427,7 +431,7 @@ function settingsCard(settings, onSaved) {
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', id: 'save-agent-settings', onclick: save, text: 'Enregistrer les réglages' })));
   };
   draw();
-  return h('details', { class: 'card stack fleet-settings', id: 'fleet-settings' }, h('summary', { text: 'Réglages des PC (alertes, mode strict par groupe)' }), box);
+  return h('details', { class: 'card stack fleet-settings', id: 'fleet-settings' }, h('summary', { text: 'Réglages des PC (alertes, mode strict par groupe, « Mes coordonnées »)' }), box);
 }
 
 // Diagnostic d'un PC : d'abord ce PC face au dernier envoi (confirmé, en attente, en erreur, et quoi faire), puis, pour

@@ -7,6 +7,7 @@ import { h, imagePicker, fitImage, helpTip } from './core.js';
 // Coordonnées proposées : information de la personne et ligne « libellé : valeur » ajoutée (masquée si vide).
 const CONTACTS = [
   { key: 'telephone', label: 'Téléphone', block: () => ({ type: 'field', label: 'Tél. :', value: '{{telephone}}', link: 'Phone' }) },
+  { key: 'internalPhone', label: 'Téléphone interne', block: () => ({ type: 'field', label: 'Tél. interne :', value: '{{internalPhone}}', link: 'Phone' }) },
   { key: 'mobile', label: 'Mobile', block: () => ({ type: 'field', label: 'Mobile :', value: '{{mobile}}', link: 'Phone' }) },
   { key: 'email', label: 'E-mail', block: () => ({ type: 'field', label: 'E-mail :', value: '{{email}}', link: 'Email' }) },
   { key: 'street', label: 'Adresse', block: () => ({ type: 'field', label: 'Adresse :', value: '{{street}}, {{postalCode}} {{city}}', link: 'None' }) },

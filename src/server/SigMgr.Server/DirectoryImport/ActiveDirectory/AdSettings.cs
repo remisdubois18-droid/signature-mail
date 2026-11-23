@@ -112,6 +112,7 @@ public sealed class AdSettings
             [ProfileFields.Department] = flavor == LdapFlavor.ActiveDirectory ? "department" : "ou",
             [ProfileFields.Company] = flavor == LdapFlavor.ActiveDirectory ? "company" : "o",
             [ProfileFields.Telephone] = "telephoneNumber",
+            [ProfileFields.InternalPhone] = flavor == LdapFlavor.ActiveDirectory ? "ipPhone" : string.Empty,
             [ProfileFields.Mobile] = "mobile",
             [ProfileFields.Office] = "physicalDeliveryOfficeName",
             [ProfileFields.Street] = flavor == LdapFlavor.ActiveDirectory ? "streetAddress" : "street",

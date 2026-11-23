@@ -105,8 +105,9 @@ public sealed partial class WorkspaceStore
     }
 
     /// <summary>
-    /// Modifie une fiche. Pour une personne de l'Active Directory, les données gérées par l'annuaire doivent rester
-    /// identiques (lecture seule) ; seuls le type et les champs non synchronisés sont modifiables.
+    /// Modifie une fiche. Pour une personne de l'Active Directory, l'identité tenue par l'annuaire (adresse, alias,
+    /// groupes, compte activé) reste en lecture seule ; ses coordonnées ne font que pré-remplir la fiche : une correction
+    /// faite ici est gardée aux synchronisations suivantes (<see cref="DirectoryRecord.LocalFields"/>).
     /// </summary>
     public async Task<PersonOperation> UpdatePersonAsync(string id, PersonEditRequest request)
     {
@@ -121,12 +122,12 @@ public sealed partial class WorkspaceStore
                 return PersonOperation.Refused(404, "Personne introuvable (elle a peut-être été supprimée entre-temps).");
             }
 
+            List<FieldChange> changes = DirectoryMerge.Compare(record, wanted);
+            var managed = new HashSet<string>(record.ManagedFields, StringComparer.OrdinalIgnoreCase);
             if (record.Source == DirectorySource.ActiveDirectory)
             {
-                // Les fiches de l'AD gardent leurs données synchronisées ; seules les autres changent.
-                var managed = new HashSet<string>(record.ManagedFields, StringComparer.OrdinalIgnoreCase);
-                List<FieldChange> changes = DirectoryMerge.Compare(record, wanted);
-                FieldChange? locked = changes.FirstOrDefault(c => managed.Contains(c.Field));
+                // Identité tenue par l'AD (adresse, alias, groupes, compte activé) : elle décide des règles et des PC.
+                FieldChange? locked = changes.FirstOrDefault(c => managed.Contains(c.Field) && !DirectoryValidation.IsAllowedField(c.Field));
                 if (locked is not null)
                 {
                     return PersonOperation.Refused(409, "« " + locked.Label + " » vient de l'Active Directory : modifiez-le dans l'Active Directory, il sera repris à la prochaine synchronisation.", locked.Field);
@@ -136,6 +137,13 @@ public sealed partial class WorkspaceStore
             if (DirectoryValidation.FindAddressConflict(directory, wanted, record.Id) is { } conflict)
             {
                 return PersonOperation.Refused(409, conflict, ConflictField(conflict, wanted));
+            }
+
+            // Coordonnées corrigées : gardées aux synchronisations (AD) et aux imports, valeur de l'annuaire notée.
+            foreach (FieldChange change in changes.Where(c => DirectoryValidation.IsAllowedField(c.Field)))
+            {
+                TrackLocalEdit(record, change.Field, change.Before, change.After, LocalFieldEdit.ByConsole,
+                    sourced: record.Source == DirectorySource.ActiveDirectory && managed.Contains(change.Field));
             }
 
             record.Email = wanted.Email;

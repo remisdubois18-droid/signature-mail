@@ -26,11 +26,18 @@ Vous n'avez jamais à taper votre adresse e-mail : elle est lue dans votre Outlo
    Double-cliquez sur « Installer l'agent » : il démarrera tout seul à chaque ouverture
    de session Windows, sans fenêtre noire. Aucun droit d'administrateur n'est demandé.
 
-4. TOUT REMETTRE COMME AVANT
+4. MES COORDONNÉES (chacun complète ses informations)
+   Double-cliquez sur « Mes coordonnees » : une petite fenêtre s'ouvre, déjà remplie avec
+   ce que la console connaît (annuaire). Corrigez ou complétez (téléphones, fonction,
+   adresse…), l'aperçu montre votre signature, puis « Enregistrer ». Tout reste modifiable.
+   Agent installé : le menu Démarrer propose « Mes coordonnées (signature) ».
+   La signature change au prochain « Envoyer aux PC » de la console.
+
+5. TOUT REMETTRE COMME AVANT
    Double-cliquez sur « Retirer la signature Outlook » (il arrête l'agent et retire tout),
    puis fermez et rouvrez Outlook.
 
-5. VOUS AVIEZ DÉJÀ UNE VERSION PRÉCÉDENTE
+6. VOUS AVIEZ DÉJÀ UNE VERSION PRÉCÉDENTE
    Fermez les fenêtres noires de l'ancienne version. Lancez SignatureManager.exe de ce
    nouveau dossier (vos modèles, règles et personnes sont conservés), puis double-cliquez
    sur « Installer l'agent » de ce nouveau dossier : l'agent déjà installé est remplacé.

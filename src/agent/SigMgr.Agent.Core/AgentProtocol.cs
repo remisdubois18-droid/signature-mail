@@ -28,6 +28,12 @@ public sealed record AgentConfiguration(long LatestVersion, IReadOnlyDictionary<
     /// celui que l'agent a épinglé, la console a été réinstallée sans sa sauvegarde : nouvelle clé de signature.
     /// </summary>
     public string? InstallationId { get; init; }
+
+    /// <summary>
+    /// Comptes de ce poste dont la personne est invitée à compléter ses coordonnées (fiche absente ou incomplète) :
+    /// l'agent ouvre une fois la fenêtre « Mes coordonnées ». Absent chez une console plus ancienne.
+    /// </summary>
+    public IReadOnlyList<string>? CompleteDetails { get; init; }
 }
 
 public static class AgentAccountState

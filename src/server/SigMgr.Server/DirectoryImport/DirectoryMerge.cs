@@ -139,13 +139,19 @@ public static class DirectoryMerge
                         record.Enabled = incoming.Enabled;
                         break;
                     default:
-                        SetField(record, column, incoming.Fields.TryGetValue(column, out string? value) ? value : null);
+                        string? value = incoming.Fields.TryGetValue(column, out string? found) ? found : null;
+                        if (!KeepLocal(record, column, value))
+                        {
+                            SetField(record, column, value);
+                        }
+
                         break;
                 }
             }
 
             // Nom affiché recomposé par l'import à partir du prénom et du nom.
             if (!import.Columns.Contains(ProfileFields.DisplayName, StringComparer.OrdinalIgnoreCase)
+                && !record.IsLocal(ProfileFields.DisplayName)
                 && incoming.Fields.TryGetValue(ProfileFields.DisplayName, out string? composed))
             {
                 record.Fields[ProfileFields.DisplayName] = composed;
@@ -257,7 +263,11 @@ public static class DirectoryMerge
 
             foreach (string field in person.ManagedFields.Where(DirectoryValidation.IsAllowedField))
             {
-                SetField(record, field, person.Fields.TryGetValue(field, out string? value) ? value : null);
+                string? value = person.Fields.TryGetValue(field, out string? found) ? found : null;
+                if (!KeepLocal(record, field, value))
+                {
+                    SetField(record, field, value);
+                }
             }
 
             record.Source = DirectorySource.ActiveDirectory;
@@ -345,7 +355,47 @@ public static class DirectoryMerge
             ExternalId = source.ExternalId,
             ManagedFields = [.. source.ManagedFields],
             SyncedAtUtc = source.SyncedAtUtc,
+            LocalFields = source.LocalFields is null ? null : new Dictionary<string, LocalFieldEdit>(source.LocalFields, StringComparer.OrdinalIgnoreCase),
+            HiddenFields = source.HiddenFields is null ? null : [.. source.HiddenFields],
+            SignatureEmail = source.SignatureEmail,
         };
+    }
+
+    /// <summary>
+    /// Champ corrigé localement (par la personne ou dans la console) : l'annuaire ne fait que pré-remplir, la correction
+    /// est gardée et la nouvelle valeur de l'annuaire notée ; si l'annuaire donne désormais la même valeur, la correction
+    /// n'a plus lieu d'être. Faux si le champ n'est pas corrigé (l'annuaire l'écrit normalement).
+    /// </summary>
+    public static bool KeepLocal(DirectoryRecord record, string field, string? incoming)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        if (record.LocalFields is null)
+        {
+            return false;
+        }
+
+        string? key = record.LocalFields.Keys.FirstOrDefault(k => k.Equals(field, StringComparison.OrdinalIgnoreCase));
+        if (key is null)
+        {
+            return false;
+        }
+
+        string current = record.Fields.TryGetValue(field, out string? value) ? value : string.Empty;
+        if (string.Equals(current, incoming ?? string.Empty, StringComparison.Ordinal))
+        {
+            record.LocalFields.Remove(key);
+        }
+        else
+        {
+            record.LocalFields[key] = record.LocalFields[key] with { SourceValue = string.IsNullOrEmpty(incoming) ? null : incoming };
+        }
+
+        if (record.LocalFields.Count == 0)
+        {
+            record.LocalFields = null;
+        }
+
+        return true;
     }
 
     /// <summary>Différences visibles entre deux états d'une fiche (adresse, type, état, alias, groupes, champs).</summary>

@@ -269,6 +269,7 @@ public static class CsvDirectoryImporter
         Add(ProfileFields.Department, "department", "service", "département", "direction");
         Add(ProfileFields.Company, "company", "société", "entreprise", "organisation");
         Add(ProfileFields.Telephone, "telephone", "téléphone", "tel", "tél", "téléphone fixe", "telephoneNumber");
+        Add(ProfileFields.InternalPhone, "internalPhone", "téléphone interne", "tel interne", "tél interne", "tél. interne", "poste téléphonique", "numéro court", "ipPhone");
         Add(ProfileFields.Mobile, "mobile", "portable", "téléphone mobile", "gsm");
         Add(ProfileFields.Office, "office", "bureau", "site", "physicalDeliveryOfficeName");
         Add(ProfileFields.Street, "street", "adresse", "rue", "adresse postale", "streetAddress");

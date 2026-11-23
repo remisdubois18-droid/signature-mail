@@ -27,6 +27,12 @@ public sealed class AgentSettings
 
     /// <summary>Un poste sans nouvelles depuis ce nombre d'heures est signalé (1 à 720).</summary>
     public int StaleHours { get; set; } = DefaultStaleHours;
+
+    /// <summary>
+    /// « Mes coordonnées » : le PC propose une fois à chacun de compléter ses coordonnées quand sa fiche est absente ou
+    /// incomplète (prénom, nom, fonction, téléphone).
+    /// </summary>
+    public bool InviteOwnDetails { get; set; } = true;
 }
 
 /// <summary>Mode strict d'un groupe : imposé (vrai) ou non (faux), quel que soit le réglage par défaut.</summary>
@@ -45,6 +51,8 @@ public sealed class AgentSettingsRequest
     public List<AgentGroupSetting>? Groups { get; set; }
 
     public int? StaleHours { get; set; }
+
+    public bool? InviteOwnDetails { get; set; }
 }
 
 /// <summary>Poste équipé de l'agent, tel que la console le connaît (dernier contact, état de chaque compte Outlook).</summary>
@@ -267,6 +275,7 @@ public sealed partial class WorkspaceStore
         {
             HideOtherSignatures = StrictFor(accounts, CreateAgentContext(forViews: false)).Strict,
             InstallationId = Info.InstallationId,
+            CompleteDetails = AccountsToInvite(accounts) is { Count: > 0 } invite ? invite : null,
         };
     }
 
@@ -283,6 +292,7 @@ public sealed partial class WorkspaceStore
             HideOtherSignatures = settings.HideOtherSignatures,
             Groups = settings.Groups,
             StaleHours = settings.StaleHours,
+            InviteOwnDetails = settings.InviteOwnDetails,
         });
     }
 
@@ -329,6 +339,7 @@ public sealed partial class WorkspaceStore
             settings.HideOtherSignatures = request.HideOtherSignatures ?? settings.HideOtherSignatures;
             settings.Groups = groups ?? settings.Groups;
             settings.StaleHours = request.StaleHours ?? settings.StaleHours;
+            settings.InviteOwnDetails = request.InviteOwnDetails ?? settings.InviteOwnDetails;
             Write("agent-settings.json", settings);
             return settings;
         }

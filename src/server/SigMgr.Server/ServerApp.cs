@@ -200,6 +200,7 @@ public static partial class ServerApp
         MapTemplatesApi(api);
         MapRulesApi(api);
         MapTravauxApi(api);
+        MapCoordonneesApi(api);
         MapPublicationsApi(api);
         MapReviewApi(api);
         MapAgentsApi(api);

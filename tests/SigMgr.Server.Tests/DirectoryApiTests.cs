@@ -247,16 +247,27 @@ public sealed class DirectoryApiTests
         Assert.Contains("jobTitle", alice["managedFields"]!.AsArray().Select(f => f!.GetValue<string>()));
         Assert.Equal(["Finance"], directory.AsArray().Single(p => p!["email"]!.GetValue<string>() == "hugo.lambert@exemple.fr")!["groups"]!.AsArray().Select(g => g!.GetValue<string>()));
 
-        // Champ géré par l'AD : lecture seule ; type et champ non synchronisé : modifiables.
-        HttpResponseMessage locked = await client.PutAsJsonAsync("/api/directory/people/alice.martin%40exemple.fr", new
+        // Coordonnée venue de l'AD : modifiable, la correction est gardée (valeur de l'AD notée) ; identité (groupes) : tenue par l'AD.
+        string adTitle = alice["fields"]!["jobTitle"]!.GetValue<string>();
+        HttpResponseMessage corrected = await client.PutAsJsonAsync("/api/directory/people/alice.martin%40exemple.fr", new
         {
             email = "alice.martin@exemple.fr",
             enabled = true,
             groups = alice["groups"]!.AsArray().Select(g => g!.GetValue<string>()).ToArray(),
             fields = new { displayName = "Alice Martin", givenName = "Alice", surname = "Martin", company = "Exemple SA", department = "Communication", jobTitle = "Autre fonction" },
         });
+        Assert.Equal(HttpStatusCode.OK, corrected.StatusCode);
+        Assert.Equal(adTitle, (await Json(corrected))["localFields"]!["jobTitle"]!["sourceValue"]!.GetValue<string>());
+
+        HttpResponseMessage locked = await client.PutAsJsonAsync("/api/directory/people/alice.martin%40exemple.fr", new
+        {
+            email = "alice.martin@exemple.fr",
+            enabled = true,
+            groups = new[] { "Un autre groupe" },
+            fields = new { displayName = "Alice Martin", givenName = "Alice", surname = "Martin", company = "Exemple SA", department = "Communication", jobTitle = "Autre fonction" },
+        });
         Assert.Equal(HttpStatusCode.Conflict, locked.StatusCode);
-        Assert.Contains("Fonction", (await Json(locked))["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("Groupes", (await Json(locked))["message"]!.GetValue<string>(), StringComparison.Ordinal);
 
         HttpResponseMessage allowed = await client.PutAsJsonAsync("/api/directory/people/alice.martin%40exemple.fr", new
         {
@@ -267,7 +278,10 @@ public sealed class DirectoryApiTests
             fields = new System.Collections.Generic.Dictionary<string, string> { ["displayName"] = "Alice Martin", ["givenName"] = "Alice", ["surname"] = "Martin", ["company"] = "Exemple SA", ["department"] = "Communication", ["jobTitle"] = "Directrice de la communication", ["ext.badge"] = "B-42" },
         });
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
-        Assert.Equal("B-42", (await Json(allowed))["fields"]!["ext.badge"]!.GetValue<string>());
+        JsonNode allowedBody = await Json(allowed);
+        Assert.Equal("B-42", allowedBody["fields"]!["ext.badge"]!.GetValue<string>());
+        // Revenue à la valeur de l'AD : la correction n'a plus lieu d'être.
+        Assert.Null(allowedBody["localFields"]);
         Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync("/api/directory/people/alice.martin%40exemple.fr")).StatusCode);
 
         // Deuxième passage : rien à faire ; historique tenu.

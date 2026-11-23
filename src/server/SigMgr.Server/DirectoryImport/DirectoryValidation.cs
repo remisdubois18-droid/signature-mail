@@ -224,6 +224,7 @@ public static class DirectoryValidation
         ProfileFields.Department => "Service",
         ProfileFields.Company => "Société",
         ProfileFields.Telephone => "Téléphone",
+        ProfileFields.InternalPhone => "Téléphone interne",
         ProfileFields.Mobile => "Mobile",
         ProfileFields.Office => "Bureau",
         ProfileFields.Street => "Adresse",

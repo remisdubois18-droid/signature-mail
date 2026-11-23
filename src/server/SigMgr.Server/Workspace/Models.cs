@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Serialization;
 using SigMgr.Publishing;
 using SigMgr.Rendering;
 using SigMgr.Rules;
@@ -54,6 +55,33 @@ public sealed class DirectoryRecord
     /// <summary>Dernière synchronisation de la fiche avec son annuaire d'origine.</summary>
     public DateTimeOffset? SyncedAtUtc { get; set; }
 
+    // --- coordonnées corrigées par la personne (depuis son PC) ou dans la console (champs additifs) ---
+
+    /// <summary>
+    /// Champs corrigés localement : l'annuaire d'origine (AD, fichier) ne fait que pré-remplir, une correction est gardée
+    /// aux synchronisations et imports suivants. La valeur de l'annuaire est notée pour pouvoir la reprendre ; la
+    /// correction disparaît d'elle-même quand l'annuaire donne la même valeur.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, LocalFieldEdit>? LocalFields { get; set; }
+
+    /// <summary>Champs que la personne ne veut pas voir dans sa signature (portable, téléphone interne).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? HiddenFields { get; set; }
+
+    /// <summary>
+    /// Adresse e-mail affichée dans la signature quand elle diffère de l'adresse du compte (qui reste l'identité de la
+    /// personne pour les règles et les PC).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SignatureEmail { get; set; }
+
+    /// <summary>Vrai si ce champ de signature est corrigé localement (gardé aux synchronisations).</summary>
+    public bool IsLocal(string field) => LocalFields is not null && LocalFields.Keys.Any(k => k.Equals(field, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Vrai si la personne a choisi de ne pas afficher ce champ dans sa signature.</summary>
+    public bool IsHidden(string field) => HiddenFields is not null && HiddenFields.Any(k => k.Equals(field, StringComparison.OrdinalIgnoreCase));
+
     public string DisplayName => Fields.TryGetValue(ProfileFields.DisplayName, out string? name) && name.Length > 0 ? name : Email;
 
     public DirectoryEntry ToEntry()
@@ -69,10 +97,20 @@ public sealed class DirectoryRecord
             person.Groups.Add(group);
         }
 
-        var profile = new SignatureProfile(Fields.Select(f => new KeyValuePair<string, string?>(f.Key, f.Value)));
-        profile.Set(ProfileFields.Email, Email);
+        var profile = new SignatureProfile(Fields.Where(f => !IsHidden(f.Key)).Select(f => new KeyValuePair<string, string?>(f.Key, f.Value)));
+        profile.Set(ProfileFields.Email, string.IsNullOrWhiteSpace(SignatureEmail) ? Email : SignatureEmail);
         return new DirectoryEntry(person, profile);
     }
+}
+
+/// <summary>
+/// Correction locale d'un champ : par qui (« personne » depuis son PC, « console »), quand, et la valeur que donnait
+/// l'annuaire d'origine à ce moment (null : aucune).
+/// </summary>
+public sealed record LocalFieldEdit(string By, DateTimeOffset AtUtc, string? SourceValue)
+{
+    public const string ByPerson = "personne";
+    public const string ByConsole = "console";
 }
 
 /// <summary>Origine d'une fiche de l'annuaire (chantier annuaire-ad).</summary>

@@ -57,6 +57,9 @@ public static class ProfileFields
     public const string Company = "company";
     public const string Email = "email";
     public const string Telephone = "telephone";
+
+    /// <summary>Téléphone interne (numéro court, poste).</summary>
+    public const string InternalPhone = "internalPhone";
     public const string Mobile = "mobile";
     public const string Office = "office";
     public const string Street = "street";
@@ -68,7 +71,7 @@ public static class ProfileFields
 
     public static IReadOnlyList<string> All { get; } =
     [
-        DisplayName, GivenName, Surname, JobTitle, Department, Company, Email, Telephone, Mobile,
+        DisplayName, GivenName, Surname, JobTitle, Department, Company, Email, Telephone, InternalPhone, Mobile,
         Office, Street, PostalCode, City, Country, Website,
     ];
 

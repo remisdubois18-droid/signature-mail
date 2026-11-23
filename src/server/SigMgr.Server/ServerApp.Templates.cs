@@ -654,7 +654,7 @@ internal static class HiddenLines
     {
         [ProfileFields.DisplayName] = "le nom affiché", [ProfileFields.GivenName] = "le prénom", [ProfileFields.Surname] = "le nom",
         [ProfileFields.JobTitle] = "la fonction", [ProfileFields.Department] = "le service", [ProfileFields.Company] = "la société",
-        [ProfileFields.Email] = "l'adresse e-mail", [ProfileFields.Telephone] = "le téléphone", [ProfileFields.Mobile] = "le mobile",
+        [ProfileFields.Email] = "l'adresse e-mail", [ProfileFields.Telephone] = "le téléphone", [ProfileFields.InternalPhone] = "le téléphone interne", [ProfileFields.Mobile] = "le mobile",
         [ProfileFields.Office] = "le bureau", [ProfileFields.Street] = "l'adresse", [ProfileFields.PostalCode] = "le code postal",
         [ProfileFields.City] = "la ville", [ProfileFields.Country] = "le pays", [ProfileFields.Website] = "le site web",
     };
