@@ -1,51 +1,71 @@
 ﻿SIGNATURE MANAGER — POUR COMMENCER
 ==================================
 
-Rien à installer : on lance les programmes d'un double-clic.
+Deux double-clics, et tout se retrouve dans le menu Démarrer comme une application ordinaire.
 Vous n'avez jamais à taper votre adresse e-mail : elle est lue dans votre Outlook.
+Si Windows affiche un avertissement : « Informations complémentaires », puis « Exécuter quand même ».
 
-1. OUVRIR LA CONSOLE
-   Double-cliquez sur SignatureManager.exe.
-   Si Windows affiche un avertissement : « Informations complémentaires », puis « Exécuter quand même ».
-   Une fenêtre noire s'ouvre et la console s'affiche dans votre navigateur.
-   Laissez la fenêtre noire ouverte (la fermer arrête la console).
+1. INSTALLER SUR CE PC (aucun droit d'administrateur n'est demandé)
+   a. Double-cliquez sur « Installer la console sur ce PC ».
+      La console s'ouvre dans votre navigateur. Appuyez sur une touche pour fermer la fenêtre noire :
+      la console continue sans fenêtre.
+   b. Double-cliquez sur « Installer l'agent » (même chose : appuyez sur une touche à la fin).
+   C'est tout. Désormais :
+   - menu Démarrer > « Signature Manager (console) » : ouvre la console dans le navigateur ;
+   - menu Démarrer > « Mes coordonnées (signature) » : chacun complète ses informations (point 4) ;
+   - une petite icône (enveloppe bleue et stylo) à côté de l'horloge, en bas à droite (point 2).
+   Les deux programmes démarrent tout seuls, sans fenêtre noire, à chaque ouverture de session.
+   Gardez ce dossier : il sert pour tout retirer (point 5) et en cas de problème.
 
-2. VOIR VOTRE SIGNATURE DANS OUTLOOK (Outlook classique : menu « Fichier » en haut à gauche)
-   a. Dans la console, cliquez sur « Postes (Outlook) » dans le menu de gauche.
-   b. Double-cliquez sur SignatureManagerAgent.exe (même avertissement Windows).
-      Une 2e fenêtre noire s'ouvre : laissez-la ouverte.
-   c. Dans la console, votre adresse e-mail apparaît toute seule.
-      Tapez votre nom, puis cliquez sur « Installer dans mon Outlook ».
-   d. Quand la console affiche « Signature installée dans votre Outlook » :
+2. L'ICÔNE À CÔTÉ DE L'HORLOGE
+   Clic droit sur l'enveloppe bleue :
+   - « Mes coordonnées… » (un double-clic sur l'icône fait la même chose) ;
+   - « Ouvrir la console de signatures » ;
+   - en haut, en gris : où en est votre signature (par exemple « Signature à jour (envoi n° 3) »).
+   Vous ne la voyez pas ? Windows range souvent les nouvelles icônes derrière la petite flèche
+   « ^ » à côté de l'horloge. Pour la garder visible : cliquez sur « ^ », puis faites glisser
+   l'enveloppe bleue sur la barre des tâches, à côté de l'horloge.
+   (Ou : clic droit sur la barre des tâches > « Paramètres de la barre des tâches » >
+   « Autres icônes… » > activez « Signature Manager (agent) ».)
+
+3. VOIR VOTRE SIGNATURE DANS OUTLOOK (Outlook classique : menu « Fichier » en haut à gauche)
+   a. Ouvrez la console, puis cliquez sur « PC équipés » dans le menu de gauche.
+      Votre adresse e-mail apparaît toute seule.
+   b. Tapez votre nom, puis cliquez sur « Installer dans mon Outlook ».
+   c. Quand la console affiche « Signature installée dans votre Outlook » :
       fermez complètement Outlook, rouvrez-le, cliquez sur « Nouveau message ».
    Votre signature actuelle n'est pas effacée.
-   e. Facultatif : cochez « Mode strict » pour imposer la signature (on ne peut plus en
+   d. Facultatif : cochez « Mode strict » pour imposer la signature (on ne peut plus en
       choisir une autre, et si on l'efface dans un message, elle est remise à l'envoi).
 
-3. AGENT INSTALLÉ « POUR DE VRAI » (facultatif)
-   Double-cliquez sur « Installer l'agent » : il démarrera tout seul à chaque ouverture
-   de session Windows, sans fenêtre noire. Aucun droit d'administrateur n'est demandé.
-
 4. MES COORDONNÉES (chacun complète ses informations)
-   Double-cliquez sur « Mes coordonnees » : une petite fenêtre s'ouvre, déjà remplie avec
-   ce que la console connaît (annuaire). Corrigez ou complétez (téléphones, fonction,
-   adresse…), l'aperçu montre votre signature, puis « Enregistrer ». Tout reste modifiable.
-   Agent installé : le menu Démarrer propose « Mes coordonnées (signature) ».
+   Menu Démarrer > « Mes coordonnées (signature) », ou double-clic sur l'icône près de l'horloge :
+   une petite fenêtre s'ouvre, déjà remplie avec ce que la console connaît (annuaire).
+   Corrigez ou complétez (téléphones, fonction, adresse…), l'aperçu montre votre signature,
+   puis « Enregistrer ». Tout reste modifiable.
    La signature change au prochain « Envoyer aux PC » de la console.
 
 5. TOUT REMETTRE COMME AVANT
-   Double-cliquez sur « Retirer la signature Outlook » (il arrête l'agent et retire tout),
-   puis fermez et rouvrez Outlook.
+   Double-cliquez sur « Retirer la signature Outlook » : il arrête l'agent et la console,
+   retire la signature, l'icône, les raccourcis du menu Démarrer et le démarrage automatique.
+   Vos données (signatures, règles, personnes) sont conservées. Fermez et rouvrez Outlook.
 
 6. VOUS AVIEZ DÉJÀ UNE VERSION PRÉCÉDENTE
-   Fermez les fenêtres noires de l'ancienne version. Lancez SignatureManager.exe de ce
-   nouveau dossier (vos modèles, règles et personnes sont conservés), puis double-cliquez
-   sur « Installer l'agent » de ce nouveau dossier : l'agent déjà installé est remplacé.
+   Fermez les fenêtres noires de l'ancienne version. Dans ce nouveau dossier, double-cliquez
+   sur « Installer la console sur ce PC », puis sur « Installer l'agent » : les versions déjà
+   installées sont remplacées ; vos signatures, règles et personnes sont conservées.
    Si vous avez effacé les données de la console pour repartir de zéro, l'agent reconnaît
    tout seul la nouvelle console de ce PC (message « Nouvelle console détectée »).
 
+7. ESSAI SANS RIEN INSTALLER (comme avant)
+   Double-cliquez sur SignatureManager.exe : une fenêtre noire s'ouvre et la console s'affiche
+   dans votre navigateur (fermer la fenêtre noire arrête la console). Puis double-cliquez sur
+   SignatureManagerAgent.exe : une 2e fenêtre noire, à laisser ouverte.
+
 Un problème ? Double-cliquez sur « Diagnostic agent » et envoyez le fichier
-diagnostic-agent.txt créé dans ce dossier, avec une capture d'écran.
+diagnostic-agent.txt créé dans ce dossier, avec une capture d'écran. Pour la console, le
+fichier console.log se trouve dans le dossier %LOCALAPPDATA%\SignatureManager
+(collez ce chemin dans la barre d'adresse de l'Explorateur).
 
 Guide complet (tous les essais : tableau de bord, modèles, annuaire, règles, publications,
 postes, passerelle…) : LISEZMOI.md (clic droit > Ouvrir avec > Bloc-notes).

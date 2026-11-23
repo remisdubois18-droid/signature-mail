@@ -381,6 +381,20 @@ components:
     commercial_restrictions: none
     usage: read-only LDAP / Active Directory directory synchronisation in the console (SignatureManager.exe, chantier annuaire-ad, 2026-11-19). Native LDAP library of the OS (wldap32.dll on Windows, libldap on Linux) is not shipped.
     status: integrated
+  - name: Microsoft.WindowsDesktop.App (Windows Forms, System.Drawing)
+    url: https://github.com/dotnet/winforms
+    publisher: Microsoft / .NET Foundation
+    version: 10.0.15
+    license_spdx: MIT
+    license_file: "nuspec license expression MIT and LICENSE file of microsoft.windowsdesktop.app.runtime.win-x64 10.0.15 (local NuGet cache, read 2026-11-23)"
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: Windows desktop shared framework (framework reference UseWindowsForms, no NuGet package reference) embedded in SignatureManagerAgent.exe since 2026-11-23 — NotifyIcon for the agent's icon in the notification area (« Mes coordonnées… », « Ouvrir la console de signatures », status line). Not used by the console nor by SigMgr.Agent.Core.
+    status: integrated
   - name: MimeKit.Cryptography
     url: https://github.com/jstedfast/MimeKit
     version: 5.0.0

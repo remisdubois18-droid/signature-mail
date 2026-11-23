@@ -13,6 +13,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using SigMgr.Agent;
+using SigMgr.Windows;
 
 namespace SigMgr.Agent.Host;
 
@@ -22,7 +23,8 @@ namespace SigMgr.Agent.Host;
 /// SignatureManagerAgent                     tourne en continu dans une fenêtre (vérification chaque minute, et dès qu'une signature est modifiée)
 /// SignatureManagerAgent --installer [--console URL] [--cle CLÉ --empreinte EMPREINTE]  installe l'agent pour l'utilisateur : démarrage automatique sans fenêtre
 ///                                           (clé et empreinte : console partagée, commande à copier depuis la console)
-/// SignatureManagerAgent --arriere-plan      mode sans fenêtre (lancé par le démarrage automatique)
+/// SignatureManagerAgent --arriere-plan      mode sans fenêtre (lancé par le démarrage automatique), avec une icône à côté de l'horloge
+///                                           (« Mes coordonnées… », « Ouvrir la console de signatures » si la console est sur ce PC, état)
 /// SignatureManagerAgent --une-fois          un seul cycle, puis s'arrête
 /// SignatureManagerAgent --diagnostic        affiche ce que l'agent voit d'Outlook (à envoyer au support)
 /// SignatureManagerAgent --desinstaller      retire le démarrage automatique, les signatures installées, et rétablit les réglages d'origine
@@ -234,9 +236,19 @@ public static partial class Program
         };
         runner.SendCheckProbe = probe;
         // Invitation à compléter ses coordonnées : fenêtre « Mes coordonnées » ouverte une fois par compte (agent en continu seulement).
-        Func<IReadOnlyList<string>, bool> invite = _ => LaunchDetailsWindow(options, explicitServer);
+        Func<IReadOnlyList<string>, bool> invite = _ => LaunchDetailsWindow(options, explicitServer, invitation: true);
         runner.DetailsInvitation = invite;
+
+        // En arrière-plan (démarrage automatique) : icône à côté de l'horloge. Pas d'icône dans la fenêtre de messages (double-clic).
+        Uri consoleUri = serverUri;
+        using TrayIcon? tray = options.ContainsKey("arriere-plan")
+            ? TrayIcon.Start(LocalConsoleLayout.Access(serverUri) != ConsoleAccess.Hidden,
+                () => LaunchDetailsWindow(options, explicitServer, invitation: false),
+                () => OpenConsole(consoleUri),
+                Log)
+            : null;
         bool contactConsole = true;
+        bool consoleReached = false;
         bool waiting = true;
         while (true)
         {
@@ -256,22 +268,28 @@ public static partial class Program
                         DetailsInvitation = invite,
                     };
                     active = runner;
+                    consoleUri = serverUri;
+                    tray?.OfferConsole(LocalConsoleLayout.Access(serverUri) != ConsoleAccess.Hidden);
                     Log("Console trouvée à l'adresse " + serverUri + ".");
                     report = runner.RunCycle();
                 }
 
+                // Vérification locale (signature modifiée dans Outlook) : la console n'a pas été contactée, son état est inchangé.
+                consoleReached = contactConsole ? report.ConsoleReached : consoleReached;
                 Guide(report);
                 guard.Update(runner.SendCheckEnabled);
                 waiting = !report.ConsoleReached || report.AppliedVersion == 0 || report.Accounts.Count == 0
                     || report.Accounts.Any(a => a.Status == AgentAccountState.Unknown)
                     // Outlook pas encore rejoint : nouvel essai rapide (un envoi pourrait sinon échapper au contrôle).
                     || (runner.SendCheckEnabled && !guard.Attached);
+                tray?.SetStatus(TrayStatus.Describe(report, consoleReached, TimeSpan.FromSeconds(waiting ? quick : interval)));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // L'agent ne s'arrête jamais sur une erreur : la signature installée reste en place, nouvel essai au prochain cycle.
                 Log("Erreur pendant la vérification (" + ex.GetType().Name + ") : " + ex.Message + " — nouvel essai au prochain cycle.");
                 waiting = true;
+                tray?.SetStatus(TrayStatus.Failure(TimeSpan.FromSeconds(quick)));
             }
 
             int signal = WaitHandle.WaitAny([stop, stopSignal, changed], TimeSpan.FromSeconds(waiting ? quick : interval));
@@ -310,7 +328,8 @@ public static partial class Program
                 ShowMessage(ex is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized }
                     ? "Ce PC n'est pas autorisé par la console de signature. Prévenez la personne qui gère les signatures de votre organisation."
                     : serverUri.IsLoopback
-                        ? "La console Signature Manager n'est pas ouverte sur ce PC. Lancez SignatureManager.exe, puis rouvrez « Mes coordonnées »."
+                        ? "La console Signature Manager n'est pas ouverte sur ce PC. Ouvrez « Signature Manager (console) » dans le menu Démarrer "
+                            + "(ou lancez SignatureManager.exe), puis rouvrez « Mes coordonnées »."
                         : "La console de signature ne répond pas pour l'instant. Réessayez dans un moment ; si cela continue, prévenez la personne qui gère les signatures de votre organisation.");
             }
 
@@ -382,8 +401,11 @@ public static partial class Program
         }
     }
 
-    /// <summary>Lance la fenêtre « Mes coordonnées » en invitation (nouveau processus : l'agent continue sans l'attendre).</summary>
-    private static bool LaunchDetailsWindow(Dictionary<string, string> options, bool explicitServer)
+    /// <summary>
+    /// Lance la fenêtre « Mes coordonnées » (nouveau processus, comme le raccourci du menu Démarrer : l'agent continue sans
+    /// l'attendre) ; <paramref name="invitation"/> : ouverte par l'agent lui-même (fiche incomplète).
+    /// </summary>
+    private static bool LaunchDetailsWindow(Dictionary<string, string> options, bool explicitServer, bool invitation)
     {
         string? executable = Environment.ProcessPath;
         if (executable is null)
@@ -393,7 +415,11 @@ public static partial class Program
 
         var info = new ProcessStartInfo(executable) { UseShellExecute = false };
         info.ArgumentList.Add("--mes-coordonnees");
-        info.ArgumentList.Add("--invitation");
+        if (invitation)
+        {
+            info.ArgumentList.Add("--invitation");
+        }
+
         if (options.TryGetValue("etat", out string? folder))
         {
             info.ArgumentList.Add("--etat");
@@ -410,17 +436,75 @@ public static partial class Program
         return process is not null;
     }
 
-    /// <summary>Message à la personne (lancement sans fenêtre de messages, depuis le menu Démarrer).</summary>
+    /// <summary>
+    /// « Ouvrir la console de signatures » (icône de la zone de notification) : la console installée sur ce PC s'en charge
+    /// (<c>--ouvrir</c> : elle démarre en arrière-plan si besoin, puis s'ouvre) ; sinon la console qui répond est ouverte dans
+    /// le navigateur ; sinon SignatureManager.exe posé à côté de l'agent. Jamais pour une console partagée sur un serveur.
+    /// </summary>
     [SupportedOSPlatform("windows")]
-    private static void ShowMessage(string text)
+    private static void OpenConsole(Uri console)
     {
-        const uint iconWarning = 0x30;
-        const uint setForeground = 0x10000;
-        _ = MessageBoxW(IntPtr.Zero, text, "Mes coordonnées", iconWarning | setForeground);
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string installed = LocalConsoleLayout.InstalledExecutable(localAppData);
+        string? folder = Path.GetDirectoryName(Environment.ProcessPath);
+        string? sibling = folder is null ? null : Path.Combine(folder, LocalConsoleLayout.ExecutableName);
+        ConsoleOpening plan = LocalConsoleLayout.PlanOpening(LocalConsoleLayout.Access(console), File.Exists(installed), () => ConsoleAnswers(console),
+            sibling is not null && File.Exists(sibling));
+        Log("Icône : « Ouvrir la console de signatures » (" + plan + ").");
+        switch (plan)
+        {
+            case ConsoleOpening.StartInstalled:
+                StartConsole(installed);
+                break;
+            case ConsoleOpening.StartSibling:
+                StartConsole(sibling!);
+                break;
+            case ConsoleOpening.OpenBrowser:
+                try
+                {
+                    Process.Start(new ProcessStartInfo(console.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+                }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    MessageWindow.Warning("Le navigateur n'a pas pu s'ouvrir. Copiez cette adresse dans votre navigateur : " + console.AbsoluteUri, TrayStatus.Title);
+                }
+
+                break;
+            case ConsoleOpening.Unavailable:
+                MessageWindow.Warning("La console de signatures ne répond pas sur ce PC.\n\nPour l'installer comme une application : double-cliquez sur "
+                    + "« Installer la console sur ce PC » dans le dossier Signature Manager. Ensuite, elle s'ouvre depuis le menu Démarrer "
+                    + "(« Signature Manager (console) »).", TrayStatus.Title);
+                break;
+        }
     }
 
-    [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial int MessageBoxW(IntPtr owner, string text, string caption, uint type);
+    /// <summary>La console de ce PC fait le reste (<c>--ouvrir</c>) : démarrage, attente, navigateur, message en cas d'échec.</summary>
+    private static void StartConsole(string executable)
+    {
+        var info = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(executable)! };
+        info.ArgumentList.Add(LocalConsoleLayout.OpenArgument);
+        Process.Start(info)?.Dispose();
+    }
+
+    /// <summary>La console répond-elle à son adresse (délai court, sans proxy) ?</summary>
+    private static bool ConsoleAnswers(Uri console)
+    {
+        try
+        {
+            using var handler = new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(3) };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
+            using HttpResponseMessage response = client.GetAsync(new Uri(console, "/api/status")).GetAwaiter().GetResult();
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Message à la personne (lancement sans fenêtre de messages, depuis le menu Démarrer).</summary>
+    [SupportedOSPlatform("windows")]
+    private static void ShowMessage(string text) => MessageWindow.Warning(text, "Mes coordonnées");
 
     [SupportedOSPlatform("windows")]
     private static int Diagnostic(WindowsOutlookHost host, string state, Uri serverUri)
@@ -488,7 +572,8 @@ public static partial class Program
         }
         else if (!report.ConsoleReached && report.AppliedVersion == 0)
         {
-            message = "La console ne répond pas : lancez SignatureManager.exe (même dossier) et laissez sa fenêtre ouverte. Nouvel essai toutes les 10 secondes.";
+            message = "La console ne répond pas : lancez SignatureManager.exe (même dossier) et laissez sa fenêtre ouverte, ou ouvrez « Signature Manager (console) » "
+                + "dans le menu Démarrer si elle est installée. Nouvel essai toutes les 10 secondes.";
         }
         else if (report.Accounts.Count == 0)
         {

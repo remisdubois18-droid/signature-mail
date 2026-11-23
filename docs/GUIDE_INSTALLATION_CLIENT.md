@@ -18,9 +18,9 @@ Ce que le client obtient : les signatures de tous les salariés gérées depuis 
 ## 2. Installer la console (une fois)
 
 1. **Copier** le dossier `SignatureManager-win-x64` sur la machine, par exemple dans `C:\Installation\SignatureManager`.
-2. **Installer** : clic droit sur **« Installer la console (serveur).cmd »** → **Exécuter en tant qu'administrateur**. Ou, dans une invite de commandes administrateur :
+2. **Installer** : clic droit sur **« Installer la console (serveur).cmd »** → **Exécuter en tant qu'administrateur**. Ou, dans une invite de commandes administrateur (`start /wait` : l'invite attend la fin de l'installation, le programme n'ayant pas de fenêtre à lui ; même chose pour les autres commandes de SignatureManager.exe) :
    ```
-   SignatureManager.exe --installer-service --port 5443 --nom signatures.client.local
+   start /wait SignatureManager.exe --installer-service --port 5443 --nom signatures.client.local
    ```
    - `--nom` (facultatif, répétable) : nom DNS supplémentaire par lequel les utilisateurs joindront la console (ajouté au certificat).
    - `--certificat C:\chemin\console.pfx` (facultatif) : certificat de l'entreprise ; sinon un certificat est créé automatiquement.

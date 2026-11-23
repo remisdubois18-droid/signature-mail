@@ -42,6 +42,9 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
   await page.check('.tpl-starter-radio[value="banniere"]');
   await page.fill('#tpl-create-name', 'Portes ouvertes');
   await page.keyboard.press('Enter');
+  // La mise en page détaillée (chaque élément) est repliée : on l'ouvre pour régler la bannière.
+  await page.waitForSelector('#tpl-structure-fold > summary');
+  if ((await page.getAttribute('#tpl-structure-fold', 'open')) === null) await page.click('#tpl-structure-fold > summary');
   await page.waitForSelector('.block-card[data-type="banner"]');
   const banner = page.locator('.block-card[data-type="banner"]');
   await banner.locator('.block-toggle').click();

@@ -4,6 +4,22 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-23) — une application Windows comme les autres (menu Démarrer, icône près de l'horloge)
+- **Icône de l'agent près de l'horloge** (agent installé, en arrière-plan) : infobulle « Signature Manager » et état ;
+  clic droit : ligne d'état (« Signature à jour (envoi n° 3) », « Console injoignable… »), **« Mes coordonnées… »**
+  (aussi au double-clic), **« Ouvrir la console de signatures »** (seulement quand la console est sur ce PC), « Masquer
+  cette icône jusqu'à la prochaine ouverture de session ». Pas d'icône en diagnostic ni au double-clic.
+- **Console installée sur le PC comme une application** : « Installer la console sur ce PC » (`--installer-poste`)
+  la copie dans le profil, la démarre **à l'ouverture de session sans fenêtre noire** et ajoute **« Signature Manager
+  (console) »** au menu Démarrer (`--ouvrir` : ouvre la console, la démarre si besoin). Données inchangées (même dossier).
+  « Retirer la signature Outlook » retire aussi la console installée (données conservées). Double-cliquer
+  SignatureManager.exe garde la fenêtre noire ; si la console tourne déjà, elle est simplement ouverte.
+- Icône (enveloppe et stylo) pour les deux programmes, les raccourcis et la zone de notification.
+- Agent : Windows Forms pour l'icône de notification (programme de l'agent : environ +14 Mo). Console : programme sans
+  fenêtre propre (elle ouvre sa fenêtre de messages au double-clic) ; en ligne de commande, `start /wait` pour attendre
+  la fin de `--installer-service` (guide d'installation client mis à jour).
+- Tests : 16 tests (options, état affiché, console locale ou non, pas de double démarrage).
+
 ### Modifié (2026-11-23) — gestion des signatures simplifiée, place du logo, bannière non cliquable
 - **Signatures et bannières** : trois boutons en haut (Créer une signature, Ajouter une bannière, Retirer ou remplacer
   une image) ; **« En ce moment »** dit en une phrase qui reçoit quelle signature aujourd'hui et ce qui est programmé ;

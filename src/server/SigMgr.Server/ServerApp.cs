@@ -33,6 +33,15 @@ public enum ServerCommand
     ImportCertificate,
     Restore,
     Help,
+
+    /// <summary>Console de ce PC installée pour l'utilisateur (menu Démarrer, démarrage sans fenêtre) : <c>--installer-poste</c>.</summary>
+    InstallPoste,
+
+    /// <summary>Retrait de la console de ce PC (données conservées) : <c>--desinstaller-poste</c>.</summary>
+    UninstallPoste,
+
+    /// <summary>Ouvre la console de ce PC dans le navigateur, en la démarrant si besoin : <c>--ouvrir</c>.</summary>
+    OpenPoste,
 }
 
 public sealed class ServerOptions
@@ -46,6 +55,9 @@ public sealed class ServerOptions
     public string WorkspaceDirectory { get; set; } = DefaultWorkspace();
 
     public bool OpenBrowser { get; set; } = true;
+
+    /// <summary>Mode poste sans fenêtre ni navigateur (<c>--arriere-plan</c>, démarrage automatique) ; une seule console à la fois.</summary>
+    public bool Background { get; set; }
 
     public ServerCommand Command { get; set; } = ServerCommand.Run;
 

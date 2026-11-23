@@ -41,6 +41,7 @@ cp "$ROOT/docs/GUIDE_INSTALLATION_CLIENT.md" "$STAGE/INSTALLATION-CLIENT.md"
   echo "- Runtime .NET 10 et ASP.NET Core (Microsoft, licence MIT) : https://github.com/dotnet/runtime, https://github.com/dotnet/aspnetcore"
   echo "- System.Security.Cryptography.ProtectedData 10.0.15 (Microsoft, licence MIT)"
   echo "- System.ServiceProcess.ServiceController 10.0.15 (Microsoft, licence MIT) : console partagée installée comme service Windows"
+  echo "- Windows Forms / Windows Desktop 10.0.15 (Microsoft, licence MIT) : icône de l'agent à côté de l'horloge (SignatureManagerAgent.exe) : https://github.com/dotnet/winforms"
   echo "- MimeKit.Core 5.0.0 (.NET Foundation et contributeurs, licence MIT) : moteur de la passerelle (« Tester la passerelle » ; contrôle à l'envoi de l'agent)"
   echo "- HtmlSanitizer 10.0.1120 (Michael Ganss, licence MIT), AngleSharp 1.9.0 et AngleSharp.Css 1.3.1 (AngleSharp, licence MIT) : mode expert (HTML)"
   echo

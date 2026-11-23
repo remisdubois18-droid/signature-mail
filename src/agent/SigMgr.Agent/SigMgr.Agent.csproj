@@ -1,12 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Agent de poste Windows (Outlook classique) : SignatureManagerAgent.exe, autonome (tools/package-windows.sh). -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- Windows : icône dans la zone de notification (WinForms NotifyIcon) en arrière-plan. La logique testable reste dans
+         SigMgr.Agent.Core (net10.0, testé sous Linux) ; ce projet se construit aussi sous Linux (EnableWindowsTargeting). -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- Application Windows sans fenêtre : démarrage automatique discret ; une fenêtre de messages est ouverte
          seulement quand on lance l'agent à la main (ConsoleWindow). -->
     <OutputType>WinExe</OutputType>
     <RootNamespace>SigMgr.Agent.Host</RootNamespace>
     <AssemblyName>SignatureManagerAgent</AssemblyName>
+    <!-- Nom affiché par Windows (réglages des icônes de la barre des tâches, gestionnaire des tâches). -->
+    <AssemblyTitle>Signature Manager (agent)</AssemblyTitle>
+    <ApplicationIcon>../../shared/Icons/SignatureManager.ico</ApplicationIcon>
     <InvariantGlobalization>false</InvariantGlobalization>
     <!-- Appels Windows (ole32/oleaut32) générés par LibraryImport : contrôle à l'envoi dans Outlook. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -15,6 +22,14 @@
     <SelfContained Condition="'$(SigMgrRuntime)' != ''">true</SelfContained>
     <PublishSingleFile Condition="'$(SigMgrRuntime)' != ''">true</PublishSingleFile>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Icône de la zone de notification (toutes les tailles : 16 et 24 px selon l'échelle d'affichage). -->
+    <EmbeddedResource Include="../../shared/Icons/SignatureManager.ico" LogicalName="SignatureManager.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Fenêtre de messages et boîte de message Windows : sources partagées avec la console (SignatureManager.exe). -->
+    <Compile Include="../../shared/Windows/*.cs" Link="Windows/%(Filename)%(Extension)" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../SigMgr.Agent.Core/SigMgr.Agent.Core.csproj" />
   </ItemGroup>

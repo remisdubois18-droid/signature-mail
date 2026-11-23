@@ -2,11 +2,8 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
-using Microsoft.Win32;
 
 namespace SigMgr.Agent.Host;
 
@@ -15,11 +12,11 @@ namespace SigMgr.Agent.Host;
 /// %LOCALAPPDATA%\Programs\SignatureManager, démarrage à l'ouverture de session (clé « Run » de l'utilisateur), relance
 /// toutes les 5 minutes s'il a été arrêté (tâche planifiée de l'utilisateur), sans fenêtre. Une seule instance tourne.
 /// Raccourci « Mes coordonnées (signature) » dans le menu Démarrer de l'utilisateur (fenêtre où chacun complète sa signature).
+/// En arrière-plan, l'agent affiche son icône dans la zone de notification (<see cref="TrayIcon"/>).
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static class Installation
 {
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string InstanceName = @"Local\SignatureManagerAgent";
     private const string StopEventName = @"Local\SignatureManagerAgent.Stop";
 
@@ -28,13 +25,9 @@ internal static class Installation
     public static string InstalledExecutable => Path.Combine(AgentLayout.InstallDirectory(LocalAppData), AgentLayout.ExecutableName);
 
     /// <summary>Raccourci du menu Démarrer de l'utilisateur (%APPDATA%\Microsoft\Windows\Start Menu\Programs).</summary>
-    public static string DetailsShortcut => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Mes coordonnées (signature).lnk");
+    public static string DetailsShortcut => Path.Combine(WindowsStartup.StartMenuPrograms, "Mes coordonnées (signature).lnk");
 
-    public static bool IsInstalled()
-    {
-        using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RunKey);
-        return key?.GetValue(AgentLayout.AutoStartName) is string;
-    }
+    public static bool IsInstalled() => WindowsStartup.HasRunValue(AgentLayout.AutoStartName);
 
     /// <summary>Instance unique : <c>null</c> si un autre agent tourne déjà dans la session.</summary>
     public static Mutex? AcquireInstance()
@@ -125,16 +118,12 @@ internal static class Installation
         if (!string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            Retry(() => File.Copy(source, target, overwrite: true));
+            WindowsStartup.Retry(() => File.Copy(source, target, overwrite: true));
         }
 
         string command = AgentLayout.AutoStartCommand(target);
-        using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunKey))
-        {
-            key.SetValue(AgentLayout.AutoStartName, command, RegistryValueKind.String);
-        }
-
-        bool watchdog = Schtasks("/Create", "/F", "/SC", "MINUTE", "/MO", "5", "/TN", AgentLayout.AutoStartName, "/TR", command);
+        WindowsStartup.SetRunValue(AgentLayout.AutoStartName, command);
+        bool watchdog = WindowsStartup.Schtasks("/Create", "/F", "/SC", "MINUTE", "/MO", "5", "/TN", AgentLayout.AutoStartName, "/TR", command);
         CreateDetailsShortcut(target, log);
         Process.Start(new ProcessStartInfo(target, AgentLayout.BackgroundArgument) { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
 
@@ -142,6 +131,7 @@ internal static class Installation
         log("Il démarre tout seul à chaque ouverture de session Windows, sans fenêtre"
             + (watchdog ? ", et redémarre dans les 5 minutes s'il est arrêté." : " (relance automatique non disponible sur ce PC : tâche planifiée refusée)."));
         log("Console : " + AgentLayout.ResolveConsole(state, LocalAppData) + ". Il est déjà en marche : vous pouvez fermer cette fenêtre.");
+        log("Son icône apparaît à côté de l'horloge (si elle est cachée : flèche « ^ » de la barre des tâches).");
         log("Pour tout retirer : double-cliquez sur « Retirer la signature Outlook ».");
         return 0;
     }
@@ -149,12 +139,8 @@ internal static class Installation
     /// <summary>Retire le démarrage automatique, arrête l'agent en cours et supprime la copie installée.</summary>
     public static void RemoveAutoStart(Action<string> log)
     {
-        using (RegistryKey? key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true))
-        {
-            key?.DeleteValue(AgentLayout.AutoStartName, throwOnMissingValue: false);
-        }
-
-        Schtasks("/Delete", "/F", "/TN", AgentLayout.AutoStartName);
+        WindowsStartup.DeleteRunValue(AgentLayout.AutoStartName);
+        WindowsStartup.Schtasks("/Delete", "/F", "/TN", AgentLayout.AutoStartName);
         RemoveDetailsShortcut(log);
         StopRunningAgent(log);
         string target = InstalledExecutable;
@@ -165,17 +151,11 @@ internal static class Installation
 
         if (string.Equals(Environment.ProcessPath, target, StringComparison.OrdinalIgnoreCase))
         {
-            // Un programme ne peut pas s'effacer lui-même : suppression quelques secondes après sa fermeture.
-            string folder = Path.GetDirectoryName(target)!;
-            Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 4 127.0.0.1 >nul & del /f /q \"" + target + "\" & rmdir \"" + folder + "\"")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            })?.Dispose();
+            WindowsStartup.DeleteAfterExit(target);
         }
         else
         {
-            Retry(() => File.Delete(target));
+            WindowsStartup.Retry(() => File.Delete(target));
             try
             {
                 Directory.Delete(Path.GetDirectoryName(target)!);
@@ -190,64 +170,29 @@ internal static class Installation
     }
 
     /// <summary>
-    /// Raccourci « Mes coordonnées (signature) » du menu Démarrer vers l'agent installé (<c>--mes-coordonnees</c>), créé par
-    /// WScript.Shell. Facultatif : en cas d'échec, une ligne dans le journal et l'installation continue.
+    /// Raccourci « Mes coordonnées (signature) » du menu Démarrer vers l'agent installé (<c>--mes-coordonnees</c>).
+    /// Facultatif : en cas d'échec, une ligne dans le journal et l'installation continue.
     /// </summary>
     private static void CreateDetailsShortcut(string target, Action<string> log)
     {
-        object? shell = null;
-        object? link = null;
-        try
-        {
-            Type type = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("WScript.Shell introuvable sur ce PC.");
-            shell = Activator.CreateInstance(type) ?? throw new InvalidOperationException("WScript.Shell indisponible.");
-            Directory.CreateDirectory(Path.GetDirectoryName(DetailsShortcut)!);
-            link = Invoke(shell, "CreateShortcut", BindingFlags.InvokeMethod, DetailsShortcut)
-                ?? throw new InvalidOperationException("Raccourci non créé.");
-            Invoke(link, "TargetPath", BindingFlags.SetProperty, target);
-            Invoke(link, "Arguments", BindingFlags.SetProperty, "--mes-coordonnees");
-            Invoke(link, "WorkingDirectory", BindingFlags.SetProperty, Path.GetDirectoryName(target)!);
-            Invoke(link, "Description", BindingFlags.SetProperty, "Compléter ou corriger les informations de ma signature de messagerie");
-            Invoke(link, "IconLocation", BindingFlags.SetProperty, target + ",0");
-            Invoke(link, "Save", BindingFlags.InvokeMethod);
-            log("Raccourci « Mes coordonnées (signature) » ajouté au menu Démarrer.");
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            log("Raccourci « Mes coordonnées (signature) » non créé dans le menu Démarrer (" + (ex.InnerException ?? ex).Message
-                + ") : la fenêtre reste accessible avec « " + AgentLayout.ExecutableName + " --mes-coordonnees ».");
-        }
-        finally
-        {
-            if (link is not null && Marshal.IsComObject(link))
-            {
-                Marshal.FinalReleaseComObject(link);
-            }
-
-            if (shell is not null && Marshal.IsComObject(shell))
-            {
-                Marshal.FinalReleaseComObject(shell);
-            }
-        }
+        string? error = WindowsStartup.CreateShortcut(DetailsShortcut, target, "--mes-coordonnees", "Compléter ou corriger les informations de ma signature de messagerie");
+        log(error is null
+            ? "Raccourci « Mes coordonnées (signature) » ajouté au menu Démarrer."
+            : "Raccourci « Mes coordonnées (signature) » non créé dans le menu Démarrer (" + error + ") : la fenêtre reste accessible avec « "
+                + AgentLayout.ExecutableName + " --mes-coordonnees ».");
     }
-
-    private static object? Invoke(object target, string member, BindingFlags flags, params object[] arguments) =>
-        target.GetType().InvokeMember(member, flags, null, target, arguments, System.Globalization.CultureInfo.InvariantCulture);
 
     private static void RemoveDetailsShortcut(Action<string> log)
     {
-        try
+        if (!File.Exists(DetailsShortcut))
         {
-            if (File.Exists(DetailsShortcut))
-            {
-                File.Delete(DetailsShortcut);
-                log("Raccourci « Mes coordonnées (signature) » retiré du menu Démarrer.");
-            }
+            return;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            log("Raccourci « Mes coordonnées (signature) » non retiré (" + ex.Message + ") : vous pouvez le supprimer du menu Démarrer.");
-        }
+
+        string? error = WindowsStartup.DeleteShortcut(DetailsShortcut);
+        log(error is null
+            ? "Raccourci « Mes coordonnées (signature) » retiré du menu Démarrer."
+            : "Raccourci « Mes coordonnées (signature) » non retiré (" + error + ") : vous pouvez le supprimer du menu Démarrer.");
     }
 
     /// <summary>Arrête l'agent qui tourne déjà (signal d'arrêt, puis fermeture forcée des anciennes versions sans ce signal).</summary>
@@ -307,48 +252,6 @@ internal static class Installation
                 {
                     // déjà arrêté
                 }
-            }
-        }
-    }
-
-    private static bool Schtasks(params string[] arguments)
-    {
-        try
-        {
-            var info = new ProcessStartInfo("schtasks.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            foreach (string argument in arguments)
-            {
-                info.ArgumentList.Add(argument);
-            }
-
-            using Process process = Process.Start(info)!;
-            process.StandardOutput.ReadToEnd();
-            process.StandardError.ReadToEnd();
-            process.WaitForExit(15000);
-            return process.HasExited && process.ExitCode == 0;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            return false;
-        }
-    }
-
-    private static void Retry(Action action)
-    {
-        for (int attempt = 1; ; attempt++)
-        {
-            try
-            {
-                action();
-                return;
-            }
-            catch (IOException) when (attempt < 10)
-            {
-                Thread.Sleep(500);
-            }
-            catch (UnauthorizedAccessException) when (attempt < 10)
-            {
-                Thread.Sleep(500);
             }
         }
     }

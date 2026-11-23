@@ -164,6 +164,37 @@ jobs:
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
           }
 
+      - name: Console de ce PC comme une application — installation, arrière-plan sans doublon, retrait (données conservées)
+        shell: pwsh
+        run: |
+          & app\SignatureManager.exe --installer-poste --no-browser | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "Installation de la console du PC en échec ($LASTEXITCODE)." }
+          $installed = Join-Path $env:LOCALAPPDATA 'SignatureManager\console\SignatureManager.exe'
+          $data = Join-Path $env:LOCALAPPDATA 'SignatureManager\poste'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Signature Manager (console).lnk'
+          try {
+            $runValue = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').SignatureManagerConsole
+            if ($runValue -ne "`"$installed`" --arriere-plan" -or -not (Test-Path $installed)) { throw "Démarrage automatique de la console non installé ($runValue)." }
+            if (-not (Test-Path $shortcut)) { throw 'Raccourci « Signature Manager (console) » absent du menu Démarrer.' }
+            $url = (Get-Content (Join-Path $env:LOCALAPPDATA 'SignatureManager\console.url') -Raw).Trim()
+            $status = Invoke-RestMethod "$url/api/status"
+            if ($status.workspace -ne $data) { throw "Console en arrière-plan sur d'autres données ($($status.workspace))." }
+            # Démarrage automatique relancé alors qu'elle tourne déjà : aucune deuxième console.
+            $second = Start-Process -FilePath $installed -ArgumentList '--arriere-plan' -PassThru -Wait
+            if ($second.ExitCode -ne 0) { throw "Deuxième lancement en échec ($($second.ExitCode))." }
+            $running = @(Get-Process SignatureManager -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed })
+            if ($running.Count -ne 1) { throw "Une seule console en arrière-plan attendue ($($running.Count))." }
+          } finally {
+            & app\SignatureManager.exe --desinstaller-poste | Out-Host
+          }
+          Start-Sleep -Seconds 3
+          if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').PSObject.Properties.Name -contains 'SignatureManagerConsole') { throw 'Démarrage automatique de la console non retiré.' }
+          if (Test-Path $shortcut) { throw 'Raccourci du menu Démarrer non retiré.' }
+          if (@(Get-Process SignatureManager -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installed }).Count -ne 0) { throw 'Console en arrière-plan toujours en marche.' }
+          if (Test-Path $installed) { throw 'Copie installée de la console non supprimée.' }
+          if (-not (Test-Path (Join-Path $data 'keys'))) { throw 'Données de la console supprimées au retrait.' }
+          Write-Host 'Console de ce PC (application, arrière-plan) : OK'
+
       - name: Console partagée — service Windows en HTTPS, premier compte, agent enrôlé, sauvegarde et restauration
         shell: pwsh
         run: |

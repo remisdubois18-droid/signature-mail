@@ -2,9 +2,9 @@
 
 Version de démonstration locale (« mode poste »). La console ne touche **ni à votre messagerie, ni à Outlook** : tout reste sur votre PC et aucun message n'est envoyé. Seule l'étape 8, facultative, installe une signature dans votre Outlook (elle se retire en un double-clic).
 
-## En bref : deux programmes, rien à installer
+## En bref : deux programmes, deux double-clics
 
-Le fichier téléchargé contient deux programmes. On les lance d'un double-clic, sans installation :
+Le fichier téléchargé contient deux programmes. Pour les utiliser comme des applications ordinaires (menu Démarrer, sans fenêtre noire, démarrage automatique) : double-cliquez sur **Installer la console sur ce PC**, puis sur **Installer l'agent** (aucun droit d'administrateur ; voir « 2. Lancer »). On peut aussi les lancer d'un double-clic, sans rien installer :
 
 | Programme | À quoi il sert |
 |---|---|
@@ -30,6 +30,13 @@ Le plus simple : utilisez le fichier **SignatureManager-win-x64.zip** que je vou
 
 ## 2. Lancer
 
+**Comme une application (conseillé)** :
+1. Double-cliquez sur **Installer la console sur ce PC** (même avertissement Windows que ci-dessous). La console s'ouvre dans votre navigateur ; appuyez sur une touche pour fermer la fenêtre noire : la console continue **sans fenêtre**.
+2. Double-cliquez sur **Installer l'agent**.
+3. Désormais, tout est dans le **menu Démarrer** : **« Signature Manager (console) »** ouvre la console dans le navigateur (elle démarre toute seule si besoin), **« Mes coordonnées (signature) »** ouvre la fenêtre de l'étape 8 bis. Les deux programmes démarrent tout seuls à chaque ouverture de session, sans fenêtre noire. Vos données sont les mêmes qu'en lançant SignatureManager.exe à la main.
+4. **À côté de l'horloge** (en bas à droite) : l'icône de l'agent, une enveloppe bleue avec un stylo. Clic droit : **« Mes coordonnées… »** (aussi au double-clic), **« Ouvrir la console de signatures »**, et en gris où en est votre signature (« Signature à jour (envoi n° 3) », « Console injoignable : nouvel essai dans 1 minute », « Aucun compte Outlook trouvé »…). Windows range souvent les nouvelles icônes derrière la flèche **« ^ »** : cliquez dessus et faites glisser l'enveloppe sur la barre des tâches pour la garder visible (ou : clic droit sur la barre des tâches → « Paramètres de la barre des tâches » → « Autres icônes… » → activez « Signature Manager (agent) »).
+
+**Sans rien installer** (essai rapide, comme avant) :
 1. Double-cliquez sur **SignatureManager.exe**.
 2. Windows peut afficher « Windows a protégé votre ordinateur », car le programme n'est pas encore signé numériquement. Cliquez sur **Informations complémentaires**, puis sur **Exécuter quand même**.
 3. Une fenêtre noire s'ouvre et votre navigateur affiche la console. Si le navigateur ne s'ouvre pas, copiez l'adresse affichée dans la fenêtre noire, par exemple `http://127.0.0.1:5080`.
@@ -107,9 +114,16 @@ Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (e
 
 > **Et sur un téléphone ou sur le web ?** L'agent ne protège que l'Outlook du PC où il tourne. Pour tous les appareils, c'est la **passerelle** (sur un serveur) qui remet la signature à l'envoi, y compris l'ancienne signature choisie dans Outlook ou tapée à la main. Pour le voir : **Paramètres → Outils → Tester la passerelle de messagerie**, situation **« Ancienne signature choisie dans Outlook »**.
 
-8. Facultatif — **agent installé « pour de vrai »** : double-cliquez sur **Installer l'agent** (dans le même dossier). L'agent démarre alors tout seul à chaque ouverture de session Windows, **sans fenêtre**, et redémarre dans les 5 minutes s'il est arrêté. Aucun droit d'administrateur n'est demandé. Vous pouvez fermer la fenêtre noire de l'agent : il continue en arrière-plan (un double-clic sur SignatureManagerAgent.exe montre alors ce qu'il a fait récemment).
+8. Facultatif — **agent installé « pour de vrai »** : double-cliquez sur **Installer l'agent** (dans le même dossier). L'agent démarre alors tout seul à chaque ouverture de session Windows, **sans fenêtre**, et redémarre dans les 5 minutes s'il est arrêté. Aucun droit d'administrateur n'est demandé. Vous pouvez fermer la fenêtre noire de l'agent : il continue en arrière-plan (un double-clic sur SignatureManagerAgent.exe montre alors ce qu'il a fait récemment). Son **icône apparaît à côté de l'horloge** (voir « 2. Lancer », point 4) : la ligne en gris de son menu suit l'état de votre signature (« Signature à jour (envoi n° 3) » après l'étape 3).
 
-**Pour tout remettre comme avant** : double-cliquez sur **Retirer la signature Outlook** (dans le même dossier). Il arrête l'agent, retire son démarrage automatique et la signature, remet vos autres signatures et vos réglages d'origine. Fermez et rouvrez Outlook.
+**Pour tout remettre comme avant** : double-cliquez sur **Retirer la signature Outlook** (dans le même dossier). Il arrête l'agent, retire son démarrage automatique et la signature, remet vos autres signatures et vos réglages d'origine ; il retire aussi la console installée sur ce PC (raccourci du menu Démarrer, démarrage automatique), **sans toucher à vos données**. Fermez et rouvrez Outlook.
+
+**À vérifier sur votre PC (console et agent installés)** :
+- Après « Installer la console sur ce PC » : menu Démarrer → **« Signature Manager (console) »** (avec l'icône enveloppe) ouvre la console ; aucune fenêtre noire ne reste ouverte. Fermez le navigateur, rouvrez le raccourci : la console s'affiche tout de suite.
+- **Fermez la session Windows et rouvrez-la** (ou redémarrez) : sans rien faire, l'icône de l'agent revient à côté de l'horloge (éventuellement derrière « ^ ») et le raccourci de la console s'ouvre aussitôt ; aucune fenêtre noire au démarrage.
+- Clic droit sur l'icône : les textes du menu, la ligne d'état ; double-clic : « Mes coordonnées ». « Masquer cette icône… » la retire jusqu'à la prochaine ouverture de session.
+- Double-cliquez sur **SignatureManager.exe** du dossier alors que la console tourne déjà : la fenêtre noire indique « déjà en marche », ouvre la console dans le navigateur et se ferme seule (pas de deuxième console).
+- « Retirer la signature Outlook » : l'icône et les deux raccourcis disparaissent ; après une nouvelle ouverture de session, rien ne redémarre ; vos signatures et personnes sont toujours là si vous réinstallez.
 
 **Si ça ne marche pas** :
 
@@ -123,7 +137,7 @@ Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (e
 **L'écran PC équipés pour un parc** : chaque PC équipé de l'agent y apparaît (il donne des nouvelles environ une fois par minute). Une ligne résume le parc ; **« À traiter »** n'apparaît que s'il y a un problème (PC sans nouvelles, version en retard, compte absent de l'annuaire…) : cliquez sur une alerte pour filtrer. Cliquez sur le nom d'un PC pour sa fiche (informations techniques, historique et retrait sont repliés en bas). En bas de l'écran, **Réglages des postes** (replié) : délai d'alerte, et **mode strict par groupe** (par exemple « Direction : imposé »).
 
 **Étape 8 bis — Mes coordonnées : chacun complète ses informations** (après l'étape 8 : l'agent a vu votre Outlook)
-1. Double-cliquez sur **Mes coordonnees** (dans le dossier). Agent installé (point 8) : **menu Démarrer → « Mes coordonnées (signature) »**. Une petite fenêtre s'ouvre (sans barre d'adresse), **déjà remplie** avec ce que la console connaît : prénom, nom, fonction, service, téléphones, adresse.
+1. Double-cliquez sur **Mes coordonnees** (dans le dossier). Agent installé (point 8) : **menu Démarrer → « Mes coordonnées (signature) »**, ou double-clic sur l'icône de l'agent à côté de l'horloge. Une petite fenêtre s'ouvre (sans barre d'adresse), **déjà remplie** avec ce que la console connaît : prénom, nom, fonction, service, téléphones, adresse.
 2. Corrigez ou complétez : **téléphone (ligne directe)**, **téléphone interne**, **portable** (case « Afficher dans ma signature » : décochez-la pour le garder pour vous), adresse (« Adresses déjà utilisées » remplit les trois champs d'un clic), adresse e-mail affichée. Tapez « 0470123456 » : il devient « 04 70 12 34 56 ». **L'aperçu** en bas montre votre signature avec ces informations, avant d'enregistrer.
 3. **Enregistrer** : « Votre signature sera mise à jour sur votre PC au prochain envoi du service communication ». Dans la console, la pastille passe à « 1 changement prêt » ; le bilan d'envoi indique qui a fait la modification (« … depuis son PC »). **Envoyer aux PC**, puis rouvrez Outlook.
 4. Dans la console, **Personnes et services** → votre fiche : le téléphone est marqué « corrigé par la personne depuis son PC », le portable « non affiché dans sa signature ».
@@ -140,7 +154,7 @@ Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (e
 
 ## 5. Où sont vos données ?
 
-Dans `%LOCALAPPDATA%\SignatureManager\poste`. Pour **repartir de zéro** (données fictives d'origine), fermez le programme puis supprimez ce dossier. L'agent Outlook de ce PC reconnaît tout seul la console « neuve » au démarrage suivant (message « Nouvelle console détectée sur ce PC ») et applique ses envois : rien à réinstaller.
+Dans `%LOCALAPPDATA%\SignatureManager\poste`, que la console soit lancée à la main ou installée sur ce PC (le programme installé est dans `%LOCALAPPDATA%\SignatureManager\console`, son journal dans `%LOCALAPPDATA%\SignatureManager\console.log`). Pour **repartir de zéro** (données fictives d'origine), fermez le programme (console installée : « Retirer la signature Outlook », puis réinstallez après) puis supprimez ce dossier. L'agent Outlook de ce PC reconnaît tout seul la console « neuve » au démarrage suivant (message « Nouvelle console détectée sur ce PC ») et applique ses envois : rien à réinstaller.
 
 ## 6. En cas de problème
 

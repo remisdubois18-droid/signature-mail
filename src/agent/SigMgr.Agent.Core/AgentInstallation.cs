@@ -73,7 +73,7 @@ public static class AgentLayout
 
         try
         {
-            string noted = Path.Combine(localAppData, "SignatureManager", "console.url");
+            string noted = LocalConsoleLayout.NotedUrlPath(localAppData);
             if (File.Exists(noted) && TryConsole(File.ReadAllText(noted).Trim(), allowRemote: false) is { } local)
             {
                 return local;

@@ -4,12 +4,13 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 
-namespace SigMgr.Agent.Host;
+namespace SigMgr.Windows;
 
 /// <summary>
-/// L'agent est une application Windows sans fenêtre (démarrage automatique discret). Une fenêtre de messages n'est
-/// ouverte que si on le lance à la main : double-clic ⇒ nouvelle fenêtre ; depuis un fichier .cmd ⇒ messages dans la
-/// fenêtre de ce fichier ; sortie redirigée vers un fichier (diagnostic) ⇒ rien à faire.
+/// L'agent et la console sont des applications Windows sans fenêtre (démarrage automatique discret). Une fenêtre de
+/// messages n'est ouverte que si on les lance à la main : double-clic ⇒ nouvelle fenêtre ; depuis un fichier .cmd ou une
+/// invite de commandes ⇒ messages dans cette fenêtre ; sortie redirigée vers un fichier ou un tube ⇒ rien à faire.
+/// Fichier source partagé (src/shared/Windows), compilé dans SignatureManagerAgent.exe et SignatureManager.exe.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static partial class ConsoleWindow

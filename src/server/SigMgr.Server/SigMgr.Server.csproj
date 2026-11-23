@@ -2,9 +2,17 @@
   <!-- Serveur central, livré pour l'instant en « mode poste » (démonstration locale, ADR-016). -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <OutputType>Exe</OutputType>
+    <!-- Sous Windows : programme sans fenêtre à lui (comme l'agent). La fenêtre noire de messages est ouverte par le programme
+         quand on le lance à la main (double-clic : src/shared/Windows/ConsoleWindow.cs) ; le démarrage automatique
+         (- -arriere-plan), le menu Démarrer (- -ouvrir) et le service Windows n'en ont aucune. Sans effet sous Linux. -->
+    <OutputType>WinExe</OutputType>
     <RootNamespace>SigMgr.Server</RootNamespace>
     <AssemblyName>SignatureManager</AssemblyName>
+    <!-- Nom affiché par Windows (gestionnaire des tâches, démarrage). -->
+    <AssemblyTitle>Signature Manager (console)</AssemblyTitle>
+    <ApplicationIcon>../../shared/Icons/SignatureManager.ico</ApplicationIcon>
+    <!-- Appels Windows (kernel32/user32) générés par LibraryImport : fenêtre de messages, boîte de message. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>false</InvariantGlobalization>
     <!-- La console est embarquée dans l'exécutable : il fonctionne même lancé seul. -->
     <EnableDefaultContentItems>false</EnableDefaultContentItems>
@@ -21,6 +29,10 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="wwwroot/*" LogicalName="console/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Fenêtre de messages et boîte de message Windows : sources partagées avec l'agent (SignatureManagerAgent.exe). -->
+    <Compile Include="../../shared/Windows/*.cs" Link="Windows/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
