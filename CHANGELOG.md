@@ -4,6 +4,19 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Modifié (2026-11-23) — gestion des signatures simplifiée, place du logo, bannière non cliquable
+- **Signatures et bannières** : trois boutons en haut (Créer une signature, Ajouter une bannière, Retirer ou remplacer
+  une image) ; **« En ce moment »** dit en une phrase qui reçoit quelle signature aujourd'hui et ce qui est programmé ;
+  une ligne par signature (aperçu, qui la reçoit, **Modifier la signature**, **Changer qui la reçoit**, menu ⋯) ; les
+  explications « avant / après » sont repliées (« Comment ça marche ? »).
+- **Éditeur** : « Ce qui apparaît dans la signature » d'abord (logo, coordonnées affichées, couleurs, bannière, nom et
+  police) ; la **mise en page détaillée** (chaque élément) et les **réglages avancés** (type de signature, HTML) sont
+  repliés et s'ouvrent quand on en a besoin (erreur à corriger, « Taille… », signature presque vide).
+- **Logo** : **place** au choix — à gauche, au-dessus, à droite ou en dessous du texte (bannière, trait, liens et
+  mentions restent en bas sur toute la largeur) —, **taille** petit / moyen / grand, lien au clic facultatif.
+- **Bannière** : le **lien au clic est facultatif** (vide : l'image n'est pas cliquable, la version texte n'indique
+  pas d'adresse).
+
 ### Ajouté (2026-11-23) — « Mes coordonnées » : chacun complète ses informations depuis son PC
 - **Fenêtre « Mes coordonnées »** ouverte par le PC (menu Démarrer « Mes coordonnées (signature) » une fois l'agent
   installé, « Mes coordonnees » dans le dossier du paquet, et **une fois d'elle-même** si la fiche est absente ou
