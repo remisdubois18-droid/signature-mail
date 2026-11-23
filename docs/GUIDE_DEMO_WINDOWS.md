@@ -68,8 +68,9 @@ Chaque étape indique ce que vous devez voir. Si ce n'est pas le cas, faites une
 - Cela concerne les personnes qui **gardent leur propre signature**. Pour l'activer pour tout le monde : **Destinataires et périodes** → la ligne « tout le personnel » → « Chacun garde sa propre signature ».
 
 **Étape 4 — Signatures et bannières** (menu)
-- Deux familles : **Signatures de l'organisation** (complètes) et **Bannières et images ajoutées sous la signature**. Chaque carte dit qui la reçoit ou quand elle est programmée.
-- **Créer une signature** : choisissez une disposition (ou « Vierge »), puis l'éditeur : **Réglages rapides** (logo, coordonnées affichées, couleurs, bannière) et l'aperçu toujours visible ; Annuler / Rétablir en haut. À l'enregistrement : **Choisir les destinataires**.
+- En haut, trois boutons : **Créer une signature**, **Ajouter une bannière**, **Retirer ou remplacer une image**. Juste dessous, **« En ce moment »** dit en une phrase qui reçoit quelle signature aujourd'hui, et ce qui est programmé.
+- Une ligne par signature : son aperçu, **qui la reçoit**, et deux boutons : **Modifier la signature** et **Changer qui la reçoit** (le menu « ⋯ » garde Dupliquer, Renommer, Supprimer). Les bannières sont en dessous. Les explications « avant / après » sont repliées tout en bas (« Comment ça marche ? »).
+- **Modifier la signature** : à gauche, **« Ce qui apparaît dans la signature »** — **Logo** (ajouter, changer, **place : à gauche, au-dessus, à droite ou en dessous du texte**, **taille : petit, moyen, grand**, lien au clic facultatif), **Coordonnées affichées** (cases à cocher, dont « Téléphone interne »), **Couleurs**, **Bannière** (lien au clic **facultatif** : laissé vide, la bannière n'est pas cliquable). À droite, l'aperçu suit chaque changement. Plus bas, repliés : **Mise en page détaillée** (chaque élément, pour aller plus loin) et **Réglages avancés** (type de signature, HTML). Annuler / Rétablir / Enregistrer en haut.
 
 **Étape 5 — Destinataires et périodes** (menu)
 - Chaque ligne est une phrase (« Le groupe Ventes reçoit la signature « Équipe commerciale » »), lue de haut en bas : la première qui concerne une personne décide. Plus bas : les **bannières** (avec leurs dates et leur état) et les **brouillons** (qui les a commencés, quand).

@@ -22,19 +22,20 @@ export async function renderTemplates(main, id, params) {
     return;
   }
 
+  // En tête : ce que l'on peut faire, en trois boutons ; les explications (avant / après) sont repliées en bas.
   const head = pageHeader({
     title: 'Signatures et bannières',
-    description: 'Les signatures de l\'organisation et les bannières ajoutées sous la signature de chacun.',
-    help: [
-      'Une signature de l\'organisation remplace la signature de chacun : nom, fonction et coordonnées viennent de « Personnes et services ».',
-      'Une bannière s\'ajoute sous la signature de chacun, sans la remplacer : la signature personnelle écrite dans Outlook est conservée.',
-      'Enregistrer ne change rien sur les PC : les modifications partent au prochain « Envoyer aux PC ».',
+    description: 'Ce qui apparaît sous les e-mails. Modifiez une signature, choisissez qui la reçoit, puis « Envoyer aux PC ».',
+    actions: [
+      h('button', { type: 'button', class: 'primary', id: 'tpl-create', onclick: () => openCreateDialog() }, icon('plus'), h('span', { text: 'Créer une signature' })),
+      h('a', { class: 'btn-link', href: '#/banniere', id: 'tpl-add-banner' }, icon('banner'), h('span', { text: 'Ajouter une bannière' })),
+      h('a', { class: 'btn-link', href: '#/image', id: 'tpl-replace-image' }, icon('swap'), h('span', { text: 'Retirer ou remplacer une image' })),
     ],
   });
 
   const res = await api('GET', '/api/templates/overview');
   if (!res.ok || !Array.isArray(res.data)) {
-    main.replaceChildren(head, actionsBand(), h('div', { class: 'unavailable-box', role: 'alert' },
+    main.replaceChildren(head, h('div', { class: 'unavailable-box', role: 'alert' },
       icon('alert'), h('p', { text: 'Catalogue indisponible : la console n\'a pas pu calculer qui reçoit chaque signature.' }),
       h('button', { type: 'button', onclick: () => renderTemplates(main), text: 'Réessayer' })));
     return;
@@ -48,8 +49,8 @@ export async function renderTemplates(main, id, params) {
     ? h('input', { type: 'search', class: 'tpl-search', id: 'tpl-search', placeholder: 'Rechercher une signature ou une bannière…', 'aria-label': 'Rechercher une signature ou une bannière' })
     : null;
   const count = search ? h('p', { class: 'muted small-text', 'aria-live': 'polite' }) : null;
-  const signatureGrid = h('div', { class: 'tpl-grid', id: 'tpl-grid-signatures' });
-  const additionGrid = h('div', { class: 'tpl-grid', id: 'tpl-grid-bannieres' });
+  const signatureGrid = h('div', { class: 'tpl-grid tpl-list', id: 'tpl-grid-signatures' });
+  const additionGrid = h('div', { class: 'tpl-grid tpl-list', id: 'tpl-grid-bannieres' });
   const draw = () => {
     const q = search ? search.value.trim().toLocaleLowerCase('fr') : '';
     const keep = (list) => (q ? list.filter((t) => t.name.toLocaleLowerCase('fr').includes(q)) : list);
@@ -76,17 +77,47 @@ export async function renderTemplates(main, id, params) {
       actions ? h('div', { class: 'row' }, actions) : null),
     grid);
 
-  main.replaceChildren(head, actionsBand(),
+  main.replaceChildren(head, nowSummary(all),
     search ? h('div', { class: 'row tpl-toolbar' }, search, count) : '',
     family({
-      id: 'tpl-famille-signatures', title: 'Signatures de l\'organisation', total: signatures.length, grid: signatureGrid,
-      text: 'Elles remplacent la signature de chacun, remplie avec les informations de « Personnes et services ».',
+      id: 'tpl-famille-signatures', title: 'Signatures', total: signatures.length, grid: signatureGrid,
+      text: 'Chaque personne en reçoit une, remplie avec ses informations (« Personnes et services »).',
     }),
     family({
-      id: 'tpl-famille-bannieres', title: 'Bannières et images ajoutées sous la signature', total: additions.length, grid: additionGrid,
-      text: 'Elles s\'ajoutent sous la signature de chacun (de l\'organisation ou personnelle), sans la remplacer.',
-    }));
+      id: 'tpl-famille-bannieres', title: 'Bannières et images sous la signature', total: additions.length, grid: additionGrid,
+      text: 'Elles s\'ajoutent sous la signature de chacun, sans la remplacer.',
+    }),
+    h('details', { class: 'tpl-how', id: 'tpl-how' },
+      h('summary', { text: 'Comment ça marche ? Les trois façons de changer les signatures' }),
+      actionsBand()));
 }
+
+// « En ce moment » : en une phrase par signature, qui reçoit quoi aujourd'hui, et ce qui est programmé. On sait
+// où l'on en est avant de modifier quoi que ce soit.
+function nowSummary(all) {
+  const today = all.filter((t) => t.persons > 0).sort((a, b) => b.persons - a.persons);
+  const lines = today.map((t) => h('li', {},
+    isAddition(t) ? h('span', { text: (isRemovalOnly(t) ? 'Retrait d\'image ' : 'Bannière ') }) : null,
+    h('a', { href: openHref(t), text: '« ' + t.name + ' »' }),
+    h('span', { text: isAddition(t) ? ' : sous la signature de ' + plural(t.persons, 'personne', 'personnes') + '.' : ' : ' + plural(t.persons, 'personne la reçoit', 'personnes la reçoivent') + '.' })));
+  const soon = all.filter((t) => t.persons === 0 && (t.upcoming || []).some((u) => u.persons > 0)).map((t) => {
+    const next = (t.upcoming || []).find((u) => u.persons > 0);
+    return h('li', { class: 'muted' }, h('span', { text: 'À venir : ' }), h('a', { href: openHref(t), text: '« ' + t.name + ' »' }),
+      h('span', { text: ' pour ' + plural(next.persons, 'personne', 'personnes') + ' à partir du ' + dayLabel(next.date) + '.' }));
+  });
+  const unused = all.filter((t) => !isAddition(t) && t.persons === 0 && !(t.upcoming || []).some((u) => u.persons > 0));
+  return h('section', { class: 'card tpl-now', id: 'tpl-now', 'aria-labelledby': 'tpl-now-title' },
+    h('h2', { id: 'tpl-now-title', text: 'En ce moment' }),
+    lines.length || soon.length
+      ? h('ul', { class: 'tpl-now-list' }, ...lines, ...soon)
+      : h('p', { class: 'muted', text: 'Personne ne reçoit encore de signature de la console : créez une signature, puis choisissez qui la reçoit.' }),
+    unused.length ? h('p', { class: 'muted small-text', text: plural(unused.length, 'signature n\'est reçue par personne', 'signatures ne sont reçues par personne') + ' : ' + unused.map((t) => '« ' + t.name + ' »').join(', ') + '.' }) : null);
+}
+
+const dayLabel = (iso) => {
+  const d = new Date(iso + 'T12:00:00');
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+};
 
 export async function renderTemplateEditor(main, id, params) {
   await openEditor(main, id, params || new URLSearchParams());
@@ -95,26 +126,13 @@ export async function renderTemplateEditor(main, id, params) {
 // ---------- les trois façons d'agir, avec leur « avant / après » ----------
 
 function actionsBand() {
-  const tile = ({ kind, title, text, action }) => h('div', { class: 'tpl-way', 'data-kind': kind },
+  const tile = ({ kind, title, text }) => h('div', { class: 'tpl-way', 'data-kind': kind },
     h('div', { class: 'tpl-way-text' }, h('h2', { class: 'tpl-way-title', text: title }), h('p', { class: 'muted small-text', text })),
-    beforeAfter(kind),
-    action);
+    beforeAfter(kind));
   return h('section', { class: 'tpl-ways', 'aria-label': 'Trois façons de changer les signatures' },
-    tile({
-      kind: 'organisation', title: 'Utiliser une signature de l\'organisation',
-      text: 'Remplace la signature de chacun par une signature commune, pour les personnes choisies.',
-      action: h('button', { type: 'button', class: 'primary', id: 'tpl-create', onclick: () => openCreateDialog() }, icon('plus'), h('span', { text: 'Créer une signature' })),
-    }),
-    tile({
-      kind: 'ajout', title: 'Ajouter sous la signature de chacun',
-      text: 'Chacun garde sa signature ; une bannière s\'ajoute dessous (campagne, événement).',
-      action: h('a', { class: 'btn-link', href: '#/banniere', id: 'tpl-add-banner' }, icon('banner'), h('span', { text: 'Ajouter une bannière' })),
-    }),
-    tile({
-      kind: 'image', title: 'Retirer ou remplacer une image',
-      text: 'Un ancien logo, plusieurs logos différents ou toutes les images sont retirés, et remplacés si vous le souhaitez ; le texte est conservé.',
-      action: h('a', { class: 'btn-link', href: '#/image', id: 'tpl-replace-image' }, icon('swap'), h('span', { text: 'Retirer ou remplacer une image' })),
-    }));
+    tile({ kind: 'organisation', title: 'Créer une signature', text: 'Remplace la signature de chacun par une signature commune, pour les personnes choisies.' }),
+    tile({ kind: 'ajout', title: 'Ajouter une bannière', text: 'Chacun garde sa signature ; une bannière s\'ajoute dessous (campagne, événement).' }),
+    tile({ kind: 'image', title: 'Retirer ou remplacer une image', text: 'Un ancien logo, plusieurs logos différents ou toutes les images sont retirés, et remplacés si vous le souhaitez ; le texte est conservé.' }));
 }
 
 // ---------- carte d'une signature ou d'une bannière ----------
@@ -163,7 +181,8 @@ function templateCard(t, main) {
         t.errors ? h('span', { class: 'pill danger', text: t.errors + (t.errors > 1 ? ' erreurs' : ' erreur') }) : null),
       h('p', { class: 'tpl-usage' }, ...usageLine(usage, t.id)),
       h('div', { class: 'row tpl-actions' },
-        h('a', { class: 'btn-link tpl-edit', href, 'aria-label': 'Modifier « ' + t.name + ' »' + (wizard ? ' (destinataires et dates compris)' : '') }, h('span', { text: 'Modifier' })),
+        h('a', { class: 'btn-link tpl-edit', href, 'aria-label': 'Modifier « ' + t.name + ' »' + (wizard ? ' (destinataires et dates compris)' : '') }, icon('pen'), h('span', { text: wizard ? 'Modifier' : 'Modifier la signature' })),
+        wizard ? null : h('button', { type: 'button', class: 'small tpl-who', onclick: () => goWithReturn(recipientsHref(t.id)), text: t.persons > 0 || (t.upcoming || []).length ? 'Changer qui la reçoit' : 'Choisir qui la reçoit' }),
         actionsMenu(t, main))));
   return card;
 }
@@ -181,7 +200,6 @@ function actionsMenu(t, main) {
     trigger,
     label: 'Actions pour « ' + t.name + ' »',
     items: [
-      wizard ? null : { label: 'Choisir les destinataires', onSelect: () => goWithReturn(recipientsHref(t.id)) },
       reached ? { label: 'Voir qui la reçoit', onSelect: () => goWithReturn(peopleHref(t.id)) } : null,
       ...rules.map((r) => ({ label: 'Destinataires : ' + ruleSentence(r).textContent.replace(/\.$/, ''), kind: 'tpl-menu-rule', attrs: { 'data-rule': r.id }, onSelect: () => goWithReturn(ruleHref(r.id)) })),
       wizard ? { label: 'Mise en page détaillée…', onSelect: () => goWithReturn('#/templates/' + encodeURIComponent(t.id)) } : null,

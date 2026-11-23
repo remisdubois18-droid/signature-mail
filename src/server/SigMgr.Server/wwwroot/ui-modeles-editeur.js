@@ -24,7 +24,7 @@ const BLOCKS = {
   image: { label: 'Logo ou image', icon: '▣', help: 'Logo choisi sur le PC' },
   text: { label: 'Texte', icon: 'T', help: 'Nom, fonction, phrase libre…' },
   field: { label: 'Coordonnée', icon: '☎', help: '« Tél. : 01 23… », masquée si vide' },
-  banner: { label: 'Bannière', icon: '▭', help: 'Image cliquable de campagne' },
+  banner: { label: 'Bannière', icon: '▭', help: 'Image de campagne, cliquable ou non' },
   social: { label: 'Réseaux sociaux', icon: '#', help: 'LinkedIn, Facebook…' },
   links: { label: 'Liens', icon: '🔗', help: 'Site web, prise de rendez-vous…' },
   disclaimer: { label: 'Mentions légales', icon: '§', help: 'Petit texte en bas' },
@@ -92,7 +92,7 @@ function newBlock(type) {
     case 'text': return { type, text: 'Votre texte', bold: false, italic: false };
     case 'field': return { type, label: 'Tél. :', value: '{{telephone}}', link: 'Phone' };
     case 'image': return { type, source: 'https://', altText: 'Logo', widthPx: 120, heightPx: 40 };
-    case 'banner': return { type, source: 'https://', altText: '', widthPx: 500, heightPx: 100, linkUrl: 'https://' };
+    case 'banner': return { type, source: 'https://', altText: '', widthPx: 500, heightPx: 100, linkUrl: '' };
     case 'social': return { type, iconSizePx: 20, items: [{ label: 'LinkedIn', url: '', iconSource: null }] };
     case 'separator': return { type, thicknessPx: 1 };
     case 'spacer': return { type, heightPx: 8 };
@@ -199,6 +199,9 @@ export async function renderTemplateEditor(main, id, params) {
   const impactBox = h('div', { class: 'tpl-impact', id: 'tpl-impact' });
   const nextBox = h('div', { class: 'tpl-next', id: 'tpl-next', role: 'status', hidden: true });
   const generalBox = h('div', { class: 'stack' });
+  // Type (signature de l'organisation / ajout sous la signature de chacun) : décidé à la création, rangé dans les
+  // réglages avancés ; il ne sert presque jamais une fois la signature faite.
+  const typeBox = h('div', { class: 'stack' });
   const blocksBox = h('div', { class: 'block-list', 'data-depth': '0', role: 'list', 'aria-label': 'Structure de la signature' });
   const removedNotice = h('div', { 'aria-live': 'polite' });
   const previewBox = h('div', { class: 'tpl-preview', id: 'tpl-preview-box' });
@@ -437,6 +440,8 @@ export async function renderTemplateEditor(main, id, params) {
     const block = blockAt(key);
     if (!block) return;
     if (expert) setMode(false);
+    const fold = document.getElementById('tpl-structure-fold');
+    if (fold) fold.open = true;
     selectedRef = block;
     setPane('edit');
     drawBlocks();
@@ -592,7 +597,7 @@ export async function renderTemplateEditor(main, id, params) {
         return {
           main: [imageSource(block, key, { maxWidth: 600, maxHeight: 300, label: 'Image de la bannière' }),
             field('Texte de la bannière (obligatoire)', textInput(block, 'altText', key + ':alt', { placeholder: 'Ex. : Portes ouvertes du 1er au 15 mars' })),
-            field('Adresse ouverte au clic (obligatoire)', textInput(block, 'linkUrl', key + ':link', { placeholder: 'https://www.votre-site.fr/evenement' }))],
+            field('Adresse ouverte au clic (facultatif : vide, la bannière n\'est pas cliquable)', textInput(block, 'linkUrl', key + ':link', { placeholder: 'https://www.votre-site.fr/evenement' }))],
           more: [h('div', { class: 'grid-fields' }, field('Largeur (px, 600 au plus)', numberInput(block, 'widthPx', key + ':w', 50, 600)), field('Hauteur (px)', numberInput(block, 'heightPx', key + ':h', 10, 300))),
             note('Le texte de la bannière s\'affiche si l\'image est bloquée et figure dans la version texte. Pour une campagne, choisissez ensuite les destinataires avec des dates.')],
         };
@@ -1019,16 +1024,15 @@ export async function renderTemplateEditor(main, id, params) {
           field('Police', fontSelect),
           field('Taille du texte (px)', numberInput(template.style, 'fontSizePx', 'style:size', 8, 24)))));
     styleFold.addEventListener('toggle', () => { styleOpen = styleFold.open; });
-    generalBox.replaceChildren(
+    typeBox.replaceChildren(
       h('div', { class: 'tpl-placement', id: 'tpl-placement' },
         h('h2', { class: 'tpl-inline-label', id: 'tpl-placement-label', text: 'Type' }),
         h('div', { class: 'tpl-types', role: 'radiogroup', 'aria-labelledby': 'tpl-placement-label' },
           typeChoice('Replace', 'Signature de l\'organisation', 'Remplace la signature de chacun.', 'organisation'),
           typeChoice('AppendToPersonal', 'Ajout sous la signature de chacun', 'La signature personnelle est conservée ; ceci s\'ajoute dessous.', 'ajout')),
         changed ? h('p', { class: 'warning-box small-text tpl-type-warning', role: 'status' }, icon('alert'),
-          h('span', { text: 'Elle est déjà utilisée : changer de type change ce que reçoivent ' + plural(usage.persons, 'personne', 'personnes') + ' au prochain envoi aux PC.' })) : null),
-      quick.element,
-      styleFold);
+          h('span', { text: 'Elle est déjà utilisée : changer de type change ce que reçoivent ' + plural(usage.persons, 'personne', 'personnes') + ' au prochain envoi aux PC.' })) : null));
+    generalBox.replaceChildren(quick.element, styleFold);
   }
 
   // ---------- mode expert (HTML), dans les réglages avancés ----------
@@ -1054,8 +1058,8 @@ export async function renderTemplateEditor(main, id, params) {
   const expertButton = h('button', { type: 'button', class: 'tab', role: 'tab', onclick: () => setMode(true), text: 'Expert (HTML)' });
   const modeBar = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Mode d\'édition' }, simpleButton, expertButton);
   const advanced = h('details', { class: 'card tpl-advanced', id: 'tpl-advanced' },
-    h('summary', {}, h('strong', { text: 'Réglages avancés' }), h('span', { class: 'muted small-text', text: ' — HTML écrit à la main (mode expert)' })),
-    h('div', { class: 'stack' }, modeBar, expertPane));
+    h('summary', {}, h('strong', { text: 'Réglages avancés' }), h('span', { class: 'muted small-text', text: ' — type de signature, HTML écrit à la main (mode expert)' })),
+    h('div', { class: 'stack' }, typeBox, h('h3', { class: 'tpl-inline-label', text: 'Mode d\'édition' }), modeBar, expertPane));
 
   function formatHtml(html) {
     return html.replace(/(<(?:table|tr|td)\b[^>]*>|<\/table>)/g, '\n$1').replace(/(<\/tr>)/g, '$1\n').replace(/\n{2,}/g, '\n').trim();
@@ -1072,7 +1076,6 @@ export async function renderTemplateEditor(main, id, params) {
   // Contenu détaillé (blocs) ; caché en mode expert. L'explication du fonctionnement est repliée dans « ? ».
   const structureBox = h('div', { class: 'stack tpl-structure' },
     h('div', { class: 'tpl-structure-head' },
-      h('h2', { id: 'tpl-structure-title', text: 'Contenu de la signature' }),
       h('p', { class: 'muted small-text tpl-structure-hint', text: 'Tous les éléments, dans l\'ordre : cliquez sur l\'un d\'eux pour le régler.' }),
       helpTip([
         'Cliquez sur un bloc pour ouvrir ses réglages ; ses boutons ↑ ↓ (monter, descendre), ⧉ (dupliquer) et ✕ (supprimer) apparaissent sur le bloc ouvert.',
@@ -1092,8 +1095,13 @@ export async function renderTemplateEditor(main, id, params) {
     isExpert: () => expert,
     reveal: (block) => { const key = keyOf(block); if (key) revealBlock(key); },
   });
-  const editCard = h('section', { class: 'card stack tpl-edit-card', 'aria-label': 'Type et réglages rapides' }, generalBox);
-  const structureCard = h('section', { class: 'card stack tpl-structure-card', 'aria-labelledby': 'tpl-structure-title' }, structureBox);
+  const editCard = h('section', { class: 'card stack tpl-edit-card', 'aria-label': 'Ce qui apparaît dans la signature' }, generalBox);
+  // Mise en page détaillée (chaque élément, dans l'ordre) : repliée ; elle s'ouvre d'elle-même quand on demande un
+  // réglage précis (« Taille… », une erreur à corriger, une ligne masquée).
+  // Presque vide (point de départ « vierge ») : la mise en page détaillée est ouverte, c'est là qu'on la compose.
+  const structureCard = h('details', { class: 'card stack tpl-structure-card', id: 'tpl-structure-fold', open: (template.blocks || []).length < 3 || undefined },
+    h('summary', {}, h('strong', { text: 'Mise en page détaillée' }), h('span', { class: 'muted small-text', text: ' — chaque élément, dans l\'ordre : textes, lignes, espaces, colonnes' })),
+    structureBox);
 
   function applyMode() {
     structureBox.hidden = expert;

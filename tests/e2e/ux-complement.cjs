@@ -8,6 +8,19 @@
 const { chromium } = require('playwright');
 const zlib = require('zlib');
 
+// Éditeur : la mise en page détaillée (liste des éléments) est repliée ; on l'ouvre comme le ferait un utilisateur.
+const openDetail = async (page) => {
+  await page.waitForSelector('#tpl-structure-fold > summary');
+  if ((await page.getAttribute('#tpl-structure-fold', 'open')) === null) await page.click('#tpl-structure-fold > summary');
+  await page.waitForSelector('.block-card');
+};
+// Le type (signature de l'organisation / ajout sous la signature) est rangé dans « Réglages avancés ».
+const openAdvanced = async (page) => {
+  await page.waitForSelector('#tpl-advanced > summary');
+  if ((await page.getAttribute('#tpl-advanced', 'open')) === null) await page.click('#tpl-advanced > summary');
+  await page.waitForSelector('#tpl-placement');
+};
+
 function png(width, height, rgb) {
   const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
   const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = table[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -50,7 +63,7 @@ const fail = (message) => { throw new Error(message); };
 
   // Bannière préparée dans l'éditeur (mise en page détaillée) : type « Ajout sous la signature de chacun ».
   await page.goto(base + '#/templates/nouveau?depart=complement&nom=No%C3%ABl%20%C3%A0%20Montval');
-  await page.waitForSelector('#tpl-placement');
+  await openAdvanced(page);
   if (!(await page.isChecked('#tpl-placement-AppendToPersonal'))) fail('L\'ajout sous la signature de chacun doit être présélectionné');
   if (!(await page.locator('#tpl-placement .tpl-type.selected').innerText()).includes('La signature personnelle est conservée')) fail('Effet du type non expliqué');
   // Aperçu : la bannière est montrée sous un exemple de signature personnelle (la vraie n'est pas connue de la console).
@@ -63,6 +76,7 @@ const fail = (message) => { throw new Error(message); };
   if (!(await page.isVisible('#tpl-quick-banner')) || await page.isVisible('#tpl-quick-contacts')) fail('Réglages rapides d\'une bannière');
 
   // Bannière de Noël et ancien logo à retirer (fichiers du PC).
+  await openDetail(page);
   const banner = page.locator('.block-card[data-type="banner"]');
   await banner.locator('.block-toggle').click();
   await banner.locator('input[type="file"]').setInputFiles({ name: 'noel.png', mimeType: 'image/png', buffer: png(500, 160, [20, 24, 40]) });
@@ -85,6 +99,7 @@ const fail = (message) => { throw new Error(message); };
   if (saved.placement !== 'AppendToPersonal' || saved.removeImages.length !== 1) fail('Bannière mal enregistrée : ' + JSON.stringify({ placement: saved.placement, removeImages: saved.removeImages }));
 
   // Passer à « Signature de l'organisation » retire les images à retirer (réservées à l'ajout), puis Annuler rétablit.
+  await openAdvanced(page);
   await page.check('#tpl-placement-Replace');
   if (await page.isVisible('#tpl-removed')) fail('Images à retirer visibles pour une signature de l\'organisation');
   if (!(await page.isVisible('#tpl-quick-contacts'))) fail('Coordonnées absentes des réglages rapides d\'une signature de l\'organisation');
@@ -120,6 +135,7 @@ const fail = (message) => { throw new Error(message); };
   if (!/(Prévue pour|Reçue par) \d+ personnes/.test(await card.innerText()) || !(await card.innerText()).includes('Prête à envoyer')) fail('Utilisation de la bannière : ' + await card.innerText());
   await page.goto(base + '#/templates/' + id);
   await page.waitForSelector('#tpl-wizard-hint a[href="#/image/' + rule.id + '"]');
+  await openAdvanced(page);
   if (!(await page.isDisabled('#tpl-placement-Replace'))) fail('Une bannière qui a ses destinataires reste un ajout sous la signature');
 
   // Envoi aux PC (décision explicite, hors de cet écran) : la carte n'a plus rien à signaler, l'éditeur dit « Envoyée ».
@@ -136,7 +152,7 @@ const fail = (message) => { throw new Error(message); };
   // Tablette : rien ne déborde.
   await page.setViewportSize({ width: 820, height: 1180 });
   await page.goto(base + '#/templates/' + id);
-  await page.waitForSelector('#tpl-placement');
+  await page.waitForSelector('#tpl-placement', { state: 'attached' });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   if (overflow > 2) fail('Débordement horizontal sur tablette : ' + overflow + ' px');
   await page.screenshot({ path: shots + '/ux-complement-tablette.png', fullPage: false });

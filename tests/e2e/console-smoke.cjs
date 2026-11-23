@@ -4,6 +4,13 @@
 const { chromium } = require('playwright');
 const zlib = require('zlib');
 
+// Éditeur : la mise en page détaillée (liste des éléments) est repliée ; on l'ouvre comme le ferait un utilisateur.
+const openDetail = async (page) => {
+  await page.waitForSelector('#tpl-structure-fold > summary');
+  if ((await page.getAttribute('#tpl-structure-fold', 'open')) === null) await page.click('#tpl-structure-fold > summary');
+  await page.waitForSelector('.block-card');
+};
+
 // PNG uni (bleu) de la taille voulue : un vrai fichier que le navigateur sait afficher.
 function png(width, height) {
   const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
@@ -34,7 +41,7 @@ function png(width, height) {
   await page.screenshot({ path: shots + '/console-resultat.png', fullPage: true });
 
   await page.goto(base + '#/templates/classique');
-  await page.waitForSelector('.block-card');
+  await openDetail(page);
   await page.click('#tpl-add-block'); // « Ajouter un bloc » ouvre la liste des blocs (chantier S1)
   await page.click('button[data-add="text"]');
   await page.waitForTimeout(900);
@@ -79,7 +86,7 @@ function png(width, height) {
 
   // Étape 3 du guide : couleur « Accent » du modèle, visible aussitôt dans Tester la passerelle (sans publier).
   await page.goto(base + '#/templates/classique');
-  await page.waitForSelector('.block-card');
+  await openDetail(page);
   await page.click('#tpl-style > summary'); // police et couleurs repliées dans « Nom, police et couleurs » (chantier S1)
   await page.locator('xpath=//label[normalize-space()="Accent"]/following-sibling::input[1]').fill('#aa0000');
   await page.click('button.primary:has-text("Enregistrer")');
@@ -91,7 +98,7 @@ function png(width, height) {
 
   // Logo choisi sur le PC : envoyé à la console, taille ajustée (400×100 → 200×50), visible dans l'aperçu et la simulation.
   await page.goto(base + '#/templates/classique');
-  await page.waitForSelector('.block-card');
+  await openDetail(page);
   await page.click('#tpl-add-block');
   await page.click('button[data-add="image"]');
   const imageCard = page.locator('.block-card').last();
@@ -209,7 +216,7 @@ function png(width, height) {
 
   // Mode expert (HTML) sur le modèle « Boîte partagée » : HTML prérempli depuis les blocs, contenu dangereux retiré et signalé.
   await page.goto(base + '#/templates/boite-partagee');
-  await page.waitForSelector('.block-card');
+  await openDetail(page);
   await page.click('#tpl-advanced > summary'); // le HTML est rangé dans les réglages avancés (chantier UX 2)
   await page.click('button.tab:has-text("Expert (HTML)")');
   await page.waitForFunction(() => (document.getElementById('expert-html') || {}).value && document.getElementById('expert-html').value.includes('{{displayName}}'), null, { timeout: 8000 });

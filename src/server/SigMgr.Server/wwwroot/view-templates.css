@@ -339,3 +339,48 @@
   .tpl-editor-actions { width: 100%; justify-content: flex-start; }
   .tpl-preview-for { flex-basis: 100%; }
 }
+
+/* Place du logo : quatre choix avec un petit croquis (logo = carré, texte = lignes). */
+.tpl-sublabel { font-size: 13px; font-weight: 600; }
+.tpl-logo-places { display: flex; flex-wrap: wrap; gap: 8px; }
+.tpl-logo-place { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px 6px 8px; border: 1px solid var(--border-strong); border-radius: 999px; cursor: pointer; font-size: 13.5px; background: var(--surface); }
+.tpl-logo-place input { position: absolute; opacity: 0; pointer-events: none; }
+.tpl-logo-place.selected { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong, var(--accent)); font-weight: 600; }
+.tpl-logo-place:focus-within { outline: 3px solid var(--accent-ring); outline-offset: 1px; }
+.tpl-logo-sketch { display: inline-flex; gap: 3px; width: 30px; height: 22px; align-items: center; justify-content: center; }
+.tpl-logo-sketch i { display: block; }
+.tpl-logo-sketch .sk-logo { width: 9px; height: 9px; border-radius: 2px; background: var(--accent); }
+.tpl-logo-sketch .sk-text { width: 14px; height: 9px; background: repeating-linear-gradient(to bottom, var(--muted) 0 2px, transparent 2px 4px); opacity: .7; }
+.tpl-logo-sketch-dessus, .tpl-logo-sketch-dessous { flex-direction: column; gap: 2px; }
+.tpl-logo-sketch-droite, .tpl-logo-sketch-dessous { flex-direction: row-reverse; }
+.tpl-logo-sketch-dessous { flex-direction: column-reverse; }
+.tpl-logo-fields { grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); }
+.tpl-logo-fields input { width: 100%; }
+
+/* Mise en page détaillée et réglages avancés : repliés, titres sur une ligne. */
+.tpl-structure-card > summary, .tpl-advanced > summary { cursor: pointer; padding: 2px 0; }
+.tpl-structure-card[open] > summary { margin-bottom: 8px; }
+
+/* ---------- liste simple : une ligne par signature (aperçu à gauche, qui la reçoit et les boutons à droite) ---------- */
+.tpl-now { margin-bottom: 20px; }
+.tpl-now h2 { font-size: 16px; margin: 0 0 6px; }
+.tpl-now-list { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.tpl-now p { margin: 6px 0 0; }
+.tpl-list { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.tpl-list .tpl-card { display: grid; grid-template-columns: minmax(220px, 340px) minmax(0, 1fr); align-items: stretch; }
+.tpl-list .tpl-thumb-link { border-radius: var(--radius) 0 0 var(--radius); }
+.tpl-list .tpl-thumb { height: 150px; border-bottom: 0; border-right: 1px solid var(--border); }
+.tpl-list .tpl-body { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.tpl-list .tpl-name h3 { font-size: 17px; }
+.tpl-list .tpl-usage { font-size: 14.5px; }
+.tpl-list .tpl-actions { margin-top: 4px; gap: 8px; }
+.tpl-list .tpl-edit .icon { width: 16px; height: 16px; }
+.tpl-how { margin-top: 26px; }
+.tpl-how > summary { cursor: pointer; color: var(--accent); font-weight: 600; margin-bottom: 12px; }
+.page-head .page-actions { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 760px) {
+  .tpl-list .tpl-card { grid-template-columns: minmax(0, 1fr); }
+  .tpl-list .tpl-thumb-link { border-radius: var(--radius) var(--radius) 0 0; }
+  .tpl-list .tpl-thumb { border-right: 0; border-bottom: 1px solid var(--border); }
+}
+.tpl-edit-card .tpl-quick:first-child { border-top: 0; padding-top: 0; }

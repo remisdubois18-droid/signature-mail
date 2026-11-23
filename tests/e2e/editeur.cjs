@@ -6,6 +6,13 @@
 const { chromium } = require('playwright');
 const zlib = require('zlib');
 
+// Éditeur : la mise en page détaillée (liste des éléments) est repliée ; on l'ouvre comme le ferait un utilisateur.
+const openDetail = async (page) => {
+  await page.waitForSelector('#tpl-structure-fold > summary');
+  if ((await page.getAttribute('#tpl-structure-fold', 'open')) === null) await page.click('#tpl-structure-fold > summary');
+  await page.waitForSelector('.block-card');
+};
+
 // PNG uni de la taille voulue : un vrai fichier que le navigateur sait afficher.
 function png(width, height, rgb = [11, 83, 148]) {
   const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
@@ -78,7 +85,7 @@ const fail = (message) => { throw new Error(message); };
 
   // ---------- éditeur : signature vierge ----------
   await page.goto(base + '#/templates/nouveau?depart=vierge&nom=Campagne%20salon');
-  await page.waitForSelector('.block-card');
+  await openDetail(page);
 
   // « Ajouter un bloc » : la liste des blocs est fermée tant qu'on ne la demande pas ; elle s'ouvre et se ferme au clavier.
   if (await page.isVisible('button[data-add="text"]')) fail('La liste des blocs ne doit pas être affichée d\'office');
@@ -241,7 +248,7 @@ const fail = (message) => { throw new Error(message); };
   // Petit écran : la page ne déborde pas horizontalement.
   await page.setViewportSize({ width: 820, height: 900 });
   await page.goto(base + '#/templates/' + encodeURIComponent(id));
-  await page.waitForSelector('.block-card');
+  await openDetail(page);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   if (overflow > 2) fail('Débordement horizontal sur petit écran : ' + overflow + ' px');
 

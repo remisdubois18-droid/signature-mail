@@ -222,9 +222,10 @@ public static class TemplateValidator
                     CheckText(issues, location, banner.AltText, required: false);
                     CheckRange(issues, location, "Largeur", banner.WidthPx, 50, 600);
                     CheckRange(issues, location, "Hauteur", banner.HeightPx, 10, 300);
-                    if (!SafeValues.TryHttpUrl(banner.LinkUrl, requireHttps: false, out _))
+                    // Lien facultatif : une bannière peut n'être qu'une image ; s'il est indiqué, il doit être valide.
+                    if (!string.IsNullOrWhiteSpace(banner.LinkUrl) && banner.LinkUrl.Trim() != "https://" && !SafeValues.TryHttpUrl(banner.LinkUrl, requireHttps: false, out _))
                     {
-                        issues.Add(Error(location, "Indiquez l'adresse ouverte au clic sur la bannière (http ou https)."));
+                        issues.Add(Error(location, "Adresse ouverte au clic invalide (http ou https), ou laissez-la vide : la bannière ne sera pas cliquable."));
                     }
 
                     break;

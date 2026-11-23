@@ -258,10 +258,10 @@ public static class SignatureRenderer
 
     private static string RenderBanner(BannerBlock block, List<string> textLines)
     {
-        SafeValues.TryHttpUrl(block.LinkUrl, requireHttps: false, out string link);
+        bool linked = SafeValues.TryHttpUrl(block.LinkUrl, requireHttps: false, out string link);
         textLines.Add(string.Empty);
-        textLines.Add(block.AltText.Trim() + " (" + link + ")");
-        return ImageTag(block.Source, block.AltText, block.WidthPx, block.HeightPx, block.LinkUrl);
+        textLines.Add(block.AltText.Trim() + (linked ? " (" + link + ")" : string.Empty));
+        return ImageTag(block.Source, block.AltText, block.WidthPx, block.HeightPx, linked ? block.LinkUrl : null);
     }
 
     /// <summary>

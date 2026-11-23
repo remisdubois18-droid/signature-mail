@@ -48,6 +48,21 @@ public class EditorBlocksTests
         Assert.Contains("Salon (https://www.exemple.fr/salon)", rendered.Text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("https://")]
+    public void Banniere_sans_lien_acceptee_et_non_cliquable(string link)
+    {
+        BannerBlock banner = Banner();
+        banner.LinkUrl = link;
+        Assert.False(HasError(With(banner)));
+        RenderedSignature rendered = SignatureRenderer.Render(With(banner), Fixtures.Alice());
+        Assert.Contains("alt=\"Salon\"", rendered.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<a ", rendered.Html, StringComparison.Ordinal);
+        Assert.Contains("Salon", rendered.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Salon (", rendered.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Banniere_image_du_pc_acceptee()
     {
@@ -63,7 +78,6 @@ public class EditorBlocksTests
     [InlineData("https://cdn.exemple.fr/b.png", "", 400, 80, "https://www.exemple.fr")]
     [InlineData("https://cdn.exemple.fr/b.png", "Salon", 700, 80, "https://www.exemple.fr")]
     [InlineData("https://cdn.exemple.fr/b.png", "Salon", 400, 500, "https://www.exemple.fr")]
-    [InlineData("https://cdn.exemple.fr/b.png", "Salon", 400, 80, "")]
     [InlineData("https://cdn.exemple.fr/b.png", "Salon", 400, 80, "javascript:alert(1)")]
     [InlineData("http://cdn.exemple.fr/b.png", "Salon", 400, 80, "https://www.exemple.fr")]
     public void Banniere_incomplete_refusee(string source, string alt, int width, int height, string link)
