@@ -579,6 +579,11 @@ public static partial class Program
         Console.WriteLine("  Comptes Outlook trouvés  : " + (accounts.Count == 0 ? "aucun" : string.Join(", ", accounts)));
         Console.WriteLine("  Signature par défaut     : nouveaux messages = " + (host.GetMailSetting(AgentRunner.NewSignatureSetting) ?? "(non définie)")
             + " ; réponses = " + (host.GetMailSetting(AgentRunner.ReplySignatureSetting) ?? "(non définie)"));
+        foreach (AccountSignatureChoice choice in host.AccountSignatureChoices())
+        {
+            Console.WriteLine("  Compte Outlook           : " + choice.AccountKey.Split('\\')[^1] + " — nouveaux messages = " + (choice.NewSignature ?? "(aucune)")
+                + " ; réponses = " + (choice.ReplySignature ?? "(aucune)"));
+        }
         Console.WriteLine("  Console                  : " + serverUri);
         Console.WriteLine("  Dossier de l'agent       : " + state);
         AgentState saved = AgentState.Load(state);

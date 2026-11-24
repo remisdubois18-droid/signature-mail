@@ -27,6 +27,24 @@ public interface IOutlookHost
     void SetMailSetting(string name, string value);
 
     void DeleteMailSetting(string name);
+
+    /// <summary>
+    /// Signature choisie par défaut dans chaque compte du profil Outlook (« New Signature », « Reply-Forward Signature ») :
+    /// Outlook y recopie la signature imposée par l'agent ; à la désinstallation, chaque compte retrouve la sienne.
+    /// </summary>
+    IReadOnlyList<AccountSignatureChoice> AccountSignatureChoices() => [];
+
+    /// <summary>Remplace le choix de signature d'un compte ; <c>null</c> : aucun choix (la valeur est effacée).</summary>
+    void SetAccountSignatureChoice(string accountKey, string valueName, string? signature)
+    {
+    }
+}
+
+/// <summary>Choix de signature d'un compte Outlook (clé du compte dans le profil, nouveaux messages, réponses).</summary>
+public sealed record AccountSignatureChoice(string AccountKey, string? NewSignature, string? ReplySignature)
+{
+    public const string NewValue = "New Signature";
+    public const string ReplyValue = "Reply-Forward Signature";
 }
 
 /// <summary>
@@ -128,6 +146,71 @@ public sealed partial class WindowsOutlookHost : IOutlookHost
     private string MailSettingsPath() => @"Software\Microsoft\Office\" + (OfficeVersion ?? "16.0") + @"\Common\MailSettings";
 
     /// <summary>Valeur de compte : chaîne, ou chaîne UTF-16 stockée en binaire (terminée par des zéros).</summary>
+    public IReadOnlyList<AccountSignatureChoice> AccountSignatureChoices()
+    {
+        var found = new List<AccountSignatureChoice>();
+        if (OfficeVersion is null)
+        {
+            return found;
+        }
+
+        using RegistryKey? profiles = Registry.CurrentUser.OpenSubKey(ProfilesPath());
+        if (profiles is null)
+        {
+            return found;
+        }
+
+        foreach (string profile in profiles.GetSubKeyNames())
+        {
+            using RegistryKey? accounts = profiles.OpenSubKey(profile + @"\" + AccountsKey);
+            if (accounts is null)
+            {
+                continue;
+            }
+
+            foreach (string account in accounts.GetSubKeyNames())
+            {
+                using RegistryKey? key = accounts.OpenSubKey(account);
+                if (key is null || !key.GetValueNames().Any(n => n is "Account Name" or "Email" or "SMTP Email Address" or AccountSignatureChoice.NewValue))
+                {
+                    continue;
+                }
+
+                found.Add(new AccountSignatureChoice(profile + @"\" + AccountsKey + @"\" + account,
+                    Decode(key.GetValue(AccountSignatureChoice.NewValue)), Decode(key.GetValue(AccountSignatureChoice.ReplyValue))));
+            }
+        }
+
+        return found;
+    }
+
+    public void SetAccountSignatureChoice(string accountKey, string valueName, string? signature)
+    {
+        ArgumentNullException.ThrowIfNull(accountKey);
+        if (OfficeVersion is null || accountKey.Contains("..", StringComparison.Ordinal) || valueName is not (AccountSignatureChoice.NewValue or AccountSignatureChoice.ReplyValue))
+        {
+            return;
+        }
+
+        using RegistryKey? key = Registry.CurrentUser.OpenSubKey(ProfilesPath() + @"\" + accountKey, writable: true);
+        if (key is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrEmpty(signature))
+        {
+            key.DeleteValue(valueName, throwOnMissingValue: false);
+        }
+        else
+        {
+            // Même forme qu'Outlook : texte Unicode terminé par un zéro, en valeur binaire.
+            key.SetValue(valueName, Encoding.Unicode.GetBytes(signature + "\0"), RegistryValueKind.Binary);
+        }
+    }
+
+    private string ProfilesPath() => @"Software\Microsoft\Office\" + (OfficeVersion ?? "16.0") + @"\Outlook\Profiles";
+
     private static string? Decode(object? value) => value switch
     {
         string text => text.Trim(),

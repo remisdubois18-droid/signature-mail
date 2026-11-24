@@ -31,6 +31,9 @@ public sealed class AgentState
 
     public string? PreviousReplySignature { get; set; }
 
+    /// <summary>Signature par défaut de chaque compte Outlook avant l'agent (rétablie à la désinstallation).</summary>
+    public List<AccountSignatureChoice>? PreviousAccountSignatures { get; set; }
+
     public int CorrectionsTotal { get; set; }
 
     /// <summary>Mode strict demandé par la console (dernière valeur reçue, appliquée aussi hors ligne).</summary>

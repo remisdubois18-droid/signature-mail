@@ -4,6 +4,17 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Corrigé (2026-11-24) — « Retirer la signature Outlook » ne fait plus perdre sa signature personnelle
+- Outlook recopie dans **chaque compte** la signature imposée par l'agent ; la désinstallation ne rétablissait que le
+  réglage commun : les comptes restaient sur la signature de l'agent, supprimée, et la signature personnelle n'était plus
+  utilisée (son fichier, lui, était intact). Désormais l'agent **note la signature par défaut de chaque compte** à son
+  installation et la **rétablit** à la désinstallation ; à défaut (installation plus ancienne), il remet la signature
+  personnelle (celle d'avant, celle qu'il complétait, ou la seule autre signature du poste). Un choix fait par la
+  personne n'est jamais modifié ; seules les signatures créées par l'agent (« Signature Manager… ») sont retirées.
+- Pour un poste déjà touché : relancer « Retirer la signature Outlook » (nouveau paquet) remet la signature personnelle.
+- Diagnostic de l'agent : signature par défaut de chaque compte Outlook. Tests : 3 (désinstallation complète, poste déjà
+  désinstallé, choix de la personne conservé).
+
 ### Ajouté (2026-11-23) — une application Windows comme les autres (menu Démarrer, icône près de l'horloge)
 - **Icône de l'agent près de l'horloge** (agent installé, en arrière-plan) : infobulle « Signature Manager » et état ;
   clic droit : ligne d'état (« Signature à jour (envoi n° 3) », « Console injoignable… »), **« Mes coordonnées… »**

@@ -149,6 +149,13 @@ public sealed class AgentRunner
         AgentState state = AgentState.Load(stateDirectory);
         foreach (InstalledSignature installed in state.Installed)
         {
+            // Garde-fou : seules les signatures créées par l'agent sont retirées, jamais celles de la personne.
+            if (!IsOurs(installed.Name))
+            {
+                log("Signature « " + installed.Name + " » conservée : elle n'a pas été créée par l'agent.");
+                continue;
+            }
+
             installer.Remove(installed.Name);
             log("Signature retirée : " + installed.Name);
         }
@@ -723,8 +730,10 @@ public sealed class AgentRunner
 
         if (!state.DefaultsSaved)
         {
-            state.PreviousNewSignature = host.GetMailSetting(NewSignatureSetting);
-            state.PreviousReplySignature = host.GetMailSetting(ReplySignatureSetting);
+            // Réglages d'avant l'agent : jamais une signature de l'agent restée d'une installation précédente.
+            state.PreviousNewSignature = NotOurs(host.GetMailSetting(NewSignatureSetting));
+            state.PreviousReplySignature = NotOurs(host.GetMailSetting(ReplySignatureSetting));
+            state.PreviousAccountSignatures = [.. host.AccountSignatureChoices()];
             state.DefaultsSaved = true;
         }
 
@@ -748,13 +757,25 @@ public sealed class AgentRunner
 
     private void RestoreDefaults(AgentState state)
     {
-        if (!state.DefaultsSaved)
+        if (state.DefaultsSaved)
         {
-            return;
+            Restore(NewSignatureSetting, NotOurs(state.PreviousNewSignature));
+            Restore(ReplySignatureSetting, NotOurs(state.PreviousReplySignature));
+        }
+        else
+        {
+            // Agent déjà retiré, ou réglages d'avant perdus : un réglage qui désigne encore une signature de l'agent
+            // (supprimée) est effacé, sans jamais toucher au choix de la personne.
+            foreach (string setting in new[] { NewSignatureSetting, ReplySignatureSetting })
+            {
+                if (IsOurs(host.GetMailSetting(setting)))
+                {
+                    host.DeleteMailSetting(setting);
+                }
+            }
         }
 
-        Restore(NewSignatureSetting, state.PreviousNewSignature);
-        Restore(ReplySignatureSetting, state.PreviousReplySignature);
+        RestoreAccountChoices(state);
         state.DefaultsSaved = false;
         state.DefaultSignatureName = null;
 
@@ -770,6 +791,58 @@ public sealed class AgentRunner
             }
         }
     }
+
+    /// <summary>
+    /// Chaque compte Outlook retrouve la signature par défaut qu'il avait avant l'agent : Outlook y avait recopié la
+    /// signature de l'agent, retirée maintenant. À défaut de réglage noté, la signature personnelle (celle d'avant, celle
+    /// que l'agent complétait, ou la seule autre signature du poste). Un choix qui ne désigne pas une signature de l'agent
+    /// n'est jamais modifié.
+    /// </summary>
+    private void RestoreAccountChoices(AgentState state)
+    {
+        string? personal = Existing(state.PreviousNewSignature) ?? Existing(state.PersonalSignature) ?? SoleOtherSignature();
+        foreach (AccountSignatureChoice now in host.AccountSignatureChoices())
+        {
+            AccountSignatureChoice? before = state.PreviousAccountSignatures?.FirstOrDefault(c => string.Equals(c.AccountKey, now.AccountKey, StringComparison.OrdinalIgnoreCase));
+            Fix(AccountSignatureChoice.NewValue, now.NewSignature, before is null ? personal : Existing(before.NewSignature));
+            Fix(AccountSignatureChoice.ReplyValue, now.ReplySignature, before is null ? Existing(state.PreviousReplySignature) : Existing(before.ReplySignature));
+
+            void Fix(string valueName, string? current, string? target)
+            {
+                if (!IsOurs(current))
+                {
+                    return;
+                }
+
+                host.SetAccountSignatureChoice(now.AccountKey, valueName, target);
+                log("Compte Outlook : " + (valueName == AccountSignatureChoice.NewValue ? "nouveaux messages" : "réponses") + " → "
+                    + (target is null ? "aucune signature (comme avant l'agent)" : "« " + target + " »") + ".");
+            }
+        }
+    }
+
+    /// <summary>Signature de la personne (pas de l'agent) encore présente dans Outlook, ou <c>null</c>.</summary>
+    private string? Existing(string? name) =>
+        name is not null && !IsOurs(name) && SafeName(name) && File.Exists(Path.Combine(host.SignaturesDirectory, name + ".htm")) ? name : null;
+
+    /// <summary>La seule signature du poste qui n'est pas de l'agent, s'il n'y en a qu'une.</summary>
+    private string? SoleOtherSignature()
+    {
+        if (!Directory.Exists(host.SignaturesDirectory))
+        {
+            return null;
+        }
+
+        List<string> others = [.. Directory.GetFiles(host.SignaturesDirectory, "*.htm").Select(Path.GetFileNameWithoutExtension).OfType<string>().Where(n => !IsOurs(n))];
+        return others.Count == 1 ? others[0] : null;
+    }
+
+    private static bool SafeName(string name) => name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !name.Contains("..", StringComparison.Ordinal);
+
+    /// <summary>Signature installée par l'agent (« Signature Manager… »).</summary>
+    public static bool IsOurs(string? name) => name is not null && name.StartsWith(SignatureInstaller.BaseName, StringComparison.OrdinalIgnoreCase);
+
+    private static string? NotOurs(string? name) => IsOurs(name) ? null : name;
 
     private void TryReport(AgentReport report)
     {
