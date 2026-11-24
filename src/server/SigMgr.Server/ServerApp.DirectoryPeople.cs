@@ -23,7 +23,12 @@ public sealed record PlannedSignature(string PersonId, string? TemplateId, strin
 }
 
 /// <summary>Affectation qui décide (ou qui aurait pu décider) pour une personne.</summary>
-public sealed record ExplainedRule(string Id, string Name, int Position, string TargetKind, string? TargetValue, string Action, string? TemplateId, string? TemplateName, DateOnly? ValidFrom, DateOnly? ValidUntil);
+public sealed record ExplainedRule(string Id, string Name, int Position, string TargetKind, string? TargetValue, string Action, string? TemplateId, string? TemplateName, DateOnly? ValidFrom, DateOnly? ValidUntil)
+{
+    /// <summary>Jours de la semaine (« Monday »…) ; absent : tous les jours.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DayOfWeek>? Days { get; init; }
+}
 
 /// <summary>Pourquoi une personne reçoit cette signature : affectation retenue, prioritaires écartées, moins prioritaires sans effet.</summary>
 public sealed record SignatureExplanation(
@@ -268,7 +273,10 @@ public static partial class ServerApp
             SignatureRule rule = byId.TryGetValue(step.RuleId, out SignatureRule? r) ? r : new SignatureRule { Id = step.RuleId };
             string? templateName = rule.TemplateId is not null && templates.TryGetValue(rule.TemplateId, out SignatureTemplate? t) ? Label(t) : rule.TemplateId;
             return new ExplainedRule(rule.Id, RuleName(rule), step.Position, rule.Target.Kind.ToString(), rule.Target.Value, rule.Action.ToString(),
-                rule.Action == RuleAction.ApplyTemplate ? rule.TemplateId : null, rule.Action == RuleAction.ApplyTemplate ? templateName : null, rule.ValidFrom, rule.ValidUntil);
+                rule.Action == RuleAction.ApplyTemplate ? rule.TemplateId : null, rule.Action == RuleAction.ApplyTemplate ? templateName : null, rule.ValidFrom, rule.ValidUntil)
+            {
+                Days = rule.HasDays ? [.. rule.Days!] : null,
+            };
         }
 
         RuleTraceStep? applied = trace.FirstOrDefault(s => s.Status == RuleTraceStatus.Applied);

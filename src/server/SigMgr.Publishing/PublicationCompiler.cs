@@ -363,7 +363,16 @@ public static class PublicationCompiler
                 var knownVariants = new HashSet<string>(variants.Keys, StringComparer.Ordinal);
                 var knownKeys = new HashSet<(string, string)>(variantByPersonAndTemplate.Keys);
                 var ids = new SortedSet<string>(StringComparer.Ordinal);
-                foreach (SignatureRule rule in choosable.Where(r => RulesEngine.Concerns(r, person)))
+                // Seulement les vraies appartenances multiples (plusieurs services selon le jour) : les campagnes datées
+                // s'appliquent toutes seules, et « tout le personnel » ne compte pas quand la personne ou un de ses
+                // groupes a sa propre signature.
+                List<SignatureRule> concerned = [.. choosable.Where(r => !r.IsTemporary && RulesEngine.Concerns(r, person))];
+                if (concerned.Any(r => RulesEngine.Reach(r, person) is { Level: not MatchLevel.Everyone }))
+                {
+                    concerned.RemoveAll(r => RulesEngine.Reach(r, person) is { Level: MatchLevel.Everyone });
+                }
+
+                foreach (SignatureRule rule in concerned)
                 {
                     var option = new RuleDecision(rule.Id, RuleAction.ApplyTemplate, rule.TemplateId, rule.Lock)
                     {

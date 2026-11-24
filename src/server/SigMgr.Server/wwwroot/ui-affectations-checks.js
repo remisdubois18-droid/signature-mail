@@ -109,10 +109,14 @@ export function gapView(c, rule, { dateLabel, signature, savedId, date } = {}) {
 // ---------- avertissement : des personnes ont déjà une autre signature ----------
 
 // Au moment de choisir les destinataires : qui passera de sa signature actuelle à celle-ci, qui gardera une signature
-// plus précise (et pourquoi), qui est aussi dans un autre groupe qui a sa signature (choix dans « À décider »).
-// c : couverture de la saisie (/api/rules/coverage) ; diff : comparaison avant / après (/api/rules/compare).
-export function overlapView(c, diff, rule, { signature, editing = false } = {}) {
+// plus précise (et pourquoi), qui est aussi dans un autre groupe qui a sa signature : la question est posée tout de suite
+// (« les faire passer à cette signature ? »), sinon elle reste dans « À décider ».
+// c : couverture de la saisie (/api/rules/coverage) ; diff : comparaison avant / après (/api/rules/compare) ;
+// tie : égalité retenue par le formulaire { count, personIds:Set, others:[{ id, name, signature }] } ; tieChoice :
+// « mine » (elles passent à cette signature), « theirs » (elles gardent l'autre), null ; onTie(choix).
+export function overlapView(c, diff, rule, { signature, editing = false, tie = null, tieChoice = null, onTie } = {}) {
   if (!c || c.error || rule.enabled === false) return '';
+  const tiedIds = tie ? tie.personIds : new Set();
   const mine = rule.action === 'NoSignature' ? 'aucune signature' : rule.action === 'KeepPersonal' ? 'leur propre signature' : '« ' + signature + ' »';
   const items = [];
   // 1. Personnes qui reçoivent aujourd'hui une autre signature et passeront à celle-ci.
@@ -120,6 +124,7 @@ export function overlapView(c, diff, rule, { signature, editing = false } = {}) 
     const groups = new Map();
     for (const p of diff.people || []) {
       if (p.after && p.after.signature === p.before.signature) continue;
+      if (tiedIds.has(p.id)) continue;
       const key = p.before.signature;
       groups.set(key, (groups.get(key) || 0) + 1);
     }
@@ -136,11 +141,11 @@ export function overlapView(c, diff, rule, { signature, editing = false } = {}) 
   if (c.active) {
     const keep = new Map();
     for (const s of c.shadowed || []) {
-      if (!s.decidedBy) continue;
+      if (!s.decidedBy || tiedIds.has(s.person.id)) continue;
       const key = (s.decidedBySignature || '') + '\u0001' + (s.reason || '');
       keep.set(key, (keep.get(key) || 0) + 1);
     }
-    const total = c.shadowedCount || 0;
+    const total = (c.shadowedCount || 0) - (c.shadowed || []).filter((s) => tiedIds.has(s.person.id)).length;
     let counted = 0;
     for (const [key, n] of keep) {
       counted += n;
@@ -151,12 +156,18 @@ export function overlapView(c, diff, rule, { signature, editing = false } = {}) 
     }
     if (total > counted) items.push(h('li', { class: 'muted small-text', text: '… et ' + (total - counted) + ' autres personnes gardent une autre signature.' }));
   }
-  // 3. Égalité entre deux groupes : à décider après l'enregistrement.
-  if (c.tiedCount) {
-    const others = [...new Set((c.tied || []).map((t) => t.otherSignature ? '« ' + t.otherSignature + ' »' : null).filter(Boolean))];
-    items.push(h('li', { class: 'overlap-tied' }, h('strong', { text: plural(c.tiedCount, 'personne est', 'personnes sont') + ' aussi dans un autre groupe' }),
-      others.length ? ' qui reçoit ' + others.slice(0, 2).join(' ou ') : ' qui a sa propre signature',
-      ' : après l\'enregistrement, vous choisirez laquelle ' + (c.tiedCount > 1 ? 'elles reçoivent' : 'elle reçoit') + ' dans « À décider ».'));
+  // 3. Égalité entre deux groupes : la question est posée tout de suite.
+  if (tie && tie.count) {
+    const theirs = [...new Set(tie.others.map((o) => '« ' + o.signature + ' »'))].join(' ou ');
+    const radio = (value, label) => h('label', { class: 'uc-choice' + (tieChoice === value ? ' selected' : '') },
+      h('input', { type: 'radio', name: 'rule-tie', value, id: 'rule-tie-' + value, checked: tieChoice === value, onchange: () => onTie && onTie(value) }),
+      h('span', { text: label }));
+    items.push(h('li', { class: 'overlap-tied' },
+      h('p', {}, h('strong', { text: plural(tie.count, 'personne est', 'personnes sont') + ' aussi dans un groupe' }), ' qui reçoit ' + theirs + '. ' + (tie.count > 1 ? 'Elles reçoivent :' : 'Elle reçoit :')),
+      h('div', { class: 'uc-choice-row', role: 'radiogroup', 'aria-label': 'Quelle signature pour ces personnes ?' },
+        radio('mine', mine.charAt(0).toUpperCase() + mine.slice(1) + ' : les faire passer à celle-ci'),
+        radio('theirs', theirs + ' : elles la gardent')),
+      tieChoice ? null : h('p', { class: 'small-text muted', text: 'Sans réponse, la question restera dans « À décider » après l\'enregistrement.' })));
   }
   if (!items.length) return '';
   return h('div', { class: 'warning-box stack overlap-box', id: 'rule-overlap-box', role: 'status' },

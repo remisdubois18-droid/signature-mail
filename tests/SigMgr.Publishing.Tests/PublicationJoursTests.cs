@@ -162,10 +162,11 @@ public sealed class PublicationJoursTests
         IReadOnlyList<string> choices = camille.Alternatives!;
         Assert.Equal(camille.VariantId, choices[0]); // la variante de base d'abord
         Assert.Equal(choices.Skip(1).Order(StringComparer.Ordinal), choices.Skip(1));
-        Assert.Equal(3, choices.Count); // culture, sport et la signature de tout le personnel ; pas la campagne terminée
+        // Culture et sport : ni la signature de tout le personnel (un service a sa propre signature), ni la campagne terminée.
+        Assert.Equal(2, choices.Count);
         Dictionary<string, PublishedVariant> variants = result.Variants.ToDictionary(v => v.Id);
         Assert.All(choices, id => Assert.True(variants.ContainsKey(id)));
-        Assert.Equal(["Mairie", "Pôle Culture", "Pôle Sport"], choices.Select(id => variants[id].Name!).Order(StringComparer.Ordinal));
+        Assert.Equal(["Pôle Culture", "Pôle Sport"], choices.Select(id => variants[id].Name!).Order(StringComparer.Ordinal));
         Assert.All(result.Variants, v => Assert.False(string.IsNullOrEmpty(v.Name)));
 
         // Compte « sans signature » : jamais de choix ; une seule signature possible : pas de choix non plus.

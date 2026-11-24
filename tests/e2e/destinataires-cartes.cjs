@@ -114,13 +114,19 @@ const fail = (message) => { throw new Error(message); };
     await page.waitForSelector('#target-search-list:not([hidden]) >> text=Groupe Conservatoire');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#rule-overlap-box');
+    // Le groupe a déjà « Conservatoire » : la question est posée tout de suite (pas de liste à ranger).
+    await page.waitForSelector('#rule-overlap-box >> text=32 personnes sont aussi dans un groupe');
+    if (!(await page.innerText('#rule-overlap-box')).includes('« Conservatoire »')) fail('L\'avertissement doit nommer la signature actuelle');
+    await page.check('#rule-tie-mine');
+    await page.waitForSelector('#check-applied strong:text-is("32")');
     const overlap = await page.innerText('#rule-overlap-box');
-    if (!/32 personnes reçoivent déjà « Conservatoire »/.test(overlap)) fail('Avertissement attendu (32 personnes passent de « Conservatoire » à « Pôle Culture ») : ' + overlap);
-    if (!overlap.includes('« Pôle Culture » à la place')) fail('L\'avertissement doit dire ce qu\'elles recevront : ' + overlap);
+    if (!overlap.includes('les faire passer à celle-ci')) fail('Choix attendu : ' + overlap);
     await page.screenshot({ path: shots + '/destinataires-cartes-3-avertissement.png', fullPage: true });
-    await page.click('a:has-text("Annuler")');
-    const leave = page.locator('button:has-text("Quitter sans enregistrer")');
-    if (await leave.count()) await leave.first().click();
+    await page.click('#rule-save');
+    await page.waitForSelector('#rules-done');
+    if (await page.locator('#rules-conflicts').count()) fail('Question déjà réglée dans le formulaire : rien à décider');
+    const prof = await call('GET', '/api/rules/explain?address=prof01@exemple.fr');
+    if (prof.templateId !== culture) fail('Le Conservatoire doit passer à « Pôle Culture » : ' + prof.summary);
     await context.close();
   } finally {
     await browser.close();

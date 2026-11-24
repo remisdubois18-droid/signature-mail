@@ -129,7 +129,7 @@ public sealed class ADeciderApiTests
         Assert.Equal("Équipe commerciale", tie["other"]!.GetValue<string>());
         Assert.Equal("Équipe commerciale", tie["otherSignature"]!.GetValue<string>());
         Assert.False(tie["winsNow"]!.GetValue<bool>());
-        Assert.Contains("à décider", conserv["shadowed"]![0]!["reason"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("À décider", conserv["shadowed"]![0]!["reason"]!.GetValue<string>(), StringComparison.Ordinal);
         Assert.True(coverage.Single(c => c!["index"]!.GetValue<int>() == 1)!["tied"]![0]!["winsNow"]!.GetValue<bool>());
 
         // Explication : l'égalité est dite simplement.

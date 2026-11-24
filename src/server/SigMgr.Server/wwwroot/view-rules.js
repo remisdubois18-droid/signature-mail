@@ -84,6 +84,10 @@ async function renderList(main, params) {
     if (rule.enabled === false) return h('span', { class: 'sig-card-count muted small-text', text: 'concernerait ' + plural(s.population, 'personne', 'personnes') });
     const ref = s.referenceDate;
     const when = s.state === 'upcoming' ? 'pendant les dates' : s.state === 'ended' ? 'au dernier jour' : ruleDays(rule).length ? daysText(rule.days) : null;
+    if (!s.applied) {
+      return h('span', { class: 'sig-card-count muted small-text', 'data-count': '0', title: 'Aujourd\'hui, une signature plus précise passe avant pour les personnes concernées (ou personne n\'est concerné).' },
+        rule.action === 'NoSignature' ? 'aucun compte aujourd\'hui' : 'personne aujourd\'hui', when ? h('span', { class: 'assign-when', text: when }) : null);
+    }
     return contextLink({
       href: '#/result/rule:' + encodeURIComponent(rule.id) + (ref !== today ? '?date=' + ref : ''), text: peopleText(s.applied, rule), className: 'sig-card-count assign-who',
       attrs: { 'data-count': String(s.applied), title: 'Voir ces personnes et leur signature' },
@@ -187,7 +191,7 @@ async function renderList(main, params) {
     const option = (winner, loser) => h('button', {
       type: 'button', class: 'decide-choice' + (c.winner === winner.id ? ' current' : ''), 'data-rule-id': winner.id,
       onclick: () => choose(winner, loser),
-    }, h('strong', { text: '« ' + winner.signature + ' »' }), h('span', { class: 'small-text muted block', text: winner.name }),
+    }, h('strong', { text: '« ' + winner.signature + ' »' }), winner.name && winner.name !== winner.signature ? h('span', { class: 'small-text muted block', text: winner.name }) : null,
     c.winner === winner.id ? h('span', { class: 'small-text block decide-now', text: 'pour l\'instant' }) : null);
     const people = c.people || [];
     return h('li', { class: 'decide-item' },
@@ -499,6 +503,18 @@ async function renderForm(main, params) {
   let nameTouched = Boolean(original || copyOf);
   let periodValid = true;
   let daysValid = true;
+  // Égalité avec un autre groupe (mêmes personnes, chacun sa signature) : retenue pour poser la question tant qu'on la voit.
+  let tie = null;
+  let tieChoice = null;
+  const setTie = (value) => {
+    tieChoice = value;
+    const ids = tie ? tie.others.map((o) => o.id) : [];
+    const kept = (draft.winsOver || []).filter((id) => !ids.includes(id));
+    draft.winsOver = value === 'mine' ? [...kept, ...ids] : kept;
+    if (!draft.winsOver.length) delete draft.winsOver;
+    if (value === null) tie = null;
+    if (ready) changed();
+  };
   let snapshot = '';
   let ready = false;
   const takeSnapshot = () => JSON.stringify({ draft, position });
@@ -558,7 +574,7 @@ async function renderForm(main, params) {
     audience = audiencePicker({
       value: { target: draft.target, alsoTargets: draft.alsoTargets, exclusions: draft.exclusions },
       idPrefix: 'target',
-      onChange: (v) => { draft.target = v.target; draft.alsoTargets = v.alsoTargets; draft.exclusions = v.exclusions; if (ready) changed(); },
+      onChange: (v) => { draft.target = v.target; draft.alsoTargets = v.alsoTargets; draft.exclusions = v.exclusions; if (tieChoice) setTie(null); if (ready) changed(); },
     });
     audienceBox.replaceChildren(audience);
     // Nouvelle ligne : on part sur « Un ou plusieurs groupes », le cas le plus fréquent (rien n'est encore choisi).
@@ -719,7 +735,15 @@ async function renderForm(main, params) {
     const before = liveSignatureRules();
     const [c, diff] = await Promise.all([coverageFor(list, position, ref.date), showChanges ? compareRules(before, list) : null]);
     if (token !== verifyToken) return;
-    overlapBox.replaceChildren(overlapView(c, diff, draft, { signature: templateName(draft.templateId), editing: Boolean(original && !original.draft) }));
+    if (!c.error && c.tiedCount && !tieChoice) {
+      const rules = list.filter((r) => !isAddition(r));
+      const others = new Map();
+      for (const t of c.tied || []) { const other = rules[t.otherIndex]; if (other && other.id) others.set(other.id, { id: other.id, name: t.other, signature: t.otherSignature }); }
+      tie = others.size ? { count: c.tiedCount, personIds: new Set((c.tied || []).map((t) => t.person.id)), others: [...others.values()] } : null;
+    } else if (!c.error && !c.tiedCount && !tieChoice) {
+      tie = null;
+    }
+    overlapBox.replaceChildren(overlapView(c, diff, draft, { signature: templateName(draft.templateId), editing: Boolean(original && !original.draft), tie, tieChoice, onTie: setTie }));
     coverageBox.replaceChildren(gapView(c, draft, { dateLabel: ref.label, signature: templateName(draft.templateId), savedId: original && !original.draft && !dirty() ? original.id : null, date: ref.date }));
     changesBox.replaceChildren(showChanges ? changesView(diff, {
       fold: true,
@@ -806,6 +830,10 @@ async function renderForm(main, params) {
       return { ok: false, message: 'Non enregistré : ' + message + '. Votre saisie est conservée.' };
     }
     const saved = r.data.rule;
+    // « Elles gardent l'autre signature » : l'autre passe avant celle-ci pour ces personnes (choix noté comme « À décider »).
+    if (tieChoice === 'theirs' && tie) {
+      for (const other of tie.others) await ruleAction({ id: other.id }, 'prioriser', { over: saved.id });
+    }
     snapshot = takeSnapshot();
     delete document.body.dataset.unsaved;
     original = saved;

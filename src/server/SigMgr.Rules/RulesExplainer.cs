@@ -329,8 +329,8 @@ public static class RulesExplainer
         }
 
         return winner.Level == MatchLevel.Everyone
-            ? "tous deux visent tout le personnel : le premier de la liste l'emporte"
-            : "à décider : en attendant, le premier de la liste l'emporte";
+            ? "toutes deux pour tout le personnel"
+            : "à égalité : à choisir dans « À décider »";
     }
 
     /// <summary>Pourquoi une règle est ignorée ce jour-là : brouillon, arrêtée, hors de ses dates, pas ce jour de la semaine.</summary>

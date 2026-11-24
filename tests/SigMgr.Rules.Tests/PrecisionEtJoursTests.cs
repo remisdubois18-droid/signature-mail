@@ -187,7 +187,7 @@ public class PrecisionEtJoursTests
         RuleTraceStep tied = RulesExplainer.Explain(rules, Chloe, Monday).Single(s => s.RuleId == "ventes");
         Assert.Equal(RuleTraceStatus.NotReached, tied.Status);
         Assert.True(tied.Undecided);
-        Assert.Equal("à décider : en attendant, le premier de la liste l'emporte", tied.Reason);
+        Assert.Equal("à égalité : à choisir dans « À décider »", tied.Reason);
         TiedPerson tie = Assert.Single(RulesExplainer.Coverage(rules, [Alice, Bruno, Chloe], Monday).Single(c => c.RuleId == "ventes").Tied);
         Assert.Equal(new TiedPerson("u-chloe", "direction", WinsNow: false), tie);
 
