@@ -72,13 +72,6 @@
 .menu-item:hover, .menu-item:focus-visible { background: var(--surface-hover); }
 .menu-item.danger { color: var(--danger); }
 
-/* Mode « Changer l'ordre » : consigne, puis bilan nominatif avant d'enregistrer. */
-.order-panel { border-left: 4px solid var(--accent); margin-bottom: 12px; }
-.order-panel.pending { border-left-color: var(--warning); }
-.order-panel h2 { font-size: 16px; margin: 0; }
-.order-panel p { margin-bottom: 0; }
-.order-panel:focus { outline: none; }
-
 /* ---------- formulaire « Choisir qui reçoit une signature » ---------- */
 .form-state { margin: 4px 0 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .rule-form-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 18px; align-items: start; }
@@ -167,3 +160,87 @@
   .assign-list.ordering .assign-rank { display: none; }
   .assign-who-cell, .assign-actions, .assign-list.ordering .assign-who-cell, .assign-list.ordering .assign-actions { grid-column: 2; grid-row: auto; text-align: left; justify-content: flex-start; }
 }
+
+
+/* ---------- cartes : une signature = une carte (miniature, qui la reçoit, quand) ---------- */
+.dest-screen { --kind-signature: #1d5fb0; --kind-campaign: #c2410c; --kind-personal: #0f766e; --kind-none: #6b7686; --kind-banner: #7c3aed; }
+.sig-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.sig-card { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 18px; background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--kind-signature); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px; }
+.sig-card.kind-campaign { border-left-color: var(--kind-campaign); }
+.sig-card.kind-personal { border-left-color: var(--kind-personal); }
+.sig-card.kind-none { border-left-color: var(--kind-none); }
+.sig-card.kind-banner { border-left-color: var(--kind-banner); }
+.sig-card.recent { box-shadow: 0 0 0 3px var(--accent-ring); }
+.sig-card.state-arretee, .sig-card.state-terminee { background: var(--surface-2); opacity: 0.85; }
+.sig-card-thumb { border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff; height: 128px; overflow: hidden; position: relative; align-self: start; }
+.sig-card-thumb iframe { border: 0; width: 330px; height: 176px; transform: scale(0.72); transform-origin: 0 0; pointer-events: none; }
+.sig-card-thumb-empty { display: flex; align-items: center; justify-content: center; text-align: center; padding: 8px; font-size: 12.5px; color: var(--muted); background: var(--surface-2); }
+.sig-card-body { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.sig-card-head { display: flex; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; align-items: flex-start; }
+.sig-card-title { margin: 0; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.sig-card-name { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.sig-card-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; text-align: right; }
+.sig-card-count { font-size: 14px; font-weight: 600; }
+.sig-card-count .assign-when { display: block; font-weight: 400; font-size: 12px; }
+.sig-card-facts { margin: 0; display: grid; gap: 6px; }
+.sig-card-facts > div { display: grid; grid-template-columns: 6.6em minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.sig-card-facts dt { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.sig-card-facts dd { margin: 0; font-size: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border-strong); border-radius: 999px; padding: 2px 10px; font-size: 13px; background: var(--surface); overflow-wrap: anywhere; }
+.chip-mark { font-size: 10px; color: var(--accent); }
+.chip-person .chip-mark { color: var(--kind-campaign); }
+.chip-all { background: var(--accent-soft); border-color: transparent; color: var(--accent-strong); font-weight: 600; }
+.chip-except { text-decoration: line-through; color: var(--muted); background: var(--surface-2); }
+.chip-except .chip-mark { color: var(--muted); }
+.sig-card-note { margin: 0; }
+.sig-card-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: auto; }
+.sig-card-actions .more-menu { margin-left: auto; }
+@media (max-width: 760px) { .sig-card { grid-template-columns: minmax(0, 1fr); } .sig-card-thumb { height: 104px; } }
+
+/* ---------- « À décider » ---------- */
+.decide-box { border-left: 4px solid var(--warning); background: var(--warning-soft); }
+.decide-box h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; color: var(--warning); }
+.decide-box > p { margin: 0; }
+.decide-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.decide-item { background: var(--surface); border: 1px solid var(--warning-border); border-radius: var(--radius-sm); padding: 12px 14px; }
+.decide-item p { margin: 0 0 6px; }
+.decide-choices { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; }
+.decide-choice { display: block; text-align: left; min-width: 200px; padding: 10px 14px; border: 2px solid var(--border-strong); background: var(--surface); border-radius: var(--radius-sm); }
+.decide-choice:hover { border-color: var(--accent); }
+.decide-choice.current { border-color: var(--accent); background: var(--accent-soft); }
+.decide-now { color: var(--accent-strong); font-weight: 600; }
+
+/* ---------- frise : trois mois ---------- */
+.schedule { padding: 14px 16px 10px; }
+.schedule-grid { position: relative; }
+.schedule-head, .schedule-row, .schedule-overlay { display: grid; grid-template-columns: minmax(120px, 24%) minmax(0, 1fr); gap: 10px; align-items: center; }
+.schedule-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.schedule-label { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-track { position: relative; height: 24px; }
+.schedule-months { height: 22px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+.schedule-month { position: absolute; top: 0; font-size: 12.5px; font-weight: 600; color: var(--muted); padding-left: 6px; border-left: 1px solid var(--border); height: 22px; }
+.schedule-bar { position: absolute; top: 2px; height: 20px; border-radius: 5px; background: var(--kind-signature); color: #fff; font-size: 12px; display: flex; align-items: center; padding: 0 8px; overflow: hidden; white-space: nowrap; min-width: 6px; }
+.schedule-bar.kind-campaign { background: var(--kind-campaign); }
+.schedule-bar.kind-personal { background: var(--kind-personal); }
+.schedule-bar.kind-none { background: var(--kind-none); }
+.schedule-bar.kind-banner { background: var(--kind-banner); }
+.schedule-bar.bar-days { background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0 6px, transparent 6px 12px); }
+.schedule-bar-text { overflow: hidden; text-overflow: ellipsis; }
+.schedule-later { position: absolute; right: 0; top: 4px; }
+.schedule-overlay { position: absolute; inset: 0; pointer-events: none; }
+.schedule-overlay .schedule-track { height: 100%; }
+.schedule-today { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--danger); }
+.schedule-legend { margin: 8px 0 0; }
+@media (max-width: 640px) { .schedule-head, .schedule-row, .schedule-overlay { grid-template-columns: 90px minmax(0, 1fr); } }
+
+/* ---------- formulaire : jours de la semaine, avertissement ---------- */
+.days-block { margin-top: 12px; }
+.days-block .small-title { margin: 0; }
+.weekdays-picker > * + * { margin-top: 10px; }
+.day-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.day-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 6px 10px; cursor: pointer; font-weight: 600; background: var(--surface); }
+.day-chip.checked { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.day-chip input { margin: 0; }
+.overlap-box p { margin: 0; }
+.overlap-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }

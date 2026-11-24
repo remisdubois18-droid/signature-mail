@@ -262,12 +262,12 @@ export async function renderResult(main, arg, params) {
 
 // Texte de chaque étape, dans les mots de l'écran (les textes de la console parlent encore d'« affectation »).
 const STEP_TEXT = {
-  Applied: () => 'Décide : c\'est la première ligne de la liste qui la concerne.',
+  Applied: (s) => 'Décide : c\'est la plus précise pour elle' + (s.reason ? ' (' + s.reason + ')' : '') + '.',
   Excluded: () => 'La concerne, mais elle en est exclue (exception).',
   NotTargeted: () => 'Ne la concerne pas.',
-  NotReached: () => 'Sans effet : une ligne plus haut a déjà décidé.',
+  NotReached: (s) => 'Sans effet : une signature plus précise passe avant' + (s.reason ? ' (' + s.reason + ')' : '') + '.',
   Disabled: () => 'Arrêtée : ignorée.',
-  OutsidePeriod: () => 'Hors de sa période à cette date.',
+  OutsidePeriod: () => 'Pas à cette date (hors de ses dates ou de ses jours).',
   Draft: () => 'Brouillon : pas pris en compte.',
 };
 const ADDITION_TEXT = {
@@ -292,10 +292,10 @@ function explanation(data) {
   const applied = additions.filter((a) => a.status === 'Applied').map((a) => '« ' + a.banner + ' »');
   let summary;
   if (data.person && data.person.enabled === false) summary = name + ' est désactivé(e) dans Personnes et services : aucune signature.';
-  else if (!data.ruleId) summary = 'Aucune ligne de la liste ne concerne ' + name + ' à cette date : ajoutez une ligne « tout le personnel ».';
+  else if (!data.ruleId) summary = 'Aucune signature ne concerne ' + name + ' à cette date : donnez une signature à « tout le personnel ».';
   else {
     const reason = data.reason ? ' (' + data.reason + ')' : '';
-    const line = 'la ligne « ' + data.ruleName + ' », ' + (rank > 1 ? rank + 'e de la liste, est la première qui la concerne' : 'en haut de la liste, la concerne') + reason + '.';
+    const line = 'choix « ' + data.ruleName + ' »' + reason + (rank > 1 ? ', plus précis pour elle que les autres' : '') + '.';
     summary = data.personal ? name + ' garde sa propre signature, écrite dans Outlook : ' + line
       : !data.templateId ? name + ' ne reçoit aucune signature : ' + line
         : name + ' reçoit la signature « ' + data.signature + ' » : ' + line;
@@ -308,16 +308,16 @@ function explanation(data) {
     h('summary', { text: 'Pourquoi cette signature ?' }),
     h('p', { class: 'why-summary', text: capital(summary) }),
     links.length ? h('p', { class: 'why-links small-text' }, links.map((l, i) => [i ? ' · ' : '', l]).flat()) : null,
-    h('p', { class: 'small-text muted', text: 'Signature de chacun, lue de haut en bas :' }),
+    h('p', { class: 'small-text muted', text: 'Les signatures qui la concernent, de la plus précise à la moins précise :' }),
     h('ol', { class: 'why-steps' }, steps.map((s, i) => h('li', { class: 'why-step ' + (statusClass[s.status] || 'skipped') },
       contextLink({ href: '#/rules?regle=' + encodeURIComponent(s.ruleId), text: (i + 1) + '. « ' + s.ruleName + ' »', className: 'why-rule' }),
       h('span', { class: 'muted small-text', text: ' — ' + s.signature }),
-      h('div', { class: 'small-text', text: (STEP_TEXT[s.status] || (() => s.text))() })))),
+      h('div', { class: 'small-text', text: (STEP_TEXT[s.status] || (() => s.text))(s) })))),
     additions.length ? [h('p', { class: 'small-text muted', text: 'Bannières :' }),
       h('ul', { class: 'why-steps why-additions' }, additions.map((a) => h('li', { class: 'why-step ' + (statusClass[a.status] || 'skipped') },
         contextLink({ href: '#/campagne/' + encodeURIComponent(a.ruleId), text: '« ' + a.banner + ' »', className: 'why-rule' }),
         h('div', { class: 'small-text', text: ADDITION_TEXT[a.status] || a.text }))))] : null,
-    h('p', { class: 'muted small-text' }, 'Pour changer l\'ordre ou ajouter une exception : ', contextLink({ href: '#/rules', text: 'Destinataires et périodes' }), '.'));
+    h('p', { class: 'muted small-text' }, 'Pour nommer cette personne dans une autre signature ou ajouter une exception : ', contextLink({ href: '#/rules', text: 'Destinataires et périodes' }), '.'));
   why.addEventListener('toggle', () => { whyOpen = why.open; });
   return why;
 }

@@ -1,5 +1,5 @@
 // Écrans « Destinataires et périodes » : vérifications calculées par la console sur la saisie (rien n'est enregistré).
-// - qui est inclus, exclu (exceptions), couvert par une ligne placée plus haut — /api/rules/coverage ;
+// - qui est inclus, exclu (exceptions), qui reçoit une signature plus précise ou est à égalité — /api/rules/coverage ;
 // - personnes qui changent de signature — /api/rules/compare ;
 // - qui reçoit quoi à quelques dates (avant, premier jour, après) — /api/rules/timeline.
 // Ces calculs portent sur la « signature de chacun » (les bannières ont leur propre bilan, /api/ajouts/bilan).
@@ -40,7 +40,7 @@ export function foldList(items, render, { className = 'check-list', more = 'Affi
   return h('div', {}, list, toggle);
 }
 
-// ---------- inclus, exclus, couverts par une ligne plus haut ----------
+// ---------- inclus, exclus, signature plus précise ----------
 
 export async function coverageFor(rules, index, date, limit = 300) {
   const r = await api('POST', '/api/rules/coverage', { rules: renumbered(rules), date, limit });
@@ -73,19 +73,19 @@ export function gapView(c, rule, { dateLabel, signature, savedId, date } = {}) {
   // Personne ne la reçoit parce qu'une même ligne, plus haut, décide pour tous : le dire en clair, avec le remède.
   const deciders = [...new Set(c.shadowed.map((s) => s.decidedBy).filter(Boolean))];
   if (applied === 0 && shadowed > 0 && deciders.length === 1 && rule.enabled !== false && c.active) {
-    parts.push(h('p', { class: 'warning-box', id: 'check-shadowed-all' }, 'Personne ne la recevra : la ligne « ' + deciders[0] + ' », placée plus haut dans la liste, décide déjà pour ces personnes. Placez cette ligne plus haut (« Plus d\'options », place dans la liste).'));
+    parts.push(h('p', { class: 'warning-box', id: 'check-shadowed-all' }, 'Personne ne la recevra : « ' + deciders[0] + ' » est plus précise pour ces personnes et passe avant. Pour la leur donner quand même, nommez ces personnes ici, ou ajoutez-les en exception dans « ' + deciders[0] + ' ».'));
   }
   if (gap > 0 && rule.enabled !== false && c.active) {
     const reasons = [
       ...c.excluded.map((p) => ({ p, why: 'exclu(e) par une exception' + kindHint(p), kind: 'excluded' })),
-      ...c.shadowed.map((s) => ({ p: s.person, why: s.decidedBy ? (s.decidedBySignature === 'Signature personnelle' ? 'garde sa propre signature' : s.decidedBySignature === 'Aucune signature' ? 'n\'a aucune signature' : 'reçoit « ' + s.decidedBySignature + ' »') + ' : la ligne « ' + s.decidedBy + ' », plus haut dans la liste, décide pour elle' : 'aucune ligne ne la concerne', kind: 'shadowed' })),
+      ...c.shadowed.map((s) => ({ p: s.person, why: s.decidedBy ? (s.decidedBySignature === 'Signature personnelle' ? 'garde sa propre signature' : s.decidedBySignature === 'Aucune signature' ? 'n\'a aucune signature' : 'reçoit « ' + s.decidedBySignature + ' »') + ' : « ' + s.decidedBy + ' » passe avant' + (s.reason ? ' (' + s.reason + ')' : '') : 'aucun choix ne la concerne', kind: 'shadowed' })),
       ...c.disabled.map((p) => ({ p, why: 'désactivé(e) dans Personnes et services' + kindHint(p), kind: 'disabled' })),
     ];
     const listed = reasons.length;
     const names = foldList(reasons, (r) => [personLink(r.p), h('span', { class: 'muted small-text gap-' + r.kind, text: ' — ' + r.why })], { more: 'Voir toutes ces personnes' });
     const more = gap > listed ? h('p', { class: 'muted small-text', text: '… et ' + (gap - listed) + ' autres (liste limitée).' }) : null;
     const head = h('strong', { text: plural(gap, 'personne ne la recevra pas', 'personnes ne la recevront pas') });
-    const detail = [excluded ? plural(excluded, 'exclue', 'exclues') + ' (exceptions)' : '', shadowed ? plural(shadowed, 'couverte', 'couvertes') + ' par une ligne plus haut' : '', disabled ? plural(disabled, 'désactivée', 'désactivées') : ''].filter(Boolean).join(', ');
+    const detail = [excluded ? plural(excluded, 'exclue', 'exclues') + ' (exceptions)' : '', shadowed ? plural(shadowed, 'reçoit', 'reçoivent') + ' une signature plus précise' : '', disabled ? plural(disabled, 'désactivée', 'désactivées') : ''].filter(Boolean).join(', ');
     parts.push(gap <= GAP_SHOWN
       ? h('div', { class: 'check-gap', id: 'check-gap' }, h('p', {}, head, ' :'), names, more)
       : h('div', { class: 'check-gap', id: 'check-gap' },
@@ -104,6 +104,64 @@ export function gapView(c, rule, { dateLabel, signature, savedId, date } = {}) {
       savedId ? contextLink({ href: '#/result/rule:' + encodeURIComponent(savedId) + (date && date !== isoToday() ? '?date=' + date : ''), text: 'Voir dans « Signature de chacun »' }) : null));
   }
   return h('div', { class: 'stack check-coverage' }, parts);
+}
+
+// ---------- avertissement : des personnes ont déjà une autre signature ----------
+
+// Au moment de choisir les destinataires : qui passera de sa signature actuelle à celle-ci, qui gardera une signature
+// plus précise (et pourquoi), qui est aussi dans un autre groupe qui a sa signature (choix dans « À décider »).
+// c : couverture de la saisie (/api/rules/coverage) ; diff : comparaison avant / après (/api/rules/compare).
+export function overlapView(c, diff, rule, { signature, editing = false } = {}) {
+  if (!c || c.error || rule.enabled === false) return '';
+  const mine = rule.action === 'NoSignature' ? 'aucune signature' : rule.action === 'KeepPersonal' ? 'leur propre signature' : '« ' + signature + ' »';
+  const items = [];
+  // 1. Personnes qui reçoivent aujourd'hui une autre signature et passeront à celle-ci.
+  if (diff && !diff.error && diff.count) {
+    const groups = new Map();
+    for (const p of diff.people || []) {
+      if (p.after && p.after.signature === p.before.signature) continue;
+      const key = p.before.signature;
+      groups.set(key, (groups.get(key) || 0) + 1);
+    }
+    const partial = diff.count > (diff.people || []).length;
+    for (const [before, n] of groups) {
+      const who = before === 'Aucune signature' ? plural(n, 'personne n\'a', 'personnes n\'ont') + ' aucune signature aujourd\'hui'
+        : before === 'Signature personnelle' ? plural(n, 'personne garde', 'personnes gardent') + ' aujourd\'hui sa propre signature'
+          : plural(n, 'personne reçoit', 'personnes reçoivent') + ' déjà « ' + before + ' »';
+      items.push(h('li', { class: 'overlap-switch' }, h('strong', { text: who }), ' : ' + (n > 1 ? 'elles recevront ' : 'elle recevra ') + mine + ' à la place.'));
+    }
+    if (partial) items.push(h('li', { class: 'muted small-text', text: '… et d\'autres (' + diff.count + ' personnes en tout changent de signature).' }));
+  }
+  // 2. Personnes visées qui garderont une signature plus précise.
+  if (c.active) {
+    const keep = new Map();
+    for (const s of c.shadowed || []) {
+      if (!s.decidedBy) continue;
+      const key = (s.decidedBySignature || '') + '\u0001' + (s.reason || '');
+      keep.set(key, (keep.get(key) || 0) + 1);
+    }
+    const total = c.shadowedCount || 0;
+    let counted = 0;
+    for (const [key, n] of keep) {
+      counted += n;
+      const [sig, reason] = key.split('\u0001');
+      const what = sig === 'Aucune signature' ? 'resteront sans signature' : sig === 'Signature personnelle' ? 'garderont leur propre signature' : 'garderont « ' + sig + ' »';
+      const whatOne = sig === 'Aucune signature' ? 'restera sans signature' : sig === 'Signature personnelle' ? 'gardera sa propre signature' : 'gardera « ' + sig + ' »';
+      items.push(h('li', { class: 'overlap-keep' }, h('strong', { text: plural(n, 'personne', 'personnes') }), ' ' + (n > 1 ? what : whatOne) + (reason ? ' (' + reason + ')' : ', plus précise pour elles') + '.'));
+    }
+    if (total > counted) items.push(h('li', { class: 'muted small-text', text: '… et ' + (total - counted) + ' autres personnes gardent une autre signature.' }));
+  }
+  // 3. Égalité entre deux groupes : à décider après l'enregistrement.
+  if (c.tiedCount) {
+    const others = [...new Set((c.tied || []).map((t) => t.otherSignature ? '« ' + t.otherSignature + ' »' : null).filter(Boolean))];
+    items.push(h('li', { class: 'overlap-tied' }, h('strong', { text: plural(c.tiedCount, 'personne est', 'personnes sont') + ' aussi dans un autre groupe' }),
+      others.length ? ' qui reçoit ' + others.slice(0, 2).join(' ou ') : ' qui a sa propre signature',
+      ' : après l\'enregistrement, vous choisirez laquelle ' + (c.tiedCount > 1 ? 'elles reçoivent' : 'elle reçoit') + ' dans « À décider ».'));
+  }
+  if (!items.length) return '';
+  return h('div', { class: 'warning-box stack overlap-box', id: 'rule-overlap-box', role: 'status' },
+    h('p', {}, h('strong', { text: editing ? 'Avec ces modifications, certaines personnes changent de signature :' : 'Certaines personnes ont déjà une autre signature :' })),
+    h('ul', { class: 'overlap-list' }, items));
 }
 
 // ---------- qui change de signature ----------

@@ -1,25 +1,27 @@
-// ---------- écran « Destinataires et périodes » (chantier R2 de la refonte, docs/chantiers/refonte-destinataires.md) ----------
-// Liste en trois rubriques, une phrase par ligne :
-//   « Signature de chacun » — lignes lues de haut en bas, la première qui concerne une personne décide (ordre) ;
-//   « Bannières et images ajoutées sous la signature » — elles s'empilent sous la signature de chacun ;
-//   « Brouillons » — gardés pour plus tard, jamais envoyés, repris là où on les a laissés (auteur et heure).
-// Formulaire « Choisir qui reçoit une signature » : signature (de l'organisation, personnelle, aucune), pour qui (un ou
-// plusieurs groupes ou personnes, exceptions), quand (dates incluses), vérification sur la saisie (inclus, exclus,
-// couverts par une ligne plus haut, avant / pendant / après), puis « Enregistrer pour plus tard » (brouillon) ou
+// ---------- écran « Destinataires et périodes » (refonte « qui reçoit quoi, d'un coup d'œil ») ----------
+// En haut : « À décider » (des personnes dans deux groupes qui ont chacun leur signature : on choisit laquelle, POST
+// /api/rules/{id}/action « prioriser »), puis une frise de trois mois (un trait par signature et bannière, aujourd'hui
+// marqué). Ensuite une carte par signature : miniature, qui la reçoit (groupes ●, personnes ◆), exceptions barrées,
+// quand (dates, jours de la semaine), nombre de personnes, « Changer qui la reçoit », « Changer les dates ». Pas d'ordre à
+// gérer : la plus précise l'emporte (personne nommée > groupe > tout le personnel ; pendant ses dates ou ses jours, une
+// campagne passe avant ; les comptes sans signature le restent) — calculé par la console. Bannières (elles s'empilent)
+// et brouillons à part.
+// Formulaire « Donner une signature à des personnes » : signature, pour qui (groupes, personnes, exceptions), quand
+// (dates incluses, jours de la semaine), vérification sur la saisie (qui a déjà une autre signature, qui garde une
+// signature plus précise, égalités à décider, avant / pendant / après), puis « Enregistrer pour plus tard » (brouillon) ou
 // « Enregistrer » (prête à envoyer). Enregistrer n'envoie jamais rien aux PC : l'envoi reste un geste explicite.
-// Une ligne est enregistrée seule (PUT /api/rules/{id}) ; l'ordre est enregistré avec la révision (PUT /api/rules?revision=,
-// refusé si un collègue a modifié entre-temps).
+// Une ligne est enregistrée seule (PUT /api/rules/{id}).
 import {
   state, h, api, icon, notify, issuesList, debounce, isoToday, loadAll, refreshStatus, publishNow, session,
-  setLeaveGuard, contextLink, goWithReturn, choiceDialog, emptyState, pageHeader, helpTip, previewFrame,
+  setLeaveGuard, contextLink, goWithReturn, choiceDialog, emptyState, pageHeader, helpTip, previewFrame, showAssets, personName,
 } from './core.js';
 import {
   ruleSentence, ruleState, stateBadge, stampText, audiencePicker, periodPicker, templateName, ruleLabel, plural,
-  targetsOf, dayTextAuto, personalExampleHtml,
+  targetsOf, dayTextAuto, dayText, longDayText, addDays, personalExampleHtml, ruleDays, daysText, ruleWhenText, weekdaysPicker, templateOf, removesImages, personByKey,
 } from './ui-commun.js';
 import { autoName, isAddition, bannerTemplateIds, editHref, isCampaign } from './ui-affectations-text.js';
-import { renumbered, asLive, coverageFor, gapView, compareRules, changesView, timelineFor, timelineView, checkDates } from './ui-affectations-checks.js';
-import { liveSignatureRules, stopRule, resumeRule, deleteRule, duplicateRule, NEXT_SEND } from './ui-affectations-actions.js';
+import { renumbered, asLive, coverageFor, gapView, overlapView, compareRules, changesView, timelineFor, timelineView, checkDates } from './ui-affectations-checks.js';
+import { liveSignatureRules, stopRule, resumeRule, deleteRule, duplicateRule, ruleAction, NEXT_SEND } from './ui-affectations-actions.js';
 
 const clone = (r) => JSON.parse(JSON.stringify(r));
 const byPriority = (a, b) => (a.priority - b.priority) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -55,296 +57,179 @@ function moreMenu(label, items) {
 async function renderList(main, params) {
   const today = isoToday();
   const recent = params.get('enregistree');
-  const [travauxRes, me] = await Promise.all([api('GET', '/api/travaux'), currentUserId()]);
+  const [travauxRes, me, conflictsRes, overviewRes] = await Promise.all([api('GET', '/api/travaux'), currentUserId(), api('GET', '/api/rules/conflicts'), api('GET', '/api/templates/overview')]);
+  // Miniatures des signatures et bannières (calculées par la console pour une personne exemple).
+  thumbs = new Map(overviewRes.ok && Array.isArray(overviewRes.data) ? overviewRes.data.map((t) => [t.id, t]) : []);
   const travaux = travauxRes.ok && travauxRes.data ? travauxRes.data : { drafts: [], campaigns: [] };
   // Nombre de personnes (premier jour utile) et type (bannière, image, signature) des campagnes et brouillons.
   const lines = new Map([...(travaux.drafts || []), ...(travaux.campaigns || [])].map((l) => [l.rule.id, l]));
   const sentState = (r) => ruleState(r, state.ruleStates[r.id], today);
+  const conflicts = conflictsRes.ok && conflictsRes.data && Array.isArray(conflictsRes.data.conflicts) ? conflictsRes.data.conflicts : [];
 
-  let saved = liveSignatureRules();
-  let order = saved.slice();
-  let summary = new Map(); // ligne (objet) → bilan
-  let impact = null;
-  let ordering = false;
-  let dragged = null;
+  const saved = liveSignatureRules();
+  let summary = new Map(); // id → bilan (nombre de personnes à la date de référence)
   const live = h('div', { class: 'sr-only', 'aria-live': 'polite', id: 'rules-live' });
-  const list = h('ol', { class: 'assign-list', id: 'assign-list', 'aria-label': 'Signature de chacun, de la première à la dernière ligne de la liste' });
-  const orderPanel = h('section', { class: 'card stack order-panel', id: 'order-panel', hidden: true, 'aria-labelledby': 'order-title', tabindex: '-1' });
   const issuesBox = h('div', { id: 'rules-issues' });
-  const orderButton = h('button', { type: 'button', id: 'order-mode', class: 'small', text: 'Changer l\'ordre', onclick: () => startOrdering() });
-  const pendingOrder = () => order.length !== saved.length || order.some((r, i) => r !== saved[i]);
-
-  setLeaveGuard(() => (pendingOrder() ? 'Le nouvel ordre de la liste « Signature de chacun » n\'est pas enregistré.' : null), { save: () => validateOrder() });
-
   const refresh = async () => { await loadAll(); await renderList(main, new URLSearchParams()); };
-
-  // ---------- mode « Changer l'ordre » (signature de chacun seulement) ----------
-
-  function startOrdering() { ordering = true; draw(); drawOrderPanel(); orderPanel.focus(); }
-
-  function stopOrdering() {
-    ordering = false; order = saved.slice(); impact = null;
-    draw(); drawOrderPanel(); refreshSummary(); orderButton.focus();
-  }
-
-  function move(from, to, focus) {
-    if (to < 0 || to >= order.length || from === to) return;
-    const [rule] = order.splice(from, 1);
-    order.splice(to, 0, rule);
-    draw();
-    live.textContent = '« ' + ruleLabel(rule) + ' » : ' + (to + 1) + 'e sur ' + order.length + '. Nouvel ordre non enregistré.';
-    const li = list.children[to];
-    if (li && focus) {
-      const wanted = focus === 'handle' ? li.querySelector('.drag-handle') : li.querySelector('.move-' + focus);
-      const target = wanted && !wanted.disabled ? wanted : li.querySelector('.drag-handle');
-      if (target) target.focus();
-    }
-    orderChanged();
-  }
-
-  const orderChanged = debounce(async () => {
-    refreshSummary();
-    impact = null;
-    drawOrderPanel();
-    if (!pendingOrder()) return;
-    const snapshot = order.slice();
-    const result = await compareRules(saved, order);
-    if (snapshot.some((r, i) => r !== order[i])) return;
-    impact = result;
-    drawOrderPanel();
-  }, 350);
-
-  function drawOrderPanel() {
-    const pending = pendingOrder();
-    orderPanel.hidden = !ordering;
-    orderPanel.classList.toggle('pending', pending);
-    orderButton.hidden = ordering || order.length < 2;
-    list.classList.toggle('ordering', ordering);
-    if (pending) document.body.dataset.unsaved = '1'; else delete document.body.dataset.unsaved;
-    if (!ordering) { orderPanel.replaceChildren(); return; }
-    if (!pending) {
-      orderPanel.replaceChildren(
-        h('h2', { id: 'order-title', text: 'Changer l\'ordre' }),
-        h('p', { class: 'small-text', text: 'Faites glisser ⠿ ou utilisez ↑ ↓. La ligne la plus haute qui concerne une personne décide de sa signature.' }),
-        h('div', { class: 'row' }, h('button', { type: 'button', id: 'order-done', text: 'Terminer', onclick: stopOrdering })));
-      return;
-    }
-    const validate = h('button', { type: 'button', class: 'primary', id: 'order-validate', text: 'Enregistrer le nouvel ordre', disabled: !impact || Boolean(impact.error) || undefined, onclick: () => validateOrder() });
-    orderPanel.replaceChildren(
-      h('h2', { id: 'order-title', text: 'Nouvel ordre, pas encore enregistré' }),
-      changesView(impact, { empty: 'Personne ne change de signature avec ce nouvel ordre.', title: (n) => plural(n, 'personne changera de signature', 'personnes changeront de signature') }),
-      h('p', { class: 'small-text muted', text: NEXT_SEND }),
-      h('div', { class: 'row' },
-        h('button', { type: 'button', text: 'Annuler', id: 'order-cancel', onclick: () => { stopOrdering(); live.textContent = 'Ordre d\'origine rétabli.'; } }),
-        validate));
-  }
-
-  // Nouvel ordre : la liste complète est renvoyée avec la révision lue (refusée si un collègue a enregistré entre-temps).
-  // Les bannières ne bougent pas ; un brouillon garde sa place devant la même ligne qu'avant.
-  async function validateOrder() {
-    const newPriority = new Map(order.map((r, i) => [r.id, (i + 1) * 10]));
-    const all = state.rules.map((r) => {
-      if (isAddition(r)) return r;
-      if (!r.draft) return { ...r, priority: newPriority.get(r.id) };
-      const next = saved.find((x) => byPriority(r, x) < 0);
-      return { ...r, priority: next ? newPriority.get(next.id) - 5 : (order.length + 1) * 10 };
-    });
-    const r = await api('PUT', '/api/rules?revision=' + encodeURIComponent(state.rulesRevision || ''), all);
-    if (r.status === 409) {
-      notify('Un collègue a modifié la liste entre-temps : elle vient d\'être actualisée. Refaites votre changement d\'ordre.', { kind: 'warning', timeout: 12000 });
-      ordering = false; order = saved.slice();
-      delete document.body.dataset.unsaved;
-      await refresh();
-      return { ok: false, message: 'Un collègue a modifié la liste entre-temps : refaites votre changement d\'ordre.' };
-    }
-    if (!r.ok) {
-      const message = (r.data && r.data.message) || 'Enregistrement impossible.';
-      notify('Nouvel ordre non enregistré : ' + message + ' Votre ordre est conservé à l\'écran : réessayez.', { kind: 'error' });
-      return { ok: false, message: 'Nouvel ordre non enregistré : ' + message };
-    }
-    ordering = false;
-    delete document.body.dataset.unsaved;
-    order = saved = []; // la liste est relue ci-dessous
-    notify('Nouvel ordre enregistré. ' + NEXT_SEND, { kind: 'success' });
-    await refreshStatus();
-    await refresh();
-    const button = document.getElementById('order-mode');
-    if (button && !button.hidden) button.focus({ preventScroll: true });
-    return { ok: true };
-  }
+  const isOver = (r) => ['terminee', 'arretee'].includes(sentState(r));
 
   // ---------- nombre de personnes ----------
 
-  const refreshSummary = debounce(async () => {
-    const snapshot = order.slice();
-    if (!snapshot.length) return;
-    const r = await api('POST', '/api/rules/summary', { rules: renumbered(snapshot), date: today });
-    if (!r.ok || !Array.isArray(r.data) || snapshot.some((x, i) => x !== order[i])) return;
-    summary = new Map(r.data.map((s) => [snapshot[s.index], s]));
-    list.querySelectorAll('.assign-row').forEach((li, i) => {
-      const old = li.querySelector('.assign-who-cell');
-      if (old && order[i]) old.replaceWith(whoCell(order[i]));
-    });
-  }, 150);
+  const peopleText = (n, rule) => (rule.action === 'NoSignature' ? plural(n, 'compte', 'comptes') : plural(n, 'personne', 'personnes'));
 
-  const peopleText = (n, rule) => (rule.action === 'NoSignature' ? plural(n, 'personne sans signature', 'personnes sans signature') : plural(n, 'personne', 'personnes'));
-
-  // « 42 personnes pendant la campagne » : ouvre « Signature de chacun » filtré, à la date de référence.
-  function whoCell(rule) {
-    const s = summary.get(rule);
-    if (!s) return h('div', { class: 'assign-who-cell' }, h('span', { class: 'muted small-text', text: 'calcul…' }));
-    if (rule.enabled === false) return h('div', { class: 'assign-who-cell' }, h('span', { class: 'muted small-text', text: 'concernerait ' + plural(s.population, 'personne', 'personnes') }));
+  // « 44 personnes pendant les dates » : ouvre « Signature de chacun » filtré, à la date de référence.
+  function countCell(rule) {
+    const s = summary.get(rule.id);
+    if (!s) return h('span', { class: 'sig-card-count muted small-text', text: 'calcul…' });
+    if (rule.enabled === false) return h('span', { class: 'sig-card-count muted small-text', text: 'concernerait ' + plural(s.population, 'personne', 'personnes') });
     const ref = s.referenceDate;
-    const when = s.state === 'upcoming' ? 'pendant la campagne' : s.state === 'ended' ? 'au dernier jour' : null;
-    return h('div', { class: 'assign-who-cell' }, contextLink({
-      href: '#/result/rule:' + encodeURIComponent(rule.id) + (ref !== today ? '?date=' + ref : ''), text: peopleText(s.applied, rule), className: 'assign-who',
-      attrs: { 'data-count': String(s.applied), title: 'Voir ces personnes dans « Signature de chacun »' },
+    const when = s.state === 'upcoming' ? 'pendant les dates' : s.state === 'ended' ? 'au dernier jour' : ruleDays(rule).length ? daysText(rule.days) : null;
+    return contextLink({
+      href: '#/result/rule:' + encodeURIComponent(rule.id) + (ref !== today ? '?date=' + ref : ''), text: peopleText(s.applied, rule), className: 'sig-card-count assign-who',
+      attrs: { 'data-count': String(s.applied), title: 'Voir ces personnes et leur signature' },
       children: when ? [' ', h('span', { class: 'assign-when', text: when })] : [],
-    }));
-  }
-
-  // Nombre de personnes d'une bannière ou d'un brouillon (calculé par la console, premier jour utile).
-  function travauxWho(rule, { draft = false } = {}) {
-    const line = lines.get(rule.id);
-    if (!line) return h('div', { class: 'assign-who-cell' });
-    const text = (draft ? 'concernerait ' : '') + plural(line.audience, 'personne', 'personnes');
-    if (draft) return h('div', { class: 'assign-who-cell' }, h('span', { class: 'muted small-text', text }));
-    const ref = rule.validFrom && rule.validFrom > today ? rule.validFrom : null;
-    return h('div', { class: 'assign-who-cell' }, contextLink({
-      href: '#/result/rule:' + encodeURIComponent(rule.id) + (ref ? '?date=' + ref : ''), text, className: 'assign-who',
-      attrs: { 'data-count': String(line.audience), title: 'Voir ces personnes dans « Signature de chacun »' },
-      children: ref ? [' ', h('span', { class: 'assign-when', text: 'pendant la campagne' })] : [],
-    }));
-  }
-
-  // Ligne secondaire : état, nom (s'il n'est pas déjà dans la phrase), exceptions, « modifiable par la personne ».
-  // Le nom n'est montré que s'il apporte quelque chose : « Direction » sous « Le groupe Direction reçoit… » serait un doublon.
-  function nameAdds(rule, sentenceText) {
-    const fold = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-    const words = (t) => fold(t).split(/[^a-z0-9]+/).filter(Boolean);
-    const said = new Set(words(sentenceText));
-    return !words(ruleLabel(rule)).every((w) => said.has(w));
-  }
-
-  function subLine(rule, st, { isDefault, sentenceText, stamp } = {}) {
-    const nameShown = nameAdds(rule, sentenceText);
-    const items = [];
-    if (nameShown) items.push(h('span', { class: 'assign-name', text: ruleLabel(rule) }));
-    const exceptions = (rule.exclusions || []).length;
-    if (exceptions) items.push(h('span', { text: plural(exceptions, 'exception', 'exceptions') }));
-    if (rule.lock === 'FillOnly' && rule.action === 'ApplyTemplate') items.push(h('span', { text: 'modifiable par la personne' }));
-    if (stamp) items.push(h('span', { class: 'assign-stamp', text: stamp }));
-    // Une ligne permanente déjà envoyée est « active » : inutile de le répéter sur chaque ligne.
-    const showState = !(st === 'active' && !rule.validFrom && !rule.validUntil);
-    const pills = [showState ? stateBadge(st) : null, isDefault ? h('span', { class: 'pill neutral', title: 'Pour toutes les personnes qu\'aucune ligne plus haut ne concerne.', text: 'Par défaut' }) : null].filter(Boolean);
-    return h('p', { class: 'assign-sub', hidden: !(pills.length || items.length) || undefined },
-      pills,
-      nameShown ? null : h('span', { class: 'assign-name', hidden: true, text: ruleLabel(rule) }),
-      items.map((item, i) => [i ? h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }) : null, item]).flat());
-  }
-
-  // Une ligne : clic n'importe où (hors liens et boutons) → fiche de la campagne, si c'en est une.
-  function rowShell(rule, classes, children, open) {
-    const li = h('li', { class: 'assign-row ' + classes + (rule.id === recent ? ' recent' : ''), 'data-rule-id': rule.id }, children);
-    if (open) {
-      li.classList.add('openable');
-      li.addEventListener('click', (e) => { if (!e.target.closest('a, button, summary, details, input')) goWithReturn(open); });
-    }
-    return li;
-  }
-
-  // ---------- rubrique « Signature de chacun » ----------
-
-  function handleFor(rule, index) {
-    const handle = h('button', { type: 'button', class: 'drag-handle', 'aria-label': 'Déplacer « ' + ruleLabel(rule) + ' » (' + (index + 1) + 'e de la liste) : flèches haut et bas', title: 'Glisser pour changer l\'ordre, ou flèches haut/bas au clavier', text: '⠿' });
-    handle.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowUp') { e.preventDefault(); move(index, index - 1, 'handle'); }
-      if (e.key === 'ArrowDown') { e.preventDefault(); move(index, index + 1, 'handle'); }
     });
-    handle.addEventListener('pointerdown', () => { handle.closest('li').draggable = true; });
-    return handle;
   }
 
-  function moveButtons(rule, index) {
-    return h('span', { class: 'move-buttons' },
-      h('button', { type: 'button', class: 'small move move-up', text: '↑', 'aria-label': 'Monter « ' + ruleLabel(rule) + ' »', disabled: index === 0 || undefined, onclick: () => move(index, index - 1, 'up') }),
-      h('button', { type: 'button', class: 'small move move-down', text: '↓', 'aria-label': 'Descendre « ' + ruleLabel(rule) + ' »', disabled: index === order.length - 1 || undefined, onclick: () => move(index, index + 1, 'down') }));
+  // Bannière (ou brouillon) : nombre calculé par la console au premier jour utile.
+  function travauxCount(rule, { draft = false } = {}) {
+    const line = lines.get(rule.id);
+    if (!line) return h('span', { class: 'sig-card-count' });
+    const text = (draft ? 'concernerait ' : '') + plural(line.audience, 'personne', 'personnes');
+    if (draft) return h('span', { class: 'sig-card-count muted small-text', text });
+    const ref = rule.validFrom && rule.validFrom > today ? rule.validFrom : null;
+    return contextLink({
+      href: '#/result/rule:' + encodeURIComponent(rule.id) + (ref ? '?date=' + ref : ''), text, className: 'sig-card-count assign-who',
+      attrs: { 'data-count': String(line.audience), title: 'Voir ces personnes et leur signature' },
+      children: ref ? [' ', h('span', { class: 'assign-when', text: 'pendant les dates' })] : [],
+    });
   }
 
-  function attachDrag(li, index) {
-    li.addEventListener('dragstart', (e) => { dragged = index; li.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(index)); });
-    li.addEventListener('dragend', () => { li.draggable = false; li.classList.remove('dragging'); dragged = null; list.querySelectorAll('.drop-target').forEach((x) => x.classList.remove('drop-target')); });
-    li.addEventListener('dragover', (e) => { if (dragged === null) return; e.preventDefault(); li.classList.add('drop-target'); });
-    li.addEventListener('dragleave', () => li.classList.remove('drop-target'));
-    li.addEventListener('drop', (e) => { e.preventDefault(); const from = dragged; dragged = null; if (from !== null) move(from, index); });
-  }
+  const refreshSummary = async () => {
+    if (!saved.length) return;
+    const r = await api('POST', '/api/rules/summary', { rules: renumbered(saved), date: today });
+    if (!r.ok || !Array.isArray(r.data)) return;
+    summary = new Map(r.data.map((s) => [saved[s.index].id, s]));
+    main.querySelectorAll('.sig-card[data-layer="signature"]').forEach((card) => {
+      const rule = saved.find((x) => x.id === card.dataset.ruleId);
+      const old = card.querySelector('.sig-card-count');
+      if (rule && old) old.replaceWith(countCell(rule));
+    });
+  };
 
-  const actionItems = (rule) => [
-    isCampaign(rule) ? { label: 'Modifier', onClick: () => goWithReturn(editHref(rule)) } : null,
+  // ---------- une carte par signature ----------
+
+  const actionItems = (rule, kind) => [
+    isCampaign(rule) ? { label: 'Voir la fiche (avant, pendant, après)', onClick: () => goWithReturn(href(rule.id)) } : null,
+    isAddition(rule) ? { label: 'Modifier', onClick: () => goWithReturn(editHref(rule, kind)) } : { label: 'Modifier tout', onClick: () => goWithReturn(editHref(rule)) },
     { label: 'Dupliquer', onClick: () => duplicateRule(rule) },
     rule.enabled === false ? { label: 'Reprendre', onClick: async () => { if ((await resumeRule(rule) || {}).ok) refresh(); } } : { label: 'Arrêter', onClick: async () => { if ((await stopRule(rule) || {}).ok) refresh(); } },
     { label: 'Supprimer', danger: true, onClick: async () => { if ((await deleteRule(rule) || {}).ok) refresh(); } },
   ];
 
-  function signatureRow(rule, index) {
+  function signatureCard(rule) {
     const st = sentState(rule);
-    const isDefault = targetsOf(rule).some((t) => t.kind === 'All') && !(rule.exclusions || []).length && index === order.length - 1;
-    const phrase = ruleSentence(rule, { className: 'assign-sentence rule-sentence' });
-    const campaign = isCampaign(rule);
-    const main = contextLink({
-      href: campaign ? href(rule.id) : '#/rules?regle=' + encodeURIComponent(rule.id), text: campaign ? 'Voir la fiche' : 'Modifier', className: 'btn-link',
-      attrs: { 'aria-label': (campaign ? 'Voir la fiche de « ' : 'Modifier « ') + ruleLabel(rule) + ' »' },
-    });
-    const li = rowShell(rule, 'state-' + st, [
-      ordering ? handleFor(rule, index) : null,
-      h('span', { class: 'assign-rank', 'aria-hidden': 'true', title: (index + 1) + 'e de la liste', text: String(index + 1) }),
-      h('div', { class: 'assign-main' }, phrase, subLine(rule, st, { isDefault, sentenceText: phrase.textContent })),
-      whoCell(rule),
-      h('div', { class: 'assign-actions' }, ordering ? moveButtons(rule, index) : [main, moreMenu(ruleLabel(rule), actionItems(rule))]),
-    ], !ordering && campaign ? href(rule.id) : null);
-    if (ordering) attachDrag(li, index);
-    return li;
+    const kind = kindOf(rule);
+    const edit = (step) => '#/rules?regle=' + encodeURIComponent(rule.id) + '&etape=' + step;
+    const sentence = ruleSentence(rule, { className: 'assign-sentence rule-sentence sr-only' });
+    const title = cardTitle(rule);
+    const showName = nameAdds(rule, title);
+    const showState = !(st === 'active' && !rule.validFrom && !rule.validUntil);
+    return h('li', { class: 'sig-card kind-' + kind + ' state-' + st + (rule.id === recent ? ' recent' : ''), 'data-rule-id': rule.id, 'data-layer': 'signature' },
+      cardThumb(rule),
+      h('div', { class: 'sig-card-body' },
+        h('div', { class: 'sig-card-head' },
+          h('div', { class: 'sig-card-titles' },
+            h('h3', { class: 'sig-card-title', text: title }),
+            showName ? h('p', { class: 'sig-card-name assign-name', text: ruleLabel(rule) }) : h('span', { class: 'assign-name', hidden: true, text: ruleLabel(rule) })),
+          h('div', { class: 'sig-card-badges' }, showState ? stateBadge(st) : null, countCell(rule))),
+        sentence,
+        facts(rule),
+        cardNote(rule),
+        h('div', { class: 'sig-card-actions' },
+          contextLink({ href: edit('qui'), text: 'Changer qui la reçoit', className: 'btn-link small', attrs: { 'aria-label': 'Changer qui reçoit « ' + ruleLabel(rule) + ' »' } }),
+          contextLink({ href: edit('quand'), text: rule.validFrom || rule.validUntil || ruleDays(rule).length ? 'Changer les dates' : 'Ajouter des dates ou des jours', className: 'btn-link small', attrs: { 'aria-label': 'Changer les dates de « ' + ruleLabel(rule) + ' »' } }),
+          moreMenu(ruleLabel(rule), actionItems(rule)))));
   }
 
-  function draw() {
-    list.replaceChildren(...order.map(signatureRow));
-    if (!order.length) {
-      list.replaceChildren(h('li', {}, emptyState({ icon: 'rules', text: 'Aucune ligne : personne ne reçoit de signature de l\'organisation.' })));
-    }
+  function bannerCard(rule) {
+    const st = sentState(rule);
+    const kind = (lines.get(rule.id) || {}).kind;
+    const showState = !(st === 'active' && !rule.validFrom && !rule.validUntil);
+    return h('li', { class: 'sig-card banner-card kind-banner state-' + st + (rule.id === recent ? ' recent' : ''), 'data-rule-id': rule.id, 'data-layer': 'addition' },
+      cardThumb(rule),
+      h('div', { class: 'sig-card-body' },
+        h('div', { class: 'sig-card-head' },
+          h('div', { class: 'sig-card-titles' },
+            h('h3', { class: 'sig-card-title', text: templateName(rule.templateId) }),
+            nameAdds(rule, templateName(rule.templateId)) ? h('p', { class: 'sig-card-name assign-name', text: ruleLabel(rule) }) : h('span', { class: 'assign-name', hidden: true, text: ruleLabel(rule) })),
+          h('div', { class: 'sig-card-badges' }, showState ? stateBadge(st) : null, isOver(rule) ? null : travauxCount(rule))),
+        ruleSentence(rule, { className: 'assign-sentence rule-sentence sr-only' }),
+        facts(rule, { addedFor: true }),
+        h('div', { class: 'sig-card-actions' },
+          contextLink({ href: editHref(rule, kind), text: 'Changer qui la reçoit', className: 'btn-link small', attrs: { 'aria-label': 'Changer qui reçoit la bannière « ' + ruleLabel(rule) + ' »' } }),
+          contextLink({ href: href(rule.id), text: 'Changer les dates', className: 'btn-link small', attrs: { 'aria-label': 'Changer les dates de la bannière « ' + ruleLabel(rule) + ' »' } }),
+          moreMenu(ruleLabel(rule), actionItems(rule, kind)))));
   }
 
-  // ---------- rubrique « Bannières et images ajoutées sous la signature » ----------
+  // ---------- rubrique « À décider » : deux groupes donnent chacun une signature aux mêmes personnes ----------
+
+  const byId = new Map(state.rules.map((r) => [r.id, r]));
+  function conflictItem(c) {
+    const first = c.first || {}; const second = c.second || {};
+    const choose = async (winner, loser) => {
+      const rule = byId.get(winner.id);
+      const r = await ruleAction(rule || { id: winner.id }, 'prioriser', { over: loser.id });
+      if (!r.ok) { notify('Choix non enregistré : ' + r.message, { kind: 'error' }); return; }
+      notify('C\'est noté : ces personnes recevront « ' + winner.signature + ' ». ' + NEXT_SEND, { kind: 'success', timeout: 10000 });
+      await refresh();
+    };
+    const option = (winner, loser) => h('button', {
+      type: 'button', class: 'decide-choice' + (c.winner === winner.id ? ' current' : ''), 'data-rule-id': winner.id,
+      onclick: () => choose(winner, loser),
+    }, h('strong', { text: '« ' + winner.signature + ' »' }), h('span', { class: 'small-text muted block', text: winner.name }),
+    c.winner === winner.id ? h('span', { class: 'small-text block decide-now', text: 'pour l\'instant' }) : null);
+    const people = c.people || [];
+    return h('li', { class: 'decide-item' },
+      h('p', { class: 'decide-text' }, h('strong', { text: c.text || (plural(c.count, 'personne est concernée', 'personnes sont concernées') + ' par deux signatures.') })),
+      h('p', { class: 'small-text', text: 'Elles reçoivent :' }),
+      h('div', { class: 'decide-choices' }, option(first, second), option(second, first)),
+      people.length ? h('details', { class: 'check-details' }, h('summary', { text: 'Voir ces personnes' }),
+        h('ul', { class: 'check-list' }, people.map((p) => h('li', {}, contextLink({ href: '#/directory?personne=' + encodeURIComponent(p.id), text: p.name, className: 'person-link' }), h('span', { class: 'muted small-text', text: ' ' + (p.email || '') })))),
+        c.count > people.length ? h('p', { class: 'muted small-text', text: '… et ' + (c.count - people.length) + ' autres.' }) : null) : null);
+  }
+  const decideBox = conflicts.length ? h('section', { class: 'card stack decide-box', id: 'rules-conflicts', 'aria-labelledby': 'decide-title' },
+    h('h2', { id: 'decide-title' }, icon('alert'), h('span', { text: 'À décider' })),
+    h('p', { class: 'small-text', text: 'Ces personnes sont dans deux groupes qui ont chacun leur signature : choisissez celle qu\'elles reçoivent. En attendant, elles reçoivent celle marquée « pour l\'instant ».' }),
+    h('ol', { class: 'decide-list' }, conflicts.map(conflictItem))) : null;
+
+  // ---------- rubriques ----------
+
+  const current = saved.filter((r) => !isOver(r)).sort(byStrength);
+  const past = saved.filter(isOver);
+  const list = h('ol', { class: 'sig-cards assign-list', id: 'assign-list', 'aria-label': 'Signatures : chaque personne en reçoit une' }, current.map(signatureCard));
+  if (!current.length) list.replaceChildren(h('li', {}, emptyState({ icon: 'rules', text: 'Personne ne reçoit encore de signature de l\'organisation.' })));
+  const signatureSection = h('section', { class: 'rules-section', id: 'signatures', 'aria-labelledby': 'signatures-title' },
+    h('div', { class: 'section-head' },
+      h('div', {}, h('h2', { id: 'signatures-title', text: 'Signatures' }),
+        h('p', { class: 'muted small-text', id: 'rules-precedence' }, 'Chaque personne en reçoit une. Si plusieurs la concernent, ', h('strong', { text: 'la plus précise l\'emporte' }),
+          ' : une personne nommée passe avant son groupe, un groupe avant tout le personnel ; pendant ses dates ou ses jours, une campagne passe avant la signature habituelle.')),
+      h('div', { class: 'row' }, contextLink({ href: '#/result', text: 'Voir la signature de chaque personne', className: 'btn-link', attrs: { id: 'rules-result' } }))),
+    list,
+    past.length ? h('details', { class: 'fold past-fold', id: 'signature-past' }, h('summary', { text: 'Terminées ou arrêtées (' + past.length + ')' }), h('ol', { class: 'sig-cards assign-list' }, past.map(signatureCard))) : null);
 
   const banners = state.rules.filter((r) => isAddition(r) && !r.draft);
-  const bannerRow = (rule) => {
-    const st = sentState(rule);
-    const phrase = ruleSentence(rule, { className: 'assign-sentence rule-sentence' });
-    const kind = (lines.get(rule.id) || {}).kind;
-    return rowShell(rule, 'banner-row state-' + st, [
-      h('span', { class: 'assign-rank banner-icon', 'aria-hidden': 'true' }, icon(kind === 'image' ? 'image' : 'banner')),
-      h('div', { class: 'assign-main' }, phrase, subLine(rule, st, { sentenceText: phrase.textContent })),
-      st === 'terminee' || st === 'arretee' ? h('div', { class: 'assign-who-cell' }) : travauxWho(rule),
-      h('div', { class: 'assign-actions' },
-        contextLink({ href: href(rule.id), text: 'Voir la fiche', className: 'btn-link', attrs: { 'aria-label': 'Voir la fiche de « ' + ruleLabel(rule) + ' »' } }),
-        moreMenu(ruleLabel(rule), [
-          { label: 'Modifier', onClick: () => goWithReturn(editHref(rule, kind)) },
-          { label: 'Dupliquer', onClick: () => duplicateRule(rule) },
-          rule.enabled === false ? { label: 'Reprendre', onClick: async () => { if ((await resumeRule(rule) || {}).ok) refresh(); } } : { label: 'Arrêter', onClick: async () => { if ((await stopRule(rule) || {}).ok) refresh(); } },
-          { label: 'Supprimer', danger: true, onClick: async () => { if ((await deleteRule(rule) || {}).ok) refresh(); } },
-        ])),
-    ], href(rule.id));
-  };
-  const current = banners.filter((r) => !['terminee', 'arretee'].includes(sentState(r))).sort((a, b) => String(a.validFrom || '').localeCompare(String(b.validFrom || '')));
-  const past = banners.filter((r) => ['terminee', 'arretee'].includes(sentState(r)));
+  const currentBanners = banners.filter((r) => !isOver(r)).sort((a, b) => String(a.validFrom || '').localeCompare(String(b.validFrom || '')));
+  const pastBanners = banners.filter(isOver);
   const bannerSection = h('section', { class: 'rules-section', id: 'banners', 'aria-labelledby': 'banners-title' },
     h('div', { class: 'section-head' },
-      h('div', {}, h('h2', { id: 'banners-title', text: 'Bannières et images ajoutées sous la signature' }),
-        h('p', { class: 'muted small-text', text: 'Elles s\'ajoutent sous la signature de chacun (celle de l\'organisation ou la sienne), sans la remplacer ; plusieurs bannières s\'empilent.' })),
+      h('div', {}, h('h2', { id: 'banners-title', text: 'Bannières sous la signature' }),
+        h('p', { class: 'muted small-text', text: 'Elles s\'ajoutent sous la signature de chacun, sans la remplacer ; plusieurs peuvent s\'empiler.' })),
       h('div', { class: 'row' },
         h('a', { class: 'btn-link', href: '#/banniere', id: 'banner-new' }, icon('plus'), h('span', { text: 'Ajouter une bannière' })),
         h('a', { class: 'btn-link', href: '#/image' }, icon('image'), h('span', { text: 'Retirer ou remplacer une image' })))),
-    current.length ? h('ol', { class: 'assign-list', id: 'banner-list' }, current.map(bannerRow)) : h('p', { class: 'muted empty-line', id: 'banner-empty', text: 'Aucune bannière en cours ni programmée.' }),
-    past.length ? h('details', { class: 'fold past-fold', id: 'banner-past' }, h('summary', { text: 'Terminées ou arrêtées (' + past.length + ')' }), h('ol', { class: 'assign-list' }, past.map(bannerRow))) : null);
+    currentBanners.length ? h('ol', { class: 'sig-cards assign-list', id: 'banner-list' }, currentBanners.map(bannerCard)) : h('p', { class: 'muted empty-line', id: 'banner-empty', text: 'Aucune bannière en cours ni programmée.' }),
+    pastBanners.length ? h('details', { class: 'fold past-fold', id: 'banner-past' }, h('summary', { text: 'Terminées ou arrêtées (' + pastBanners.length + ')' }), h('ol', { class: 'sig-cards assign-list' }, pastBanners.map(bannerCard))) : null);
 
   // ---------- rubrique « Brouillons » ----------
 
@@ -353,21 +238,20 @@ async function renderList(main, params) {
     const phrase = ruleSentence(rule, { className: 'assign-sentence rule-sentence' });
     const kind = (lines.get(rule.id) || {}).kind;
     const stamp = stampText(state.ruleStamps[rule.id], { currentUserId: me });
-    const what = isAddition(rule) ? (kind === 'image' ? 'Image' : 'Bannière') : 'Signature de chacun';
-    return rowShell(rule, 'draft-row state-brouillon', [
+    const what = isAddition(rule) ? (kind === 'image' ? 'Image' : 'Bannière') : 'Signature';
+    return h('li', { class: 'assign-row draft-row state-brouillon' + (rule.id === recent ? ' recent' : ''), 'data-rule-id': rule.id },
       h('span', { class: 'assign-rank banner-icon', 'aria-hidden': 'true' }, icon('draft')),
       h('div', { class: 'assign-main' }, phrase,
         h('p', { class: 'assign-sub' }, stateBadge('brouillon'), h('span', { class: 'draft-kind', text: what }),
           nameAdds(rule, phrase.textContent) ? [h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }), h('span', { class: 'assign-name', text: ruleLabel(rule) })] : h('span', { class: 'assign-name', hidden: true, text: ruleLabel(rule) }),
           stamp ? [h('span', { class: 'sep', 'aria-hidden': 'true', text: ' · ' }), h('span', { class: 'assign-stamp', text: stamp.charAt(0).toUpperCase() + stamp.slice(1) })] : null)),
-      travauxWho(rule, { draft: true }),
+      h('div', { class: 'assign-who-cell' }, travauxCount(rule, { draft: true })),
       h('div', { class: 'assign-actions' },
         contextLink({ href: editHref(rule, kind), text: 'Reprendre', className: 'btn-link', attrs: { 'aria-label': 'Reprendre le brouillon « ' + ruleLabel(rule) + ' »' } }),
         moreMenu(ruleLabel(rule), [
           isCampaign(rule) ? { label: 'Voir la fiche', onClick: () => goWithReturn(href(rule.id)) } : null,
           { label: 'Supprimer le brouillon', danger: true, onClick: async () => { if ((await deleteRule(rule) || {}).ok) refresh(); } },
-        ])),
-    ], null);
+        ])));
   };
   const draftSection = h('section', { class: 'rules-section', id: 'drafts', 'aria-labelledby': 'drafts-title' },
     h('div', { class: 'section-head' }, h('div', {}, h('h2', { id: 'drafts-title', text: 'Brouillons' }),
@@ -378,40 +262,31 @@ async function renderList(main, params) {
 
   const ready = state.rules.filter((r) => !r.draft && ['new', 'changed'].includes(state.ruleStates[r.id]));
   const status = h('p', { class: 'rules-status small-text', id: 'rules-status' },
-    ready.length ? [icon('clock'), h('span', { text: plural(ready.length, 'ligne prête', 'lignes prêtes') + ' à envoyer : ' + (ready.length > 1 ? 'elles partiront' : 'elle partira') + ' au prochain envoi aux PC. ' })]
+    ready.length ? [icon('clock'), h('span', { text: plural(ready.length, 'changement prêt', 'changements prêts') + ' à envoyer : ' + (ready.length > 1 ? 'ils partiront' : 'il partira') + ' au prochain envoi aux PC. ' })]
       : [icon('ok'), h('span', { text: 'Tout ce qui est prêt a été envoyé aux PC. ' })],
     drafts.length ? h('a', { href: '#drafts', class: 'status-link', onclick: (e) => { e.preventDefault(); draftSection.scrollIntoView({ block: 'start' }); }, text: plural(drafts.length, 'brouillon gardé', 'brouillons gardés') + ' pour plus tard' }) : null);
   const doneBox = recentNotice(recent);
 
   const issues = (await api('GET', '/api/rules')).data;
-  showIssues(issues && issues.issues);
-  function showIssues(list2) {
-    const byId = new Map(state.rules.map((r) => [r.id, r]));
-    const items = (list2 || []).map((i) => ({ severity: i.severity, message: i.message, subject: i.ruleId && byId.has(i.ruleId) ? '« ' + ruleLabel(byId.get(i.ruleId)) + ' »' : 'Destinataires' }));
-    issuesBox.replaceChildren(items.length ? h('section', { class: 'card stack rules-issues', 'aria-labelledby': 'rules-issues-title' }, h('h2', { id: 'rules-issues-title', text: 'À vérifier' }), issuesList(items)) : '');
-  }
+  const items = ((issues && issues.issues) || []).map((i) => ({ severity: i.severity, message: i.message, subject: i.ruleId && byId.has(i.ruleId) ? '« ' + ruleLabel(byId.get(i.ruleId)) + ' »' : 'Destinataires' }));
+  issuesBox.replaceChildren(items.length ? h('section', { class: 'card stack rules-issues', 'aria-labelledby': 'rules-issues-title' }, h('h2', { id: 'rules-issues-title', text: 'À vérifier' }), issuesList(items)) : '');
 
-  draw();
-  drawOrderPanel();
-  const signatureSection = h('section', { class: 'rules-section', id: 'signatures', 'aria-labelledby': 'signatures-title' },
-    h('div', { class: 'section-head' },
-      h('div', {}, h('h2', { id: 'signatures-title', text: 'Signature de chacun' }),
-        h('p', { class: 'muted small-text', text: 'Lue de haut en bas : la première ligne qui concerne une personne décide de sa signature.' })),
-      h('div', { class: 'row' }, orderButton, contextLink({ href: '#/result', text: 'Voir la signature de chaque personne', className: 'btn-link', attrs: { id: 'rules-result' } }))),
-    orderPanel, list);
   main.replaceChildren(h('div', { class: 'dest-screen stack' },
     pageHeader({
       title: 'Destinataires et périodes',
-      description: 'Qui reçoit quelle signature, quelles bannières, et quand.',
-      actions: [h('a', { class: 'btn-link primary', id: 'rule-new', href: '#/rules?nouvelle=1' }, icon('plus'), h('span', { text: 'Choisir qui reçoit une signature' }))],
+      description: 'Qui reçoit quelle signature, et quand. Rien ne part aux PC sans « Envoyer aux PC ».',
+      actions: [h('a', { class: 'btn-link primary', id: 'rule-new', href: '#/rules?nouvelle=1' }, icon('plus'), h('span', { text: 'Donner une signature à des personnes' }))],
       help: [
-        'Chaque ligne se lit comme une phrase. « Signature de chacun » est lue de haut en bas : pour chaque personne, la première ligne qui la concerne (et dont elle n\'est pas exclue) décide de sa signature. Gardez « tout le personnel » tout en bas : c\'est la ligne par défaut.',
-        'Les bannières s\'ajoutent sous la signature de chacun, sans la remplacer. Une campagne (bannière ou signature avec des dates) a sa fiche : ce qu\'une personne recevra avant, pendant et après, et les actions Modifier, Prolonger, Dupliquer, Arrêter.',
-        'Dates incluses : le lendemain du dernier jour, chacun retrouve sa signature habituelle tout seul.',
-        'Enregistrer n\'envoie rien : les lignes « Prête à envoyer » partent au prochain envoi aux PC ; les brouillons ne partent jamais tant que vous ne les envoyez pas vous-même.',
+        'Chaque carte est une signature : qui la reçoit (groupes ●, personnes ◆), les exceptions (barrées) et quand. Si une personne est concernée par plusieurs signatures, la plus précise l\'emporte : une personne nommée passe avant son groupe, un groupe avant tout le personnel. Pendant ses dates (ou ses jours de la semaine), une campagne passe avant la signature habituelle. Les comptes « sans signature » restent toujours sans signature.',
+        'Seul cas où l\'on vous demande de choisir : des personnes dans deux groupes qui ont chacun leur signature. Le choix apparaît dans « À décider ».',
+        'Les bannières s\'ajoutent sous la signature de chacun, sans la remplacer ; plusieurs peuvent s\'empiler.',
+        'Dates incluses : le lendemain du dernier jour, chacun retrouve sa signature habituelle tout seul. Jours de la semaine : les autres jours, chacun reçoit sa signature habituelle.',
+        'Enregistrer n\'envoie rien : les changements « Prêt à envoyer » partent au prochain envoi aux PC ; les brouillons ne partent jamais tant que vous ne les envoyez pas vous-même.',
       ],
     }),
-    doneBox, status, issuesBox, signatureSection, bannerSection, draftSection, live));
+    doneBox, status, issuesBox, decideBox,
+    scheduleView([...current, ...currentBanners], today),
+    signatureSection, bannerSection, draftSection, live));
   refreshSummary();
   if (recent) {
     const li = main.querySelector('[data-rule-id="' + CSS.escape(recent) + '"]');
@@ -420,6 +295,144 @@ async function renderList(main, params) {
     if (focus) focus.focus({ preventScroll: true });
     history.replaceState(null, '', '#/rules');
   }
+}
+
+// ---------- briques des cartes ----------
+
+// Type d'une carte (couleur) : signature habituelle, campagne (dates ou jours), signature personnelle, aucune, bannière.
+function kindOf(rule) {
+  if (isAddition(rule)) return 'banner';
+  if (rule.action === 'NoSignature') return 'none';
+  if (rule.action === 'KeepPersonal') return 'personal';
+  return rule.validFrom || rule.validUntil || ruleDays(rule).length ? 'campaign' : 'signature';
+}
+
+// Niveau de précision d'une carte (ordre d'affichage, du plus large au plus précis) : tout le personnel, groupes,
+// personnes nommées, puis campagnes (dates ou jours), puis comptes sans signature.
+function levelOf(rule) {
+  if (rule.action === 'NoSignature') return 4;
+  if (rule.validFrom || rule.validUntil || ruleDays(rule).length) return 3;
+  const targets = targetsOf(rule);
+  if (!targets.length || targets.some((t) => t.kind === 'All')) return 0;
+  return targets.some((t) => t.kind === 'Group') ? 1 : 2;
+}
+
+function byStrength(a, b) {
+  return (levelOf(a) - levelOf(b)) || String(a.validFrom || '').localeCompare(String(b.validFrom || '')) || ruleLabel(a).localeCompare(ruleLabel(b), 'fr');
+}
+
+function cardTitle(rule) {
+  if (rule.action === 'NoSignature') return 'Pas de signature';
+  if (rule.action === 'KeepPersonal') return 'Chacun garde sa signature';
+  return rule.templateId ? templateName(rule.templateId) : 'Signature à choisir';
+}
+
+// Le nom n'est montré que s'il apporte quelque chose : « Direction » sous « Signature Direction » serait un doublon.
+function nameAdds(rule, shownText) {
+  const fold = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const words = (t) => fold(t).split(/[^a-z0-9]+/).filter(Boolean);
+  const said = new Set(words(shownText));
+  return !words(ruleLabel(rule)).every((w) => said.has(w));
+}
+
+// Miniature : la signature (ou la bannière sous un exemple de signature personnelle) ; aucun script possible.
+let thumbs = new Map();
+function cardThumb(rule) {
+  if (rule.action === 'NoSignature' && !isAddition(rule)) return h('div', { class: 'sig-card-thumb sig-card-thumb-empty', 'aria-hidden': 'true' }, h('span', { text: 'Aucune signature ajoutée' }));
+  if (rule.action === 'KeepPersonal' && !isAddition(rule)) return h('div', { class: 'sig-card-thumb', 'aria-hidden': 'true' }, thumbFrame(personalExampleHtml(), 'Exemple de signature personnelle'));
+  const t = thumbs.get(rule.templateId) || templateOf(rule.templateId);
+  if (!t || !t.thumbnail) return h('div', { class: 'sig-card-thumb sig-card-thumb-empty', 'aria-hidden': 'true' }, h('span', { text: removesImages(t) ? 'Image retirée de la signature de chacun' : 'Aperçu indisponible' }));
+  const html = isAddition(rule) && t.addition !== undefined && t.addition !== null ? personalExampleHtml() + t.addition : t.thumbnail;
+  return h('div', { class: 'sig-card-thumb', 'aria-hidden': 'true' }, thumbFrame(html, 'Miniature de ' + (t.name || t.id)));
+}
+
+function thumbFrame(html, title) {
+  const doc = '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:10px;background:#fff;font-family:Arial,sans-serif">' + showAssets(html) + '</body></html>';
+  return h('iframe', { sandbox: 'allow-same-origin', srcdoc: doc, tabindex: '-1', title, loading: 'lazy' });
+}
+
+// Pastilles : groupes ●, personnes ◆, tout le personnel ; exceptions barrées.
+function chip(t, { except = false } = {}) {
+  if (!t || t.kind === 'All') return h('span', { class: 'chip chip-all', text: 'Tout le personnel' });
+  if (t.kind === 'Group') return h('span', { class: 'chip chip-group' + (except ? ' chip-except' : '') }, h('span', { class: 'chip-mark', 'aria-hidden': 'true', text: '●' }), h('span', { text: 'Groupe ' + (t.value || '…') }));
+  const p = personByKey(t.value);
+  return h('span', { class: 'chip chip-person' + (except ? ' chip-except' : '') }, h('span', { class: 'chip-mark', 'aria-hidden': 'true', text: '◆' }), h('span', { text: p ? personName(p) : (t.value || '…') }));
+}
+
+function facts(rule, { addedFor = false } = {}) {
+  const targets = targetsOf(rule);
+  const except = rule.exclusions || [];
+  const when = ruleWhenText(rule);
+  return h('dl', { class: 'sig-card-facts' },
+    h('div', {}, h('dt', { text: rule.action === 'NoSignature' && !addedFor ? 'Pour' : addedFor ? 'Ajoutée pour' : 'Reçue par' }),
+      h('dd', { class: 'chips' }, (targets.length ? targets : [{ kind: 'All' }]).map((t) => chip(t)))),
+    except.length ? h('div', {}, h('dt', { text: 'Sauf' }), h('dd', { class: 'chips' }, except.map((t) => chip(t, { except: true })))) : null,
+    h('div', {}, h('dt', { text: 'Quand' }), h('dd', { class: 'sig-card-when', text: when ? capitalize(when) : 'Tout le temps' })),
+    rule.lock === 'FillOnly' && rule.action === 'ApplyTemplate' ? h('div', {}, h('dt', { text: 'Modifiable' }), h('dd', { text: 'Oui, par la personne' })) : null);
+}
+
+const capitalize = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+function cardNote(rule) {
+  if (rule.action === 'NoSignature') return null;
+  const dated = rule.validFrom || rule.validUntil;
+  const days = ruleDays(rule).length;
+  if (!dated && !days) return null;
+  const text = dated && days ? 'En dehors de ces dates et de ces jours, ces personnes reçoivent leur signature habituelle.'
+    : dated ? 'Avant et après ces dates, ces personnes reçoivent leur signature habituelle.'
+      : 'Les autres jours, ces personnes reçoivent leur signature habituelle.';
+  return h('p', { class: 'sig-card-note small-text muted', text });
+}
+
+// ---------- frise : trois mois, un trait par signature et par bannière, aujourd'hui marqué ----------
+
+const MONTH_NAMES = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
+const toUtc = (iso) => { const [y, m, d] = String(iso).split('-').map(Number); return Date.UTC(y, m - 1, d); };
+const DAY_MS = 86400000;
+
+function scheduleView(rules, today) {
+  if (!rules.length) return null;
+  const [y, m] = today.split('-').map(Number);
+  const start = Date.UTC(y, m - 1, 1);
+  const end = Date.UTC(y, m + 2, 0); // dernier jour du troisième mois
+  const total = (end - start) / DAY_MS + 1;
+  const pct = (ms) => Math.max(0, Math.min(100, ((ms - start) / DAY_MS) / total * 100));
+  const months = [0, 1, 2].map((i) => {
+    const first = Date.UTC(y, m - 1 + i, 1);
+    const last = Date.UTC(y, m + i, 0);
+    const cell = h('span', { class: 'schedule-month', text: MONTH_NAMES[new Date(first).getUTCMonth()] });
+    cell.style.left = pct(first) + '%';
+    cell.style.width = (pct(last + DAY_MS) - pct(first)) + '%';
+    return cell;
+  });
+  const shortDay = (iso) => { const d = new Date(toUtc(iso)); return d.getUTCDate() + ' ' + MONTH_NAMES[d.getUTCMonth()].slice(0, 4).toLowerCase().replace(/\.$/, '') + '.'; };
+  const rows = rules.map((rule) => {
+    const from = rule.validFrom ? toUtc(rule.validFrom) : null;
+    const until = rule.validUntil ? toUtc(rule.validUntil) : null;
+    const days = ruleDays(rule);
+    const label = isAddition(rule) ? 'Bannière « ' + templateName(rule.templateId) + ' »' : cardTitle(rule) + (nameAdds(rule, cardTitle(rule)) ? ' — ' + ruleLabel(rule) : '');
+    const span = from && until ? shortDay(rule.validFrom) + ' → ' + shortDay(rule.validUntil) : from ? 'à partir du ' + shortDay(rule.validFrom) : until ? 'jusqu\'au ' + shortDay(rule.validUntil) : 'Tout le temps';
+    const when = days.length ? (from || until ? span + ', ' : '') + days.map((d) => d.short.toLowerCase() + '.').join(' ') : span;
+    const outside = (until !== null && until < start) || (from !== null && from > end);
+    const bar = h('span', { class: 'schedule-bar kind-' + kindOf(rule) + (days.length ? ' bar-days' : ''), title: label + ' : ' + (ruleWhenText(rule) || 'tout le temps') }, h('span', { class: 'schedule-bar-text', text: when }));
+    const left = pct(from === null ? start : from);
+    const right = pct(until === null ? end + DAY_MS : until + DAY_MS);
+    bar.style.left = left + '%';
+    bar.style.width = Math.max(1.5, right - left) + '%';
+    return h('li', { class: 'schedule-row', 'data-rule-id': rule.id },
+      h('span', { class: 'schedule-label', text: label }),
+      h('span', { class: 'schedule-track' }, outside ? h('span', { class: 'schedule-later small-text muted', text: from > end ? 'à partir du ' + dayTextAuto(rule.validFrom) : '' }) : bar,
+        h('span', { class: 'sr-only', text: ' : ' + (ruleWhenText(rule) || 'tout le temps') })));
+  });
+  const marker = h('span', { class: 'schedule-today', 'aria-hidden': 'true' });
+  marker.style.left = pct(toUtc(today) + DAY_MS / 2) + '%';
+  return h('section', { class: 'card schedule', id: 'rules-schedule', 'aria-labelledby': 'schedule-title' },
+    h('h2', { id: 'schedule-title', class: 'sr-only', text: 'Dans le temps' }),
+    h('div', { class: 'schedule-grid' },
+      h('div', { class: 'schedule-head' }, h('span', { class: 'schedule-label' }), h('span', { class: 'schedule-track schedule-months' }, months)),
+      h('ol', { class: 'schedule-rows' }, rows),
+      h('div', { class: 'schedule-overlay', 'aria-hidden': 'true' }, h('span', { class: 'schedule-label' }), h('span', { class: 'schedule-track' }, marker))),
+    h('p', { class: 'small-text muted schedule-legend', text: 'Le trait vertical : aujourd\'hui (' + dayText(today) + ').' }));
 }
 
 // Message après enregistrement : où retrouver le travail, et l'envoi aux PC proposé (jamais déclenché tout seul).
@@ -485,6 +498,7 @@ async function renderForm(main, params) {
   const originalPosition = position;
   let nameTouched = Boolean(original || copyOf);
   let periodValid = true;
+  let daysValid = true;
   let snapshot = '';
   let ready = false;
   const takeSnapshot = () => JSON.stringify({ draft, position });
@@ -497,6 +511,7 @@ async function renderForm(main, params) {
   const sentenceBox = h('div', { id: 'rule-sentence' });
   const problemsBox = h('div', { id: 'rule-problems' });
   const coverageBox = h('div', { id: 'rule-coverage', 'aria-live': 'polite' });
+  const overlapBox = h('div', { id: 'rule-overlap' });
   const changesBox = h('div', { id: 'rule-changes' });
   const previewBox = h('div', { id: 'rule-preview', class: 'rule-preview' });
   const timelineBox = h('div', { id: 'rule-timeline' });
@@ -584,6 +599,10 @@ async function renderForm(main, params) {
     validFrom: draft.validFrom, validUntil: draft.validUntil, idPrefix: 'rule',
     onChange: (v) => { draft.validFrom = v.validFrom; draft.validUntil = v.validUntil; periodValid = v.valid; if (ready) changed(); },
   });
+  const weekdays = weekdaysPicker({
+    days: draft.days, idPrefix: 'rule',
+    onChange: (v) => { draft.days = v.days; daysValid = v.valid; if (ready) changed(); },
+  });
 
   async function runTimeline() {
     const problems = validate(false);
@@ -599,15 +618,6 @@ async function renderForm(main, params) {
   // ---------- étape 4 : nom ; plus d'options (place dans la liste, modifiable par la personne) ----------
   const nameInput = h('input', { type: 'text', id: 'rule-name', maxlength: '200', value: draft.name || '' });
   nameInput.addEventListener('input', () => { nameTouched = true; draft.name = nameInput.value; changed(); });
-  const positionSelect = h('select', { id: 'rule-position' });
-  function drawPositions() {
-    const list = others();
-    positionSelect.replaceChildren(...Array.from({ length: list.length + 1 }, (_, i) => h('option', {
-      value: String(i), text: i === 0 ? '1 — en haut de la liste' : (i + 1) + ' — après « ' + ruleLabel(list[i - 1]) + ' »',
-    })));
-    positionSelect.value = String(position);
-  }
-  positionSelect.addEventListener('change', () => { position = Number(positionSelect.value); changed(); });
   const lockBox = h('div', { class: 'stack', role: 'radiogroup', 'aria-labelledby': 'lock-title', id: 'lock-box' });
   function drawLock() {
     lockBox.replaceChildren(h('p', { class: 'small-title', id: 'lock-title', text: 'Modifiable par la personne ?' }),
@@ -619,7 +629,7 @@ async function renderForm(main, params) {
   }
   const advancedSummary = h('span', { class: 'advanced-values' });
   const drawAdvancedSummary = () => {
-    advancedSummary.textContent = ' : ' + (position + 1) + 'e de la liste' + (draft.action === 'ApplyTemplate' ? ', modifiable par la personne : ' + ((draft.lock || 'Enforced') === 'Enforced' ? 'non' : 'oui') : '');
+    advancedSummary.textContent = draft.action === 'ApplyTemplate' ? ' — modifiable par la personne : ' + ((draft.lock || 'Enforced') === 'Enforced' ? 'non' : 'oui') : '';
   };
 
   // ---------- validation ----------
@@ -629,6 +639,7 @@ async function renderForm(main, params) {
     if (full && draft.action === 'ApplyTemplate' && !draft.templateId) problems.push({ key: 'signature', step: 'step-sig', message: 'Choisissez la signature (étape 1).' });
     const targets = targetsOf(draft);
     if (full && !targets.some((t) => t.kind === 'All') && !targets.some((t) => t.value)) problems.push({ key: 'target', step: 'step-who', message: 'Choisissez au moins un groupe ou une personne (étape 2).' });
+    if (!daysValid) problems.push({ key: 'period', step: 'step-when', message: 'Cochez au moins un jour de la semaine (étape 3).' });
     if (!periodValid) problems.push({ key: 'period', step: 'step-when', message: draft.validFrom && draft.validUntil && draft.validUntil < draft.validFrom ? 'Le dernier jour doit être après le premier jour (étape 3).' : 'Indiquez le premier ou le dernier jour de la période (étape 3).' });
     return problems;
   }
@@ -654,9 +665,20 @@ async function renderForm(main, params) {
   }
 
   // ---------- vérification (calculée sur la saisie) ----------
+  // Jour où la vérification est calculée : aujourd'hui, ou le premier jour concerné (début des dates, jour de la semaine).
   function referenceDate() {
-    if (draft.validFrom && draft.validFrom > today) return { date: draft.validFrom, label: 'le ' + dayTextAuto(draft.validFrom) + ' (premier jour)' };
+    const wanted = new Set(ruleDays(draft).map((d) => d.key));
+    const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const weekday = (iso) => names[new Date(iso + 'T12:00:00Z').getUTCDay()];
     if (draft.validUntil && draft.validUntil < today) return { date: draft.validUntil, label: 'le ' + dayTextAuto(draft.validUntil) + ' (dernier jour, période terminée)' };
+    let date = draft.validFrom && draft.validFrom > today ? draft.validFrom : today;
+    const start = date;
+    if (wanted.size) {
+      for (let i = 0; i < 7 && !wanted.has(weekday(date)); i++) date = addDays(date, 1);
+      if (date === today) return { date, label: 'aujourd\'hui (' + daysText(draft.days) + ')' };
+      return { date, label: 'le ' + longDayText(date).replace(/ \d{4}$/, '') + ' (premier jour concerné)' };
+    }
+    if (start !== today) return { date: start, label: 'le ' + dayTextAuto(start) + ' (premier jour)' };
     return { date: today, label: 'dès l\'envoi aux PC' };
   }
 
@@ -685,6 +707,7 @@ async function renderForm(main, params) {
     const blocking = validate(true);
     if (blocking.length) {
       coverageBox.replaceChildren(h('p', { class: 'muted', text: 'Complétez les étapes pour voir qui recevra cette signature.' }));
+      overlapBox.replaceChildren();
       changesBox.replaceChildren();
       drawPreview(null, null);
       return;
@@ -692,15 +715,16 @@ async function renderForm(main, params) {
     coverageBox.replaceChildren(h('p', { class: 'muted', text: 'Calcul en cours…' }));
     const ref = referenceDate();
     const list = fullList();
-    const showChanges = !original || original.draft || dirty();
+    const showChanges = true;
     const before = liveSignatureRules();
     const [c, diff] = await Promise.all([coverageFor(list, position, ref.date), showChanges ? compareRules(before, list) : null]);
     if (token !== verifyToken) return;
+    overlapBox.replaceChildren(overlapView(c, diff, draft, { signature: templateName(draft.templateId), editing: Boolean(original && !original.draft) }));
     coverageBox.replaceChildren(gapView(c, draft, { dateLabel: ref.label, signature: templateName(draft.templateId), savedId: original && !original.draft && !dirty() ? original.id : null, date: ref.date }));
     changesBox.replaceChildren(showChanges ? changesView(diff, {
       fold: true,
       lead: original && !original.draft ? 'Avec ces modifications : ' : 'Une fois envoyée aux PC : ',
-      empty: original && !original.draft ? 'Avec ces modifications, personne ne change de signature.' : 'Personne ne change de signature (une ligne plus haut les concerne déjà toutes ?).',
+      empty: original && !original.draft ? 'Avec ces modifications, personne ne change de signature.' : 'Personne ne change de signature (une signature plus précise les concerne déjà toutes ?).',
     }) : '');
     const first = !c.error && c.applied && c.applied[0];
     drawPreview(first ? first.id : null, first ? first.name : null);
@@ -716,7 +740,7 @@ async function renderForm(main, params) {
     if (problemsBox.childElementCount) showProblems(validate(true), false);
     if (dirty()) document.body.dataset.unsaved = '1'; else delete document.body.dataset.unsaved;
     timelineBox.replaceChildren();
-    checkButton.hidden = !draft.validFrom && !draft.validUntil;
+    checkButton.hidden = (!draft.validFrom && !draft.validUntil) || ruleDays(draft).length > 0;
     verify();
   }
 
@@ -819,12 +843,11 @@ async function renderForm(main, params) {
 
   drawSignatures();
   mountAudience({ startWithGroups: !original && !copyOf });
-  drawPositions();
   drawLock();
 
   const st = original ? ruleState(original, state.ruleStates[original.id], today) : null;
   const stamp = original ? stampText(state.ruleStamps[original.id], { currentUserId: me, verb: original.draft ? 'préparé' : 'modifiée' }) : '';
-  const title = original ? (original.draft ? 'Reprendre le brouillon « ' + ruleLabel(original) + ' »' : 'Modifier « ' + ruleLabel(original) + ' »') : 'Choisir qui reçoit une signature';
+  const title = original ? (original.draft ? 'Reprendre le brouillon « ' + ruleLabel(original) + ' »' : 'Modifier « ' + ruleLabel(original) + ' »') : 'Donner une signature à des personnes';
   main.replaceChildren(h('div', { class: 'dest-screen stack rule-form' },
     h('div', { class: 'page-head' },
       h('div', { class: 'page-head-text' }, back, h('h1', { text: title }),
@@ -833,8 +856,9 @@ async function renderForm(main, params) {
           'La vérification (à droite, ou sous le formulaire sur tablette) est calculée sur votre saisie : rien n\'est enregistré avant d\'avoir cliqué sur un bouton « Enregistrer », et rien n\'est envoyé aux PC avant « Envoyer aux PC ».',
           '« Enregistrer pour plus tard » garde un brouillon : il n\'est jamais envoyé, même quand un collègue envoie ses changements. « Enregistrer » la rend prête : elle partira au prochain envoi aux PC.',
           'Dates : le premier et le dernier jour sont inclus. Le lendemain du dernier jour, chacun retrouve sa signature habituelle tout seul.',
-          'Exceptions : une personne exclue n\'est pas concernée ; c\'est la ligne suivante de la liste qui décide pour elle.',
-          'Place dans la liste (« Plus d\'options ») : si une personne est concernée par plusieurs lignes, c\'est la plus haute qui décide.',
+          'Exceptions : une personne exclue n\'est pas concernée ; elle reçoit la signature qu\'elle aurait sans ce choix.',
+          'Si une personne est concernée par plusieurs signatures, la plus précise l\'emporte : une personne nommée passe avant son groupe, un groupe avant tout le personnel ; pendant ses dates ou ses jours, une campagne passe avant la signature habituelle. La vérification le dit avant d\'enregistrer.',
+          'Jours de la semaine : les autres jours, chacun reçoit sa signature habituelle. La personne peut aussi choisir elle-même, depuis l\'icône près de l\'horloge, « Aujourd\'hui je travaille pour… ».',
         ]))),
     presetIsBanner ? h('p', { class: 'info-box', id: 'rule-banner-note' }, '« ' + templateName(presetTemplate) + ' » est une bannière : elle s\'ajoute sous la signature de chacun. ', h('a', { href: '#/banniere', text: 'Ajouter une bannière' }), '.') : null,
     errorBox,
@@ -843,13 +867,15 @@ async function renderForm(main, params) {
         h('div', { class: 'card rule-form-steps' },
           step('step-sig', 1, 'Quelle signature ?', sigFilter, sigList, specialList, fieldError('signature'), templateLink),
           step('step-who', 2, 'Pour qui ?', audienceBox, fieldError('target'), addressFold),
-          step('step-when', 3, 'Quand ?', period, fieldError('period'), h('div', { class: 'row' }, checkButton), timelineBox),
+          step('step-when', 3, 'Quand ?', period,
+            h('div', { class: 'stack days-block' }, h('p', { class: 'small-title', text: 'Quels jours ?' }), weekdays,
+              h('p', { class: 'field-help', text: 'Pour une personne qui travaille certains jours dans un autre service : choisissez les jours où elle reçoit cette signature.' })),
+            fieldError('period'), h('div', { class: 'row' }, checkButton), timelineBox),
           step('step-name', 4, 'Nom',
             h('div', { class: 'field' }, h('label', { for: 'rule-name', class: 'sr-only', text: 'Nom (pour vous y retrouver)' }), nameInput,
               h('p', { class: 'field-help', text: 'Pour vous y retrouver ; proposé automatiquement.' })),
             h('details', { class: 'advanced' }, h('summary', {}, h('span', { text: 'Plus d\'options' }), advancedSummary),
               h('div', { class: 'stack advanced-body' },
-                h('div', { class: 'field' }, h('label', { for: 'rule-position', text: 'Place dans la liste « Signature de chacun »' }), positionSelect),
                 lockBox)))),
         h('div', { class: 'form-actions-block' },
           h('div', { class: 'row form-actions' },
@@ -862,11 +888,15 @@ async function renderForm(main, params) {
             : 'Les modifications partiront au prochain envoi aux PC — que vous déclenchez vous-même.' }))),
       h('aside', { class: 'card stack rule-check', 'aria-labelledby': 'check-title' },
         h('h2', { id: 'check-title', text: 'Vérification' }),
-        sentenceBox, problemsBox, coverageBox, changesBox, previewBox))));
+        sentenceBox, problemsBox, overlapBox, coverageBox, changesBox, previewBox))));
   ready = true;
   changed();
   snapshot = takeSnapshot(); // le nom proposé automatiquement ne compte pas comme une modification
   delete document.body.dataset.unsaved;
+  // « Changer qui la reçoit » / « Changer les dates » depuis une carte : directement à la bonne étape.
+  const stepWanted = params.get('etape');
+  const stepSection = stepWanted === 'qui' ? document.getElementById('step-who') : stepWanted === 'quand' ? document.getElementById('step-when') : null;
+  if (stepSection) { stepSection.scrollIntoView({ block: 'start' }); stepSection.focus({ preventScroll: true }); return; }
   const focusTarget = presetTemplate && !original ? document.getElementById('target-groups') : main.querySelector('h1');
   if (focusTarget) focusTarget.focus({ preventScroll: true });
 }

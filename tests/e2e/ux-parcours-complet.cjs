@@ -1,7 +1,7 @@
 // Parcours complet demandé par le commanditaire (chantier UX 2, section 6), données fictives « Ville de Montval ».
 // Usage : node tests/e2e/ux-parcours-complet.cjs http://127.0.0.1:5092/ <dossier captures>  (console neuve)
 // 1. Une personne de la communication crée une bannière « Portes ouvertes », l'affecte au groupe Conservatoire pour deux
-//    semaines, exclut la boîte partagée, vérifie les bénéficiaires (écart 45 → 42 expliqué, trois dates) et publie.
+//    semaines, exclut la boîte partagée, vérifie les bénéficiaires (écart 45 → 43 expliqué, trois dates) et publie.
 // 2. Un technicien part du suivi de la publication, trouve le poste d'une agente encore sur l'ancienne version et
 //    détermine, depuis les fiches, si l'écart vient de l'affectation prévue, de la version publiée ou du dernier retour.
 const { chromium } = require('playwright');
@@ -61,7 +61,7 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
   await page.click('#tpl-next #tpl-assign');
 
   // ---------- affectation au groupe Conservatoire pour deux semaines, boîte partagée exclue ----------
-  await page.waitForSelector('h1:has-text("Choisir qui reçoit une signature")');
+  await page.waitForSelector('h1:has-text("Donner une signature à des personnes")');
   const start = new Date(); start.setDate(start.getDate() + 7);
   const end = new Date(start); end.setDate(end.getDate() + 13);
   await page.click('#target-groups');
@@ -79,18 +79,20 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
   await page.keyboard.press('Enter');
   await page.waitForSelector('#audience-box ul.uc-chips[aria-label="Exceptions"] >> text=Conservatoire — Accueil');
   await page.waitForSelector('#check-population >> text=45 personnes');
-  await page.waitForFunction(() => document.querySelector('#check-applied strong') && document.querySelector('#check-applied strong').textContent === '42', null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector('#check-applied strong') && document.querySelector('#check-applied strong').textContent === '43', null, { timeout: 10000 });
+  // Camille Rousseau (aussi dans « Direction ») reçoit la campagne pendant ses dates : la plus précise dans le temps l'emporte.
   const gap = await page.innerText('#check-gap');
-  for (const expected of ['3 personnes ne la recevront pas', 'Conservatoire — Accueil', 'Camille Rousseau', 'Direction', 'Bastien Lemoine']) {
-    if (!gap.includes(expected)) fail('Écart 45 → 42 mal expliqué, attendu « ' + expected + ' » : ' + gap);
+  if (gap.includes('Camille Rousseau')) fail('Camille Rousseau reçoit la campagne pendant ses dates : pas dans l\'écart');
+  for (const expected of ['2 personnes ne la recevront pas', 'Conservatoire — Accueil', 'Bastien Lemoine']) {
+    if (!gap.includes(expected)) fail('Écart 45 → 43 mal expliqué, attendu « ' + expected + ' » : ' + gap);
   }
   await page.click('#check-dates');
   await page.waitForSelector('#timeline-verdict >> text=chacun retrouve sa signature d\'avant');
   await page.screenshot({ path: shots + '/parcours-2-affectation.png', fullPage: true });
   await page.click('#rule-save');
-  await page.waitForSelector('#assign-list .assign-row:has-text("Le groupe Conservatoire, sauf Conservatoire — Accueil, reçoit la signature « Portes ouvertes »")');
-  const row = page.locator('#assign-list .assign-row:has-text("Portes ouvertes")');
-  await row.locator('.assign-who:has-text("42 personnes")').waitFor({ timeout: 15000 });
+  await page.waitForSelector('#assign-list .sig-card:has-text("Le groupe Conservatoire, sauf Conservatoire — Accueil, reçoit la signature « Portes ouvertes »")');
+  const row = page.locator('#assign-list .sig-card:has-text("Portes ouvertes")');
+  await row.locator('.assign-who:has-text("43 personnes")').waitFor({ timeout: 15000 });
   await page.screenshot({ path: shots + '/parcours-3-affectations.png', fullPage: true });
 
   // Vérifier les bénéficiaires (Qui reçoit quoi, au premier jour), puis revenir.
@@ -99,7 +101,7 @@ const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
   await page.waitForSelector('#back-link .back-chip');
   await page.screenshot({ path: shots + '/parcours-4-beneficiaires.png', fullPage: false });
   await page.click('#back-link .back-chip');
-  await page.waitForSelector('#assign-list .assign-row');
+  await page.waitForSelector('#assign-list .sig-card');
 
   // ---------- publier : revue d'impact, puis suivi ----------
   await page.click('#publish-button');

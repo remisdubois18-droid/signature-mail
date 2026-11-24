@@ -47,7 +47,7 @@ export async function stopRule(rule, { quiet = false } = {}) {
   const details = await impactOf(rule, (list) => list.map((r) => (r.id === rule.id ? { ...r, enabled: false } : r)));
   const ok = await confirmDialog({
     title: 'Arrêter « ' + ruleLabel(rule) + ' » ?',
-    message: [banner ? 'La bannière ne sera plus ajoutée sous les signatures. Rien n\'est supprimé : vous pourrez la reprendre.' : 'Chaque personne concernée retrouvera la signature de la ligne suivante de la liste. Rien n\'est supprimé : vous pourrez la reprendre.', NEXT_SEND],
+    message: [banner ? 'La bannière ne sera plus ajoutée sous les signatures. Rien n\'est supprimé : vous pourrez la reprendre.' : 'Chaque personne concernée retrouvera la signature qu\'elle aurait sans elle (en général sa signature habituelle). Rien n\'est supprimé : vous pourrez la reprendre.', NEXT_SEND],
     details, confirmLabel: 'Arrêter',
   });
   if (!ok) return null;

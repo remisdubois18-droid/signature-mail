@@ -4,7 +4,7 @@ import {
 } from './core.js';
 import { groupPicker } from './ui-annuaire-groups.js';
 import { moreMenu } from './ui-annuaire-menu.js';
-import { personalExampleHtml, periodText } from './ui-commun.js';
+import { personalExampleHtml, ruleWhenText } from './ui-commun.js';
 import { envoiName, envoiHref, readFleet, readSuivi, pcState, pcsFor } from './ui-annuaire-suivi.js';
 
 // ---------- écran « Personnes et services » (refonte, chantier R3) ----------
@@ -549,7 +549,7 @@ function explanation(e, p) {
   if (e.status === 'disabled') {
     sentence.append('fiche désactivée : ', e.personName, ' ne reçoit aucune signature.');
   } else if (e.status === 'none') {
-    sentence.append('aucune ligne de Destinataires et périodes ne concerne ', e.personName, ' aujourd\'hui : ajoutez une ligne « Tout le personnel ».');
+    sentence.append('aucune signature de Destinataires et périodes ne concerne ', e.personName, ' aujourd\'hui : donnez une signature à « Tout le personnel ».');
   } else if (e.status === 'nosignature') {
     sentence.append(e.personName, ' ne reçoit aucune signature, pas même une bannière : ', reason(e, who), ' (ligne « ', rLink(e.rule), ' »).');
   } else if (e.status === 'personal') {
@@ -558,11 +558,11 @@ function explanation(e, p) {
     sentence.append(e.personName, ' reçoit la signature « ', tLink(e.rule), ' » ');
     if (e.rule.targetKind === 'Group') sentence.append('parce que ', who, ' fait partie du groupe ', h('strong', { text: e.group }), '.');
     else if (e.rule.targetKind === 'User') sentence.append('parce que son adresse est nommée dans la ligne « ', rLink(e.rule), ' ».');
-    else sentence.append(': c\'est celle de tout le personnel, et aucune ligne placée avant ne concerne ', who, '.');
+    else sentence.append(': c\'est celle de tout le personnel, et aucune signature plus précise ne concerne ', who, '.');
   }
   box.append(sentence);
   if (e.rule && ['applied', 'personal', 'nosignature'].includes(e.status)) {
-    order.append('Dans Destinataires et périodes, la ligne « ', rLink(e.rule), ' » est la première qui concerne ', who,
+    order.append('Dans Destinataires et périodes, « ', rLink(e.rule), ' » est la plus précise pour ', who,
       ...(e.overridden && e.overridden.length ? [' : elle passe avant ', ...names(e.overridden)] : []), '.');
     box.append(order);
   }
@@ -575,12 +575,12 @@ function explanation(e, p) {
   const banner = (r) => h('strong', {}, '« ', ficheLink({ href: ruleHref(r, true), text: r.templateName || r.name, className: 'dir-explain-link', title: 'Voir cette bannière dans Destinataires et périodes' }), ' »');
   const banners = [];
   for (const r of (e.additions || [])) {
-    const period = periodText(r.validFrom, r.validUntil);
+    const period = ruleWhenText(r);
     banners.push(h('li', { class: 'dir-banner now' }, icon('banner'), h('span', {}, 'La bannière ', banner(r), ' est ajoutée dessous', period ? ' (' + period + ')' : '', '.')));
   }
   for (const r of (e.additionsNotInPeriod || [])) {
     const future = r.validFrom && r.validFrom > today;
-    banners.push(h('li', { class: 'dir-banner ' + (future ? 'future' : 'past') }, icon('calendar'), h('span', {}, 'La bannière ', banner(r), future ? ' s\'ajoutera dessous ' : ' s\'ajoutait dessous ', periodText(r.validFrom, r.validUntil), '.')));
+    banners.push(h('li', { class: 'dir-banner ' + (future ? 'future' : 'past') }, icon('calendar'), h('span', {}, 'La bannière ', banner(r), future ? ' s\'ajoutera dessous ' : ' s\'ajoutait dessous ', ruleWhenText(r), '.')));
   }
   for (const r of (e.additionsExcludedBy || [])) {
     banners.push(h('li', { class: 'dir-banner excluded' }, icon('info'), h('span', {}, 'La bannière ', banner(r), ' ne s\'ajoute pas pour ', who, ' (exception).')));
@@ -591,7 +591,7 @@ function explanation(e, p) {
     const future = r.validFrom && r.validFrom > today;
     box.append(h('p', { class: 'small-text dir-explain-period' }, icon('calendar'), ' ',
       future ? 'À venir : ' : 'Terminée : ', who, future ? ' recevra ' : ' recevait ',
-      r.templateName ? ['la signature « ', tLink(r), ' »'] : 'une autre signature', ' ', periodText(r.validFrom, r.validUntil), ' (ligne « ', rLink(r), ' »).'));
+      r.templateName ? ['la signature « ', tLink(r), ' »'] : 'une autre signature', ' ', ruleWhenText(r), ' (« ', rLink(r), ' »).'));
   }
   return box;
 

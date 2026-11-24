@@ -123,7 +123,7 @@ function png(width, height) {
   // (écran « Affectations » : formulaire guidé — signature, population, période, nom.)
   const newAssignment = async ({ name, person, group, from, until }) => {
     await page.goto(base + '#/rules');
-    await page.waitForSelector('#assign-list .assign-row');
+    await page.waitForSelector('#assign-list .sig-card');
     await page.click('#rule-new');
     await page.waitForSelector('#step-sig');
     await page.check('input[name="rule-signature"][value="t:commercial"]');
@@ -139,7 +139,7 @@ function png(width, height) {
     }
     await page.fill('#rule-name', name);
     await page.click('#rule-save');
-    await page.waitForSelector('#assign-list .assign-row.recent:has-text("' + name + '")');
+    await page.waitForSelector('#assign-list .sig-card.recent:has-text("' + name + '")');
   };
   await newAssignment({ name: 'Emma — commerciale', person: 'emma.petit' });
   await page.goto(base + '#/simulator');
@@ -173,7 +173,7 @@ function png(width, height) {
   }, null, { timeout: 8000 });
 
   await page.goto(base + '#/rules');
-  await page.waitForSelector('#assign-list .assign-row');
+  await page.waitForSelector('#assign-list .sig-card');
   await page.click('#publish-button');
   await page.click('#review-publish'); // bilan avant l'envoi aux PC
   await page.waitForSelector('#publication-summary >> text=Envoyé aux PC', { timeout: 8000 });

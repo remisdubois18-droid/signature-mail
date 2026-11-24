@@ -67,6 +67,74 @@ export function periodSentence(from, until) {
   return 'dès l\'envoi aux PC, sans date de fin';
 }
 
+// ---------- jours de la semaine ----------
+
+// Jours des règles (format du serveur), du lundi au dimanche.
+export const WEEKDAYS = [
+  { key: 'Monday', name: 'lundi', short: 'Lun' }, { key: 'Tuesday', name: 'mardi', short: 'Mar' }, { key: 'Wednesday', name: 'mercredi', short: 'Mer' },
+  { key: 'Thursday', name: 'jeudi', short: 'Jeu' }, { key: 'Friday', name: 'vendredi', short: 'Ven' }, { key: 'Saturday', name: 'samedi', short: 'Sam' },
+  { key: 'Sunday', name: 'dimanche', short: 'Dim' },
+];
+
+// Jours retenus d'une règle, dans l'ordre de la semaine ; [] = tous les jours.
+export function ruleDays(rule) {
+  const days = new Set((rule && rule.days) || []);
+  const list = WEEKDAYS.filter((d) => days.has(d.key));
+  return list.length === 7 ? [] : list;
+}
+
+// « le lundi et le mardi », « du lundi au vendredi », « le lundi, le mercredi et le vendredi » ; '' = tous les jours.
+export function daysText(days) {
+  const list = WEEKDAYS.filter((d) => (days || []).includes(d.key));
+  if (!list.length || list.length === 7) return '';
+  const index = list.map((d) => WEEKDAYS.indexOf(d));
+  const consecutive = index.every((n, i) => i === 0 || n === index[i - 1] + 1);
+  if (list.length >= 3 && consecutive) return 'du ' + list[0].name + ' au ' + list[list.length - 1].name;
+  const names = list.map((d) => 'le ' + d.name);
+  return names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' et ' + names[names.length - 1];
+}
+
+// Quand : dates et jours ensemble (« du 1er au 14 décembre inclus, le lundi et le mardi ») ; '' = tout le temps.
+export function ruleWhenText(rule) {
+  return [periodText(rule.validFrom, rule.validUntil), daysText(rule.days)].filter(Boolean).join(', ');
+}
+
+// Tous les jours / certains jours seulement (cases Lun … Dim). onChange({ days, valid }) ; days = null pour tous les jours.
+export function weekdaysPicker({ days, onChange, idPrefix = 'per' }) {
+  let chosen = new Set(ruleDays({ days }).map((d) => d.key));
+  let mode = chosen.size ? 'some' : 'all';
+  const error = h('p', { class: 'field-error', id: idPrefix + '-days-error', role: 'alert', hidden: true });
+  const summary = h('p', { class: 'period-summary', id: idPrefix + '-days-summary', 'aria-live': 'polite' });
+  const value = () => (mode === 'all' ? null : WEEKDAYS.filter((d) => chosen.has(d.key)).map((d) => d.key));
+  const boxes = h('div', { class: 'day-chips', role: 'group', 'aria-label': 'Jours de la semaine' }, WEEKDAYS.map((d) => {
+    const input = h('input', { type: 'checkbox', id: idPrefix + '-day-' + d.key, value: d.key, checked: chosen.has(d.key) });
+    input.addEventListener('change', () => { if (input.checked) chosen.add(d.key); else chosen.delete(d.key); update(); });
+    return h('label', { class: 'day-chip', for: input.id, title: d.name }, input, h('span', { text: d.short }));
+  }));
+  const update = () => {
+    boxes.hidden = mode === 'all';
+    boxes.querySelectorAll('.day-chip').forEach((c) => c.classList.toggle('checked', c.querySelector('input').checked));
+    const v = value();
+    const empty = mode === 'some' && (!v || !v.length);
+    error.hidden = !empty;
+    error.textContent = empty ? 'Cochez au moins un jour.' : '';
+    summary.textContent = mode === 'all' ? '' : empty ? '' : v.length === 7 ? 'Tous les jours.' : 'Seulement ' + daysText(v) + '. Les autres jours, chacun reçoit sa signature habituelle.';
+    summary.hidden = !summary.textContent;
+    if (onChange) onChange({ days: v && v.length && v.length < 7 ? v : null, valid: !empty });
+  };
+  const radio = (key, label) => h('label', { class: 'uc-choice' + (mode === key ? ' selected' : '') },
+    h('input', { type: 'radio', name: idPrefix + '-days-mode', value: key, id: idPrefix + '-days-' + key, checked: mode === key, onchange: () => {
+      mode = key; radios.querySelectorAll('.uc-choice').forEach((c) => c.classList.toggle('selected', c.querySelector('input').checked)); update();
+      if (key === 'some') { const first = boxes.querySelector('input'); if (first) first.focus(); }
+    } }),
+    h('span', { text: label }));
+  const radios = h('div', { class: 'uc-choice-row', role: 'radiogroup', 'aria-label': 'Quels jours ?' }, radio('all', 'Tous les jours'), radio('some', 'Certains jours de la semaine'));
+  const element = h('div', { class: 'weekdays-picker' }, radios, boxes, error, summary);
+  element.getValue = value;
+  update();
+  return element;
+}
+
 // ---------- noms ----------
 
 export function personByKey(value) {
@@ -146,8 +214,9 @@ const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 // « La bannière « Noël » est ajoutée sous la signature de tout le personnel du 1er au 31 décembre inclus. »
 // « Le groupe Conservatoire reçoit la signature « Portes ouvertes » du 1er au 15 mars inclus. »
 // « Tout le personnel garde sa propre signature. »  « Le groupe Comptes techniques ne reçoit aucune signature. »
+// « Camille Rousseau reçoit la signature « Pôle Culture » le lundi et le mardi. »
 export function ruleSentence(rule, { tag = 'p', className = 'rule-sentence', id } = {}) {
-  const period = periodText(rule.validFrom, rule.validUntil);
+  const period = ruleWhenText(rule);
   // « …, sauf Conservatoire — Accueil, reçoit… » : l'exception est encadrée de virgules.
   const except = (rule.exclusions || []).length > 0;
   const tail = period ? (except && rule.layer === 'Addition' ? ', ' : ' ') + period + '.' : '.';

@@ -1,7 +1,7 @@
 // ---------- écran « Fiche d'une campagne » : #/campagne/<id> (chantier R2) ----------
 // Une campagne = une bannière ajoutée sous la signature (layer « Addition ») ou une signature avec des dates. La fiche dit,
 // en phrases : ce qui est prévu, pour qui (nombre réel), quand (dates en clair), l'état, qui l'a préparée ; ce qu'une
-// personne recevra avant, pendant et après (aperçus) ; qui est inclus, exclu, couvert par une ligne plus haut. Actions :
+// personne recevra avant, pendant et après (aperçus) ; qui est inclus, exclu, qui reçoit une signature plus précise. Actions :
 // Modifier, Modifier les dates / Prolonger, Dupliquer, Arrêter / Reprendre, Supprimer — chacune dit qu'elle partira au
 // prochain envoi aux PC ; rien n'est envoyé sans « Envoyer aux PC ».
 import {
@@ -227,7 +227,7 @@ export async function renderCampagne(main, detail, params) {
     return h('div', { class: cls + (inEffect && d.kind === 'during' ? ' in-effect' : '') },
       head,
       h('p', { class: 'abc-what' }, h('strong', { text })),
-      d.kind === 'during' && !inEffect ? h('p', { class: 'small-text warning-text', text: 'Cette personne n\'est pas concernée à cette date (exception, ou une ligne plus haut décide pour elle).' }) : null,
+      d.kind === 'during' && !inEffect ? h('p', { class: 'small-text warning-text', text: 'Cette personne n\'est pas concernée à cette date (exception, ou une signature plus précise passe avant pour elle).' }) : null,
       h('div', { class: 'abc-preview' }, frame),
       e && e.personal ? h('p', { class: 'preview-legend small-text muted' }, icon('info'), h('span', { text: 'En pointillés : la signature écrite par la personne dans Outlook, gardée telle quelle.' })) : null);
   }
