@@ -4,6 +4,39 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-24) — « Destinataires et périodes » lisible d'un coup d'œil, jours de la semaine, boîtes partagées
+- **Une carte par signature** : miniature, qui la reçoit (groupes ●, personnes ◆, « Tout le personnel »), exceptions
+  barrées, quand (« Tout le temps », dates, jours), nombre de personnes, **« Changer qui la reçoit »** et **« Changer les
+  dates »** (le formulaire s'ouvre directement à la bonne étape). Une **frise de trois mois** montre chaque signature et
+  bannière dans le temps, avec aujourd'hui marqué. Bannières et brouillons à part.
+- **Plus d'ordre à gérer : la plus précise l'emporte.** Une personne nommée passe avant son groupe, qui passe avant tout
+  le personnel ; pendant ses dates (ou ses jours), une campagne passe avant une signature permanente ; un compte « sans
+  signature » le reste toujours. « Changer l'ordre » et « place dans la liste » disparaissent.
+- **« À décider »** : seul cas où l'on vous demande, des personnes dans deux groupes qui ont chacun leur signature
+  (« 12 personnes sont à la fois dans « Ventes » et dans « Conservatoire » ») ; un clic sur la signature voulue.
+- **Avertissement au moment de choisir les destinataires** : « 32 personnes reçoivent déjà « Conservatoire » : elles
+  recevront « Pôle Culture » à la place », qui garde une signature plus précise et pourquoi ; si le groupe a déjà sa
+  signature, la question est posée tout de suite (« les faire passer à celle-ci » / « elles la gardent »).
+- **Signature selon le jour de la semaine** (« Certains jours de la semaine » : Lun … Dim) : par exemple « Pôle Culture »
+  le lundi et le mardi, « Pôle Sport » les autres jours. Le PC change de signature dès minuit, sans attendre la console ;
+  la passerelle suit aussi le jour.
+- **« Aujourd'hui je travaille pour… »** (clic droit sur l'icône près de l'horloge) : une personne qui travaille pour
+  plusieurs services choisit sa signature de la journée ; « Automatique (selon le jour) » revient à la signature prévue ;
+  le choix est oublié le lendemain. Ses signatures possibles sont aussi dans Outlook (Insérer › Signature,
+  « Signature Manager - … ») et le mode strict les accepte. Proposé seulement aux personnes qui ont vraiment plusieurs
+  services (pas « tout le personnel » quand un groupe a sa signature, ni les campagnes datées).
+- **Boîtes partagées** : ajoutée comme compte dans Outlook, chaque compte a sa propre signature par défaut (changer « De »
+  change la signature) ; choisie dans « De » sur le même compte, la signature du message est remplacée à l'envoi par
+  celle de la boîte (ou retirée pour « aucune signature »), avec ou sans mode strict. À la désinstallation, chaque compte
+  retrouve sa signature.
+- « Pourquoi cette signature ? » et la fiche d'une personne parlent simplement (« son nom figure dans… », « passe ces
+  jours-là avant… »), sans numéro d'ordre. Diagnostic de l'agent : adresse de chaque compte, choix du jour.
+- **À savoir** : un agent d'une version antérieure applique une règle « certains jours » tous les jours : installer le
+  nouvel agent avant d'utiliser les jours de la semaine. Les espaces existants passent à la nouvelle priorité : le bilan
+  d'envoi liste les personnes qui changent de signature avant tout envoi.
+- Tests : 639 (dont 8 contre OpenLDAP), 39 nouveaux (moteur, paquet, passerelle, API « À décider », agent, de la console à
+  l'agent selon le jour) ; nouveau parcours Chromium « Destinataires en cartes ».
+
 ### Corrigé (2026-11-24) — « Retirer la signature Outlook » ne fait plus perdre sa signature personnelle
 - Outlook recopie dans **chaque compte** la signature imposée par l'agent ; la désinstallation ne rétablissait que le
   réglage commun : les comptes restaient sur la signature de l'agent, supprimée, et la signature personnelle n'était plus

@@ -1,6 +1,6 @@
 # STATUS
 
-**Dernière mise à jour : 2026-11-20 — refonte « agir d'abord » de toute la console : accueil « Que souhaitez-vous faire ? », assistant « Ajouter une bannière » de bout en bout (image, destinataires, dates, bilan, envoi confirmé), bannières ajoutées sous la signature de chacun sans la remplacer, brouillons jamais envoyés (même par un collègue), nouveaux mots (Signatures et bannières, Destinataires et périodes, Personnes et services, Envois aux PC, PC équipés, Réglages). Avant : simplification, complément sous la signature personnelle, lot 1.**
+**Dernière mise à jour : 2026-11-24 — « Destinataires et périodes » en cartes (frise, « À décider », avertissement), priorité « la plus précise l'emporte », signature selon le jour de la semaine et « Aujourd'hui je travaille pour… » sur le PC, boîtes partagées (signature par compte, signature de la boîte choisie dans « De »).**
 
 ## Cadre en vigueur
 - Produit **multi-plateforme** (ADR-010) : remplissage des signatures dans les logiciels + blocage à l'envoi, ciblage **utilisateur / groupe / tous**, installé chez le client.
@@ -18,7 +18,7 @@
 |---|---|
 | `SigMgr.Signature.Core` — empreinte, marqueurs, paquets signés ECDSA, activation atomique | 56 |
 | `SigMgr.Rendering` — modèle par blocs (colonnes, conditions, bannière, réseaux sociaux), HTML email + texte, validation, mode expert assaini, images du PC | 100 |
-| `SigMgr.Rules` — règles tous / groupe / utilisateur, exceptions, périodes, compilation par adresse, explication « pourquoi / pour qui » | 32 |
+| `SigMgr.Rules` — règles tous / groupe / utilisateur, exceptions, périodes, **jours de la semaine**, **la plus précise l'emporte** (personne > groupe > tout le personnel ; campagne pendant ses dates), égalités « À décider », compilation par adresse, explication « pourquoi / pour qui » | voir total |
 | `SigMgr.Publishing` — compilation de publication, variantes dédupliquées, calendrier, images embarquées, paquet signé, comparaison de versions | 17 |
 | `SigMgr.Server` — API par domaine, stockage atomique, mode poste et **console partagée** (comptes, sessions, anti-CSRF par session, HTTPS, enrôlement et secret par poste, sauvegarde et restauration), annuaire (saisie, import avec aperçu, **synchronisation Active Directory** contre un annuaire simulé), paramètres, règles et publications (historique, retour arrière), éditeur (miniatures, renommage, duplication), **agent Outlook contre la vraie console** (installation, verrou, images, périodes, mode strict par groupe, contrôle à l'envoi, alertes du parc, désinstallation) | 162 (serveur réel), dont **8 contre un OpenLDAP réel** (conteneur, `tools/ldap-test-server.sh`) |
 | Console web | **7 parcours Chromium** (`tools/console-e2e.sh`, chacun sur une console neuve) : guide Windows, administration (tableau de bord, paramètres, confirmations, téléphone), console partagée (premier compte, connexion, blocage, enrôlement, sauvegarde), postes (parc, alertes, fiche, mode strict par groupe), éditeur (colonnes, conditions, bannière, réseaux, glisser-déposer), annuaire et Active Directory, règles et publications (exceptions, pourquoi, retour arrière) ; 0 erreur JavaScript |
@@ -27,7 +27,7 @@
 | **Passerelle + Postfix 3.8.6 réel** (`tools/gateway-e2e.sh`, en CI) | 23/23 : signature, restauration, pièce jointe et S/MIME intacts, **DKIM vérifié par dkimpy** (y compris lignes de 997 à 5 000 caractères), refus sans jeton, jeton jamais délivré, passerelle arrêtée / bloquée → messages délivrés, 300 messages signés ; p50 1,7 ms / p99 5,4 ms avec DKIM |
 | **Image conteneur construite depuis le paquet** (`tools/gateway-container.sh`, en CI) | 28/28 : configuration fermée par défaut (5 refus dont relais ouvert et injection), compte de service, import, jeton, DKIM créé au démarrage, domaine étranger refusé, relance automatique du module, persistance, sonde de santé, arrêt propre, 2e instance avec secrets partagés |
 
-**Total : 600 tests automatisés (dont 8 contre OpenLDAP) + 15 parcours Chromium (dont « Mes coordonnées » (correction depuis le PC, personne hors annuaire), « Noël repris le lendemain puis envoyé », « logo remplacé », « plusieurs anciens logos puis toutes les images », « deux collègues », « signature d'une personne et PC en retard », et le parcours complet « communication puis technicien ») + 51 vérifications de bout en bout (Postfix, image), 0 échec ; aucun paquet vulnérable connu.**
+**Total : 639 tests automatisés (dont 8 contre OpenLDAP) + 16 parcours Chromium (dont « Destinataires en cartes » (frise, à décider, jours de la semaine, avertissement), « Mes coordonnées » (correction depuis le PC, personne hors annuaire), « Noël repris le lendemain puis envoyé », « logo remplacé », « plusieurs anciens logos puis toutes les images », « deux collègues », « signature d'une personne et PC en retard », et le parcours complet « communication puis technicien ») + 51 vérifications de bout en bout (Postfix, image), 0 échec ; aucun paquet vulnérable connu.**
 
 Démonstration : page « Essais de la passerelle » (dix messages réels avant / après, capturés le 18/11 à travers Postfix + passerelle) publiée pour le commanditaire.
 
