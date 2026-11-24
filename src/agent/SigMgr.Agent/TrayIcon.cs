@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,8 +13,9 @@ namespace SigMgr.Agent.Host;
 
 /// <summary>
 /// Icône de l'agent dans la zone de notification (à côté de l'horloge), quand il tourne en arrière-plan : « Mes coordonnées… »
-/// (aussi au double-clic), « Ouvrir la console de signatures » (console de ce PC seulement), une ligne d'état, et
-/// « Masquer cette icône… ». Pas de « Quitter » : l'agent est relancé automatiquement de toute façon.
+/// (aussi au double-clic), « Aujourd'hui je travaille pour… » (quand la personne a plusieurs signatures possibles),
+/// « Ouvrir la console de signatures » (console de ce PC seulement), une ligne d'état, et « Masquer cette icône… ». Pas de
+/// « Quitter » : l'agent est relancé automatiquement de toute façon.
 /// L'icône vit sur son propre fil (STA, boucle de messages Windows) : elle ne bloque jamais la boucle de vérification, et
 /// une erreur de l'icône est seulement notée dans le journal (l'agent continue sans elle).
 /// </summary>
@@ -23,23 +26,28 @@ internal sealed class TrayIcon : IDisposable
 
     private readonly Action openDetails;
     private readonly Action openConsole;
+    private readonly Action<string, string?> chooseForToday;
     private readonly Action<string> log;
     private readonly Thread thread;
     private readonly ManualResetEventSlim ready = new(false);
     private volatile SynchronizationContext? ui;
     private volatile string status = TrayStatus.Starting;
     private volatile bool consoleOffered;
+    private volatile IReadOnlyList<DayChoice> choices = [];
+    private string choicesKey = string.Empty;
     private NotifyIcon? icon;
     private ToolStripMenuItem? statusItem;
+    private ToolStripMenuItem? dayItem;
     private ToolStripMenuItem? consoleItem;
     private DateTime lastDetails = DateTime.MinValue;
     private int disposed;
 
-    private TrayIcon(bool consoleOffered, Action openDetails, Action openConsole, Action<string> log)
+    private TrayIcon(bool consoleOffered, Action openDetails, Action openConsole, Action<string, string?> chooseForToday, Action<string> log)
     {
         this.consoleOffered = consoleOffered;
         this.openDetails = openDetails;
         this.openConsole = openConsole;
+        this.chooseForToday = chooseForToday;
         this.log = log;
         thread = new Thread(Run) { IsBackground = true, Name = "Icône de la zone de notification" };
         thread.SetApartmentState(ApartmentState.STA);
@@ -49,13 +57,17 @@ internal sealed class TrayIcon : IDisposable
     /// <param name="consoleOffered">Proposer « Ouvrir la console de signatures » (console de ce PC).</param>
     /// <param name="openDetails">Ouvre « Mes coordonnées » (appelé hors du fil de l'icône).</param>
     /// <param name="openConsole">Ouvre la console (appelé hors du fil de l'icône).</param>
-    public static TrayIcon? Start(bool consoleOffered, Action openDetails, Action openConsole, Action<string> log)
+    /// <param name="chooseForToday">
+    /// « Aujourd'hui je travaille pour… » : adresse du compte et signature choisie (<c>null</c> : automatique) ; appelé hors
+    /// du fil de l'icône, il doit seulement transmettre le choix à la boucle de l'agent.
+    /// </param>
+    public static TrayIcon? Start(bool consoleOffered, Action openDetails, Action openConsole, Action<string, string?> chooseForToday, Action<string> log)
     {
         ArgumentNullException.ThrowIfNull(log);
         TrayIcon? tray = null;
         try
         {
-            tray = new TrayIcon(consoleOffered, openDetails, openConsole, log);
+            tray = new TrayIcon(consoleOffered, openDetails, openConsole, chooseForToday, log);
             tray.thread.Start();
             if (!tray.ready.Wait(TimeSpan.FromSeconds(10)))
             {
@@ -82,6 +94,24 @@ internal sealed class TrayIcon : IDisposable
 
         status = text;
         Post(ApplyStatus);
+    }
+
+    /// <summary>
+    /// Signatures au choix pour aujourd'hui (appelable depuis n'importe quel fil) : « Aujourd'hui je travaille pour… » est
+    /// affiché seulement s'il y en a ; un sous-menu par compte si plusieurs comptes en ont.
+    /// </summary>
+    public void SetChoices(IReadOnlyList<DayChoice> list)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        string key = string.Join("\n", list.Select(c => string.Join("|", c.Account, c.Address, c.VariantId, c.Name, c.IsAutomatic, c.IsChosen, c.IsCurrent)));
+        if (key == choicesKey)
+        {
+            return;
+        }
+
+        choicesKey = key;
+        choices = list;
+        Post(ApplyChoices);
     }
 
     /// <summary>Affiche ou masque « Ouvrir la console de signatures » (la console de l'agent peut changer d'adresse).</summary>
@@ -147,6 +177,7 @@ internal sealed class TrayIcon : IDisposable
             bold = new Font(details.Font, FontStyle.Bold);
             details.Font = bold; // action du double-clic
             details.Click += (_, _) => OpenDetails();
+            dayItem = new ToolStripMenuItem("Aujourd'hui je travaille pour…") { Visible = false };
             consoleItem = new ToolStripMenuItem("Ouvrir la console de signatures") { Visible = consoleOffered };
             consoleItem.Click += (_, _) => Launch(openConsole, "ouverture de la console");
             var hide = new ToolStripMenuItem("Masquer cette icône jusqu'à la prochaine ouverture de session");
@@ -158,7 +189,7 @@ internal sealed class TrayIcon : IDisposable
                     log("Icône de la zone de notification masquée jusqu'à la prochaine ouverture de session.");
                 }
             };
-            menu.Items.AddRange([statusItem, new ToolStripSeparator(), details, consoleItem, new ToolStripSeparator(), hide]);
+            menu.Items.AddRange([statusItem, new ToolStripSeparator(), details, dayItem, consoleItem, new ToolStripSeparator(), hide]);
 
             icon = new NotifyIcon
             {
@@ -176,6 +207,7 @@ internal sealed class TrayIcon : IDisposable
             icon.Visible = true;
             ui = context;
             ApplyStatus(); // état reçu pendant la création
+            ApplyChoices();
             ready.Set();
             Application.Run();
         }
@@ -219,6 +251,63 @@ internal sealed class TrayIcon : IDisposable
             icon.Text = TrayStatus.Tooltip(text);
         }
     }
+
+    /// <summary>
+    /// « Aujourd'hui je travaille pour… » : une ligne par signature (cochée : celle utilisée aujourd'hui), puis
+    /// « Automatique (selon le jour) » (cochée tant que la personne n'a rien choisi). Plusieurs comptes concernés : un
+    /// sous-menu par adresse.
+    /// </summary>
+    private void ApplyChoices()
+    {
+        if (dayItem is null)
+        {
+            return;
+        }
+
+        foreach (ToolStripItem old in dayItem.DropDownItems.Cast<ToolStripItem>().ToList())
+        {
+            old.Dispose();
+        }
+
+        dayItem.DropDownItems.Clear();
+        List<IGrouping<string, DayChoice>> groups = [.. choices.GroupBy(c => c.Account, StringComparer.OrdinalIgnoreCase)];
+        foreach (IGrouping<string, DayChoice> group in groups)
+        {
+            if (groups.Count == 1)
+            {
+                AddChoices(dayItem.DropDownItems, group);
+            }
+            else
+            {
+                var accountItem = new ToolStripMenuItem(group.Key);
+                AddChoices(accountItem.DropDownItems, group);
+                dayItem.DropDownItems.Add(accountItem);
+            }
+        }
+
+        dayItem.Visible = groups.Count > 0;
+    }
+
+    private void AddChoices(ToolStripItemCollection items, IGrouping<string, DayChoice> group)
+    {
+        foreach (DayChoice choice in group)
+        {
+            var item = new ToolStripMenuItem(choice.IsAutomatic ? choice.Name + " (prévue aujourd'hui)" : choice.Name) { Checked = choice.IsCurrent };
+            string address = choice.Address;
+            string variantId = choice.VariantId;
+            item.Click += (_, _) => Choose(address, variantId);
+            items.Add(item);
+        }
+
+        items.Add(new ToolStripSeparator());
+        string accountAddress = group.First().Address;
+        var automatic = new ToolStripMenuItem("Automatique (selon le jour)") { Checked = !group.Any(c => c.IsChosen) };
+        automatic.Click += (_, _) => Choose(accountAddress, null);
+        items.Add(automatic);
+    }
+
+    private void Choose(string address, string? variantId) =>
+        Launch(() => chooseForToday(address, variantId), "choix de la signature du jour");
 
     /// <summary>Double-clic ou menu : une seule fenêtre « Mes coordonnées » même si l'on clique plusieurs fois.</summary>
     private void OpenDetails()

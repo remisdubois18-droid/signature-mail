@@ -19,12 +19,31 @@ public sealed class PublishedSignatures
     {
         /// <summary>Changements programmés (règles temporaires).</summary>
         public List<Period>? Periods { get; init; }
+
+        /// <summary>
+        /// Signatures que la personne peut choisir pour la journée (« Aujourd'hui je travaille pour… »), signature automatique
+        /// comprise : identifiants de variantes. Présent seulement à partir de deux ; absent des paquets plus anciens.
+        /// </summary>
+        public List<string>? Alternatives { get; init; }
     }
 
-    public sealed record Period(DateTimeOffset From, DateTimeOffset? Until, string Action, string? VariantId);
+    public sealed record Period(DateTimeOffset From, DateTimeOffset? Until, string Action, string? VariantId)
+    {
+        /// <summary>
+        /// Jours de la semaine où la période s'applique (norme ISO : 1 = lundi … 7 = dimanche), selon la date du PC.
+        /// Absent (ou vide) : tous les jours.
+        /// </summary>
+        public List<int>? Days { get; init; }
+
+        /// <summary>Vrai si la période vaut pour ce jour de la semaine (ISO).</summary>
+        public bool AppliesOn(int isoDay) => Days is not { Count: > 0 } || Days.Contains(isoDay);
+    }
 
     public sealed record Variant(string Id, string Html, string Text)
     {
+        /// <summary>Nom affiché de la signature (ex. « Pôle Culture ») ; absent des paquets plus anciens.</summary>
+        public string? Name { get; init; }
+
         /// <summary>« appendToPersonal » : complément ajouté sous la signature personnelle de la personne.</summary>
         public string? Placement { get; init; }
 
@@ -35,6 +54,9 @@ public sealed class PublishedSignatures
         public bool? RemoveAllImages { get; init; }
 
         public bool IsComplement => string.Equals(Placement, "appendToPersonal", StringComparison.Ordinal);
+
+        /// <summary>Nom montré à la personne : celui de la console, sinon l'identifiant de la variante.</summary>
+        public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Id : Name.Trim();
     }
 
     private sealed record AssignmentsFile(long Version, List<Assignment> Assignments);
@@ -69,17 +91,68 @@ public sealed class PublishedSignatures
         return result;
     }
 
-    /// <summary>Affectation en vigueur à l'instant donné (période programmée en cours, sinon affectation de base).</summary>
-    public Assignment? Find(string address, DateTimeOffset at)
+    /// <summary>Jour de la semaine (ISO : 1 = lundi … 7 = dimanche) de l'instant donné, à l'heure du PC.</summary>
+    public static int IsoDay(DateTimeOffset at, TimeZoneInfo zone)
     {
+        ArgumentNullException.ThrowIfNull(zone);
+        DayOfWeek day = TimeZoneInfo.ConvertTime(at, zone).DayOfWeek;
+        return day == DayOfWeek.Sunday ? 7 : (int)day;
+    }
+
+    /// <summary>
+    /// Affectation en vigueur à l'instant donné : la première période programmée en cours (et valable ce jour de la
+    /// semaine, à l'heure du PC), sinon l'affectation de base.
+    /// </summary>
+    /// <param name="zone">Fuseau horaire du PC (null : celui de Windows) : il donne le jour de la semaine.</param>
+    public Assignment? Find(string address, DateTimeOffset at, TimeZoneInfo? zone = null)
+    {
+        ArgumentNullException.ThrowIfNull(address);
         string key = address.Trim();
         Assignment? assignment = assignments.GetValueOrDefault(key);
-        Period? current = periods.GetValueOrDefault(key)?.FirstOrDefault(p => p.From <= at && (p.Until is null || at < p.Until));
-        return assignment is null || current is null ? assignment : new Assignment(assignment.Address, current.Action, current.VariantId);
+        int day = IsoDay(at, zone ?? TimeZoneInfo.Local);
+        Period? current = periods.GetValueOrDefault(key)?.FirstOrDefault(p => p.From <= at && (p.Until is null || at < p.Until) && p.AppliesOn(day));
+        return assignment is null || current is null
+            ? assignment
+            : new Assignment(assignment.Address, current.Action, current.VariantId) { Alternatives = assignment.Alternatives };
+    }
+
+    /// <summary>
+    /// Signatures que la personne de cette adresse peut choisir pour la journée (variantes présentes dans le paquet,
+    /// dans l'ordre de la console) ; vide s'il y en a moins de deux.
+    /// </summary>
+    public IReadOnlyList<string> AlternativesFor(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        List<string> found = [.. (assignments.GetValueOrDefault(address.Trim())?.Alternatives ?? [])
+            .Where(id => id is not null && variants.ContainsKey(id))
+            .Distinct(StringComparer.Ordinal)];
+        return found.Count >= 2 ? found : [];
+    }
+
+    /// <summary>Prochain début ou fin de période programmée de cette adresse après l'instant donné, ou <c>null</c>.</summary>
+    public DateTimeOffset? NextBoundary(string address, DateTimeOffset after)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        DateTimeOffset? next = null;
+        foreach (Period period in periods.GetValueOrDefault(address.Trim()) ?? [])
+        {
+            foreach (DateTimeOffset? boundary in new[] { period.From, period.Until })
+            {
+                if (boundary is { } t && t > after && (next is null || t < next))
+                {
+                    next = t;
+                }
+            }
+        }
+
+        return next;
     }
 
     public Variant? VariantFor(Assignment assignment) =>
         assignment?.VariantId is { } id ? variants.GetValueOrDefault(id) : null;
+
+    /// <summary>Variante du paquet d'après son identifiant, ou <c>null</c>.</summary>
+    public Variant? VariantById(string? id) => id is null ? null : variants.GetValueOrDefault(id);
 
     /// <summary>Contenu des images à retirer de la signature personnelle (complément), lues dans le paquet vérifié.</summary>
     public IReadOnlyList<byte[]> RemovedImagesFor(Variant variant)

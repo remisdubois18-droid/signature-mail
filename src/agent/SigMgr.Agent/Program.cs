@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -279,13 +280,14 @@ public static partial class Program
         watcher.Deleted += (_, _) => changed.Set();
         watcher.Renamed += (_, _) => changed.Set();
 
-        // Contrôle à l'envoi (mode strict) : suit l'agent courant, même s'il est recréé (console trouvée ailleurs).
+        // Suivi des envois dans Outlook (boîte partagée choisie dans « De » ; contrôle de la signature en mode strict) : suit
+        // l'agent courant, même s'il est recréé (console trouvée ailleurs).
         AgentRunner active = runner;
         using var guard = new OutlookSendGuard(() => active, Log);
         // L'état du contrôle à l'envoi part dans le compte rendu de chaque cycle (écran « Postes » de la console).
         Func<bool, AgentSendCheck> probe = enabled =>
         {
-            guard.Update(enabled);
+            guard.Update(enabled || active.SendGuardWanted);
             return guard.Status;
         };
         runner.SendCheckProbe = probe;
@@ -293,23 +295,41 @@ public static partial class Program
         Func<IReadOnlyList<string>, bool> invite = _ => LaunchDetailsWindow(options, explicitServer, invitation: true);
         runner.DetailsInvitation = invite;
 
+        // « Aujourd'hui je travaille pour… » (icône) : le choix est appliqué par cette boucle, aussitôt, sans la console.
+        var dayRequests = new ConcurrentQueue<(string Address, string? VariantId)>();
+        using var chosen = new AutoResetEvent(false);
+
         // En arrière-plan (démarrage automatique) : icône à côté de l'horloge. Pas d'icône dans la fenêtre de messages (double-clic).
         Uri consoleUri = serverUri;
         using TrayIcon? tray = options.ContainsKey("arriere-plan")
             ? TrayIcon.Start(LocalConsoleLayout.Access(serverUri) != ConsoleAccess.Hidden,
                 () => LaunchDetailsWindow(options, explicitServer, invitation: false),
                 () => OpenConsole(consoleUri),
+                (address, variantId) =>
+                {
+                    dayRequests.Enqueue((address, variantId));
+                    chosen.Set();
+                },
                 Log)
             : null;
         bool contactConsole = true;
         bool consoleReached = false;
         bool waiting = true;
+        DateTimeOffset? nextChange = null;
         while (true)
         {
             try
             {
-                CycleReport report = runner.RunCycle(contactConsole);
-                if (!report.ConsoleReached && contactConsole && !explicitServer && AgentLayout.ResolveConsole(state, localAppData) is var found && found != serverUri)
+                CycleReport? chosenReport = null;
+                while (dayRequests.TryDequeue(out (string Address, string? VariantId) request))
+                {
+                    chosenReport = runner.ChooseForToday(request.Address, request.VariantId) ?? chosenReport;
+                }
+
+                // Choix du jour appliqué : vérification locale, la console n'est pas contactée à ce passage.
+                bool contacted = contactConsole && chosenReport is null;
+                CycleReport report = chosenReport ?? runner.RunCycle(contacted);
+                if (!report.ConsoleReached && contacted && !explicitServer && AgentLayout.ResolveConsole(state, localAppData) is var found && found != serverUri)
                 {
                     // Console relancée sur une autre adresse : on la rejoint aussitôt.
                     serverUri = found;
@@ -328,25 +348,30 @@ public static partial class Program
                     report = runner.RunCycle();
                 }
 
-                // Vérification locale (signature modifiée dans Outlook) : la console n'a pas été contactée, son état est inchangé.
-                consoleReached = contactConsole ? report.ConsoleReached : consoleReached;
+                // Vérification locale (signature modifiée dans Outlook, choix du jour) : la console n'a pas été contactée, son état est inchangé.
+                consoleReached = contacted ? report.ConsoleReached : consoleReached;
                 Guide(report);
-                guard.Update(runner.SendCheckEnabled);
+                guard.Update(runner.SendGuardWanted);
                 waiting = !report.ConsoleReached || report.AppliedVersion == 0 || report.Accounts.Count == 0
                     || report.Accounts.Any(a => a.Status == AgentAccountState.Unknown)
                     // Outlook pas encore rejoint : nouvel essai rapide (un envoi pourrait sinon échapper au contrôle).
                     || (runner.SendCheckEnabled && !guard.Attached);
-                tray?.SetStatus(TrayStatus.Describe(report, consoleReached, TimeSpan.FromSeconds(waiting ? quick : interval)));
+                nextChange = report.NextChange;
+                tray?.SetChoices(report.DayChoices);
+                tray?.SetStatus(TrayStatus.Describe(report, consoleReached, NextWait(waiting ? quick : interval, nextChange)));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // L'agent ne s'arrête jamais sur une erreur : la signature installée reste en place, nouvel essai au prochain cycle.
                 Log("Erreur pendant la vérification (" + ex.GetType().Name + ") : " + ex.Message + " — nouvel essai au prochain cycle.");
                 waiting = true;
+                nextChange = null;
                 tray?.SetStatus(TrayStatus.Failure(TimeSpan.FromSeconds(quick)));
             }
 
-            int signal = WaitHandle.WaitAny([stop, stopSignal, changed], TimeSpan.FromSeconds(waiting ? quick : interval));
+            // Réveil au plus tard au changement prévu (minuit : jour de la semaine, choix du jour oublié ; début ou fin d'une
+            // période), même sans nouvelle publication.
+            int signal = WaitHandle.WaitAny([stop, stopSignal, changed, chosen], NextWait(waiting ? quick : interval, nextChange));
             if (signal is 0 or 1)
             {
                 Log(signal == 1 ? "Agent arrêté (mise à jour ou désinstallation)." : "Agent arrêté.");
@@ -354,11 +379,28 @@ public static partial class Program
             }
 
             contactConsole = signal == WaitHandle.WaitTimeout;
-            if (!contactConsole)
+            if (signal == 2)
             {
                 Thread.Sleep(500); // laisser l'écriture en cours se terminer
             }
         }
+    }
+
+    /// <summary>Attente avant la prochaine vérification : l'intervalle habituel, ou moins si un changement est prévu avant.</summary>
+    private static TimeSpan NextWait(int seconds, DateTimeOffset? nextChange)
+    {
+        TimeSpan wait = TimeSpan.FromSeconds(seconds);
+        if (nextChange is { } next)
+        {
+            // Une seconde après le changement : la vérification tombe bien du bon côté de minuit.
+            TimeSpan until = next - DateTimeOffset.UtcNow + TimeSpan.FromSeconds(1);
+            if (until < wait)
+            {
+                wait = until < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : until;
+            }
+        }
+
+        return wait;
     }
 
     /// <summary>
@@ -581,14 +623,18 @@ public static partial class Program
             + " ; réponses = " + (host.GetMailSetting(AgentRunner.ReplySignatureSetting) ?? "(non définie)"));
         foreach (AccountSignatureChoice choice in host.AccountSignatureChoices())
         {
-            Console.WriteLine("  Compte Outlook           : " + choice.AccountKey.Split('\\')[^1] + " — nouveaux messages = " + (choice.NewSignature ?? "(aucune)")
-                + " ; réponses = " + (choice.ReplySignature ?? "(aucune)"));
+            Console.WriteLine("  Compte Outlook           : " + choice.AccountKey.Split('\\')[^1] + " (" + (choice.Address ?? "adresse non lue") + ")"
+                + " — nouveaux messages = " + (choice.NewSignature ?? "(aucune)") + " ; réponses = " + (choice.ReplySignature ?? "(aucune)"));
         }
         Console.WriteLine("  Console                  : " + serverUri);
         Console.WriteLine("  Dossier de l'agent       : " + state);
         AgentState saved = AgentState.Load(state);
         Console.WriteLine("  Mode strict              : " + (saved.HideOtherSignatures ? "oui" : "non") + " ; signatures installées : "
             + (saved.Installed.Count == 0 ? "aucune" : string.Join(", ", saved.Installed.Select(i => i.Name))));
+        Console.WriteLine("  Signature par compte     : " + (saved.AccountDefaults is { Count: > 0 } perAccount
+            ? "oui (plusieurs comptes) — " + string.Join(" ; ", perAccount.Select(a => a.Key.Split('\\')[^1] + " = " + a.Value))
+            : "non (réglage commun à tous les comptes)"));
+        DiagnosticDayChoices(host, state, serverUri, saved);
         Console.WriteLine("  Contrôle à l'envoi       : " + OutlookSendGuard.Probe());
         Console.WriteLine("  Agent lancé en administrateur : " + (Environment.IsPrivilegedProcess ? "oui" : "non"));
         Console.WriteLine("  Installé (démarrage auto.) : " + (Installation.IsInstalled() ? "oui (" + Installation.InstalledExecutable + ")" : "non"));
@@ -615,6 +661,38 @@ public static partial class Program
         }
 
         return 0;
+    }
+
+    /// <summary>Diagnostic : signatures au choix pour aujourd'hui (« Aujourd'hui je travaille pour… »), compte par compte.</summary>
+    [SupportedOSPlatform("windows")]
+    private static void DiagnosticDayChoices(WindowsOutlookHost host, string state, Uri serverUri, AgentState saved)
+    {
+        try
+        {
+            using HttpAgentServer server = Connect(serverUri, state);
+            IReadOnlyList<DayChoice> choices = new AgentRunner(host, server, state, _ => { }).ChoicesForToday();
+            if (choices.Count == 0)
+            {
+                Console.WriteLine("  Signature du jour        : pas de choix (une seule signature possible par compte)");
+            }
+
+            foreach (IGrouping<string, DayChoice> group in choices.GroupBy(c => c.Account, StringComparer.OrdinalIgnoreCase))
+            {
+                DayChoice? current = group.FirstOrDefault(c => c.IsCurrent);
+                Console.WriteLine("  Signature du jour        : " + group.Key + " → « " + (current?.Name ?? "aucune") + " » "
+                    + (group.Any(c => c.IsChosen) ? "(choisie par la personne pour aujourd'hui)" : "(automatique, selon le jour)")
+                    + " ; au choix : " + string.Join(", ", group.Select(c => c.Name + (c.IsAutomatic ? " [prévue aujourd'hui]" : string.Empty))));
+            }
+
+            foreach (TodayChoice choice in saved.TodayChoices ?? [])
+            {
+                Console.WriteLine("  Choix noté               : " + choice.Address + " = " + choice.VariantId + " (le " + choice.Date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) + ")");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
+            Console.WriteLine("  Signature du jour        : illisible pour l'instant (" + ex.GetType().Name + " : " + ex.Message + ")");
+        }
     }
 
     private static string? lastGuidance;

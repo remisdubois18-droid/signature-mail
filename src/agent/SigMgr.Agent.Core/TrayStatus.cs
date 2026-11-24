@@ -43,7 +43,9 @@ public static class TrayStatus
 
         if (report.Accounts.Any(a => a.Status == AgentAccountState.Installed))
         {
-            return "Signature à jour (envoi n° " + report.AppliedVersion.ToString(CultureInfo.InvariantCulture) + ")";
+            return report.DayChoices.FirstOrDefault(c => c.IsChosen) is { } chosen
+                ? "Aujourd'hui : « " + chosen.Name + " » (votre choix)"
+                : "Signature à jour (envoi n° " + report.AppliedVersion.ToString(CultureInfo.InvariantCulture) + ")";
         }
 
         if (report.Accounts.All(a => a.Status == AgentAccountState.NoSignature))

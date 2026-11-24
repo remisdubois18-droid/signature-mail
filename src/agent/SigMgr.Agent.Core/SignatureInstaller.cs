@@ -33,6 +33,54 @@ public sealed class SignatureInstaller
 
     public static string NameFor(string account, bool several) => several ? BaseName + " (" + account + ")" : BaseName;
 
+    /// <summary>Longueur maximale du nom d'une signature au choix (après « Signature Manager - »).</summary>
+    public const int MaxAlternativeNameLength = 60;
+
+    /// <summary>
+    /// Nom, dans la liste des signatures d'Outlook, d'une signature au choix (« Signature Manager - Pôle Culture ») :
+    /// caractères interdits dans un nom de fichier Windows remplacés par « - », espaces et points retirés aux bords.
+    /// Commence toujours par <see cref="BaseName"/> : reconnue comme signature de l'agent (retirée à la désinstallation,
+    /// jamais masquée en mode strict).
+    /// </summary>
+    public static string AlternativeName(string displayName)
+    {
+        var builder = new StringBuilder();
+        bool space = false;
+        foreach (char c in (displayName ?? string.Empty).Trim())
+        {
+            if (char.IsWhiteSpace(c))
+            {
+                space = builder.Length > 0;
+                continue;
+            }
+
+            if (space)
+            {
+                builder.Append(' ');
+                space = false;
+            }
+
+            builder.Append(char.IsControl(c) || WindowsForbidden.Contains(c, StringComparison.Ordinal) ? '-' : c);
+        }
+
+        string name = builder.ToString();
+        while (name.Contains("..", StringComparison.Ordinal))
+        {
+            name = name.Replace("..", ".", StringComparison.Ordinal);
+        }
+
+        if (name.Length > MaxAlternativeNameLength)
+        {
+            name = name[..MaxAlternativeNameLength];
+        }
+
+        name = name.Trim(' ', '.');
+        return BaseName + " - " + (name.Length == 0 ? "signature" : name);
+    }
+
+    /// <summary>Caractères interdits dans un nom de fichier Windows (en plus des caractères de contrôle).</summary>
+    private const string WindowsForbidden = "<>:\"/\\|?*";
+
     /// <summary>Dossier des images d'une signature, à côté du fichier .htm (convention d'Outlook : « Nom_files »).</summary>
     public static string ImagesFolder(string name) => name + "_files";
 
