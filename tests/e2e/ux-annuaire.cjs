@@ -157,7 +157,7 @@ const expect = (condition, message) => { if (!condition) throw new Error(message
   await page.waitForSelector('.dir-sheet-signature .dir-preview iframe');
   const explain = await page.textContent('#dir-explain');
   expect(explain.includes('Pourquoi : Camille Martin reçoit la signature « Conservatoire » parce que Camille fait partie du groupe Conservatoire.'), 'Explication : ' + explain);
-  expect(explain.includes('la ligne « Conservatoire » est la première qui concerne Camille : elle passe avant « Tous les utilisateurs »'), 'Ordre expliqué : ' + explain);
+  expect(explain.includes('« Conservatoire » est la plus précise pour Camille : elle passe avant « Tous les utilisateurs »'), 'Priorité expliquée : ' + explain);
   expect((await page.textContent('#dir-banners')).includes('La bannière « Semaine de la mobilité » est ajoutée dessous'), 'Bannière ajoutée sous la signature');
   // Coordonnées utilisées dans la signature, chacune avec « Corriger » ou « Ajouter » (champ ciblé du formulaire).
   await page.waitForSelector('#dir-coordonnees .dir-coord[data-field="telephone"]');
