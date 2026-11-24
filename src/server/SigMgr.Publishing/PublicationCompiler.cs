@@ -75,7 +75,19 @@ public sealed record PublishedVariant(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Additions { get; init; }
 
+    /// <summary>
+    /// Nom affiché de la signature (nom de la signature du dessus ; « Signature personnelle » pour un complément sous la
+    /// signature écrite dans Outlook) : proposé sur le PC (« Aujourd'hui je travaille pour… »). Absent dans les paquets
+    /// antérieurs.
+    /// </summary>
+    [JsonPropertyName("name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
+
     public const string AppendToPersonal = "appendToPersonal";
+
+    /// <summary>Nom affiché d'un complément sans signature de l'organisation au-dessus.</summary>
+    public const string PersonalName = "Signature personnelle";
 }
 
 /// <summary>Ce que reçoit une adresse d'envoi.</summary>
@@ -95,9 +107,18 @@ public sealed record PublishedAssignment(
     [JsonPropertyName("periods")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<PublishedPeriod>? Periods { get; init; }
+
+    /// <summary>
+    /// Signatures que la personne peut choisir pour la journée sur son PC (« Aujourd'hui je travaille pour… ») :
+    /// variantes de toutes les signatures prévues pour elle (quelles que soient leurs dates ou leurs jours), la variante
+    /// de base d'abord si elle en fait partie, puis par identifiant. Absent s'il y en a moins de deux.
+    /// </summary>
+    [JsonPropertyName("alternatives")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Alternatives { get; init; }
 }
 
-/// <summary>Affectation valable sur une période (signature temporaire).</summary>
+/// <summary>Affectation valable sur une période (signature temporaire, ou certains jours de la semaine).</summary>
 public sealed record PublishedPeriod(
     [property: JsonPropertyName("from")] DateTimeOffset From,
     [property: JsonPropertyName("until")] DateTimeOffset? Until,
@@ -105,7 +126,16 @@ public sealed record PublishedPeriod(
     [property: JsonPropertyName("action")] RuleAction Action,
     [property: JsonPropertyName("lock")] LockLevel Lock,
     [property: JsonPropertyName("templateId")] string? TemplateId,
-    [property: JsonPropertyName("variantId")] string? VariantId);
+    [property: JsonPropertyName("variantId")] string? VariantId)
+{
+    /// <summary>
+    /// Jours de la semaine (ISO : 1 = lundi … 7 = dimanche, date locale du poste) où la période s'applique. Absent :
+    /// tous les jours (format des paquets antérieurs inchangé).
+    /// </summary>
+    [JsonPropertyName("days")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<int>? Days { get; init; }
+}
 
 public enum PublicationIssueSeverity
 {
@@ -304,9 +334,102 @@ public static class PublicationCompiler
             return id;
         }
 
-        // Calendrier des règles temporaires : une compilation par période, seules les différences avec la base sont gardées.
-        IReadOnlyList<DateOnly> changes = RulesEngine.ChangeDates(input.Rules, today);
-        var segments = changes.Select(start => (Start: start, Compiled: RulesEngine.Compile(input.Rules, input.Directory.Select(d => d.Person), templateIds, start))).ToList();
+        // Signatures au choix pour la journée (« Aujourd'hui je travaille pour… ») : toutes les signatures de
+        // l'organisation prévues pour la personne, quelles que soient leurs dates ou leurs jours (sauf celles déjà
+        // terminées), chacune avec les bannières du jour. Jamais pour un compte « sans signature ».
+        var persons = new Dictionary<string, DirectoryPerson>(StringComparer.Ordinal);
+        foreach (DirectoryEntry entry in input.Directory)
+        {
+            persons[entry.Person.Id] = entry.Person;
+        }
+
+        List<SignatureRule> choosable = [.. input.Rules
+            .Where(r => SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.Action == RuleAction.ApplyTemplate && !string.IsNullOrEmpty(r.TemplateId) && !(r.ValidUntil is { } end && end < today))
+            .OrderBy(r => r.Priority)
+            .ThenBy(r => r.Id, StringComparer.Ordinal)];
+        var alternativesByPerson = new Dictionary<string, IReadOnlyList<string>?>(StringComparer.Ordinal);
+        IReadOnlyList<string>? Alternatives(string personId, RuleDecision decision, string? baseVariant)
+        {
+            if (alternativesByPerson.TryGetValue(personId, out IReadOnlyList<string>? known))
+            {
+                return known;
+            }
+
+            IReadOnlyList<string>? result = null;
+            if (persons.TryGetValue(personId, out DirectoryPerson? person) && RulesEngine.Candidates(input.Rules, person, today) is not [{ AlwaysWithout: true }, ..])
+            {
+                // Variantes rendues pour l'occasion : retirées (avec leurs avertissements) si la liste n'est pas gardée.
+                int warningCount = warnings.Count;
+                var knownVariants = new HashSet<string>(variants.Keys, StringComparer.Ordinal);
+                var knownKeys = new HashSet<(string, string)>(variantByPersonAndTemplate.Keys);
+                var ids = new SortedSet<string>(StringComparer.Ordinal);
+                foreach (SignatureRule rule in choosable.Where(r => RulesEngine.Concerns(r, person)))
+                {
+                    var option = new RuleDecision(rule.Id, RuleAction.ApplyTemplate, rule.TemplateId, rule.Lock)
+                    {
+                        Additions = decision.Action == RuleAction.NoSignature ? [] : decision.Additions,
+                    };
+                    if (Variant(personId, option) is { } id)
+                    {
+                        ids.Add(id);
+                    }
+                }
+
+                if (ids.Count >= 2)
+                {
+                    result = baseVariant is not null && ids.Remove(baseVariant) ? [baseVariant, .. ids] : [.. ids];
+                }
+                else
+                {
+                    warnings.RemoveRange(warningCount, warnings.Count - warningCount);
+                    foreach (string added in variants.Keys.Where(k => !knownVariants.Contains(k)).ToList())
+                    {
+                        variants.Remove(added);
+                    }
+
+                    foreach ((string, string) added in variantByPersonAndTemplate.Keys.Where(k => !knownKeys.Contains(k)).ToList())
+                    {
+                        variantByPersonAndTemplate.Remove(added);
+                    }
+                }
+            }
+
+            alternativesByPerson[personId] = result;
+            return result;
+        }
+
+        // Calendrier : une tranche par date de changement (règles temporaires), la première commençant aujourd'hui. Avec
+        // des règles limitées à certains jours de la semaine, chaque jour de la semaine de la tranche est compilé et les
+        // jours qui reçoivent la même chose sont regroupés. Seules les différences avec la base sont gardées.
+        bool weekdays = input.Rules.Any(r => SignatureRule.IsLive(r) && r.HasDays);
+        List<DateOnly> starts = [today, .. RulesEngine.ChangeDates(input.Rules, today)];
+
+        // Deux jours où les mêmes règles s'appliquent donnent les mêmes affectations : une seule compilation par ensemble.
+        string ActiveSet(DateOnly date) => string.Join(",", input.Rules.Select((r, index) => SignatureRule.IsLive(r) && r.IsActiveOn(date) ? index : -1).Where(index => index >= 0));
+        var byActiveSet = new Dictionary<string, Dictionary<string, AddressAssignment>>(StringComparer.Ordinal)
+        {
+            [ActiveSet(today)] = compiled.Assignments.ToDictionary(a => a.Address, StringComparer.Ordinal),
+        };
+        Dictionary<string, AddressAssignment> At(DateOnly date)
+        {
+            string key = ActiveSet(date);
+            if (!byActiveSet.TryGetValue(key, out Dictionary<string, AddressAssignment>? byAddress))
+            {
+                byAddress = RulesEngine.Compile(input.Rules, input.Directory.Select(e => e.Person), templateIds, date).Assignments.ToDictionary(a => a.Address, StringComparer.Ordinal);
+                byActiveSet[key] = byAddress;
+            }
+
+            return byAddress;
+        }
+
+        var segments = new List<(DateOnly Start, List<(DayOfWeek Day, Dictionary<string, AddressAssignment> ByAddress)> Days)>();
+        for (int i = 0; i < starts.Count; i++)
+        {
+            DateOnly start = starts[i];
+            int length = !weekdays ? 1 : i + 1 < starts.Count ? Math.Min(7, starts[i + 1].DayNumber - start.DayNumber) : 7;
+            segments.Add((start, [.. Enumerable.Range(0, length).Select(d => (start.AddDays(d).DayOfWeek, At(start.AddDays(d))))]));
+        }
+
         var scheduled = new SortedSet<DateOnly>();
         foreach (AddressAssignment assignment in compiled.Assignments)
         {
@@ -314,20 +437,49 @@ public static class PublicationCompiler
             var periods = new List<PublishedPeriod>();
             for (int i = 0; i < segments.Count; i++)
             {
-                AddressAssignment? later = segments[i].Compiled.Assignments.FirstOrDefault(a => a.Address == assignment.Address);
-                if (later is null || later.Decision == decision)
+                // Jours de la tranche qui reçoivent la même chose, dans l'ordre du premier jour (lundi d'abord).
+                var groups = new List<(RuleDecision Decision, string PersonId, List<DayOfWeek> Days)>();
+                foreach ((DayOfWeek day, Dictionary<string, AddressAssignment> byAddress) in segments[i].Days)
                 {
-                    continue;
+                    if (!byAddress.TryGetValue(assignment.Address, out AddressAssignment? later))
+                    {
+                        continue;
+                    }
+
+                    int index = groups.FindIndex(g => g.Decision == later.Decision);
+                    if (index < 0)
+                    {
+                        groups.Add((later.Decision, later.PersonId, [day]));
+                    }
+                    else
+                    {
+                        groups[index].Days.Add(day);
+                    }
                 }
 
                 DateTimeOffset? until = i + 1 < segments.Count ? LocalMidnight(segments[i + 1].Start, zone) : null;
-                string? laterVariant = Variant(later.PersonId, later.Decision);
-                periods.Add(new PublishedPeriod(LocalMidnight(segments[i].Start, zone), until, later.Decision.RuleId, PackageAction(later.Decision, laterVariant),
-                    later.Decision.Lock, PackageTemplate(later.Decision, laterVariant), laterVariant));
-                scheduled.Add(segments[i].Start);
-                if (i + 1 < segments.Count)
+                foreach ((RuleDecision laterDecision, string personId, List<DayOfWeek> days) in groups.OrderBy(g => g.Days.Min(SignatureRule.IsoDay)))
                 {
-                    scheduled.Add(segments[i + 1].Start);
+                    if (laterDecision == decision)
+                    {
+                        continue;
+                    }
+
+                    string? laterVariant = Variant(personId, laterDecision);
+                    periods.Add(new PublishedPeriod(LocalMidnight(segments[i].Start, zone), until, laterDecision.RuleId, PackageAction(laterDecision, laterVariant),
+                        laterDecision.Lock, PackageTemplate(laterDecision, laterVariant), laterVariant)
+                    {
+                        Days = days.Count == segments[i].Days.Count ? null : [.. days.Select(SignatureRule.IsoDay).Order()],
+                    });
+                    if (i > 0)
+                    {
+                        scheduled.Add(segments[i].Start);
+                    }
+
+                    if (i + 1 < segments.Count)
+                    {
+                        scheduled.Add(segments[i + 1].Start);
+                    }
                 }
             }
 
@@ -342,6 +494,7 @@ public static class PublicationCompiler
                 variant)
             {
                 Periods = periods.Count > 0 ? periods : null,
+                Alternatives = Alternatives(assignment.PersonId, decision, variant),
             });
         }
 
@@ -455,6 +608,8 @@ public static class PublicationCompiler
                 RemoveImages = removed,
                 RemoveAllImages = removeAll ? true : null,
                 Additions = additionIds.Count > 0 ? [.. additionIds] : null,
+                Name = baseTemplateId is null ? PublishedVariant.PersonalName
+                    : string.IsNullOrWhiteSpace(templates[0].Name) ? baseTemplateId : templates[0].Name,
             };
         }
 

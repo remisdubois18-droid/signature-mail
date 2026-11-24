@@ -170,8 +170,12 @@ public class RulesEngineTests
     [Fact]
     public void Validation_signale_une_regle_masquee_par_le_defaut()
     {
-        var issues = RulesEngine.Validate([Default(priority: 5), ForGroup("tard", "Ventes", "ventes", 50)], Templates);
+        // « Le plus précis l'emporte » : seule une autre règle « tout le personnel », permanente, placée après la règle
+        // par défaut ne peut jamais s'appliquer ; un groupe placé après le défaut passe quand même avant lui.
+        var tard = new SignatureRule { Id = "tard", Name = "tard", Priority = 50, Target = RuleTarget.All(), TemplateId = "ventes" };
+        var issues = RulesEngine.Validate([Default(priority: 5), tard, ForGroup("groupe", "Ventes", "ventes", 60)], Templates);
         Assert.Contains(issues, i => i.Severity == RuleIssueSeverity.Warning && i.RuleId == "tard");
+        Assert.DoesNotContain(issues, i => i.RuleId == "groupe");
         Assert.DoesNotContain(issues, i => i.Severity == RuleIssueSeverity.Error);
     }
 

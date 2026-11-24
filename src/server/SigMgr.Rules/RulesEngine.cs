@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 
 namespace SigMgr.Rules;
 
 /// <summary>
-/// Moteur de règles indépendant de toute messagerie : <c>contexte → décision</c>.
+/// Moteur de règles indépendant de toute messagerie : <c>contexte → décision</c>. Pour la signature, « le plus précis
+/// l'emporte » (<see cref="Candidates"/>) ; les ajouts (bannières) s'empilent par priorité.
 /// Déterministe : le résultat ne dépend ni de l'ordre de saisie des règles ni de l'ordre des personnes.
 /// </summary>
 public static class RulesEngine
@@ -58,6 +60,11 @@ public static class RulesEngine
                 }
             }
 
+            if (rule.Days is { } days && days.Any(d => !Enum.IsDefined(d)))
+            {
+                issues.Add(Error(rule.Id, "Jour de la semaine inconnu."));
+            }
+
             if (rule.Layer == RuleLayer.Addition && rule.Action != RuleAction.ApplyTemplate)
             {
                 issues.Add(Error(rule.Id, "Un ajout doit indiquer la bannière ou l'image à ajouter."));
@@ -99,22 +106,65 @@ public static class RulesEngine
             }
         }
 
-        // La règle par défaut doit être permanente : une règle temporaire ne couvre pas toutes les dates.
-        List<SignatureRule> defaults = rules.Where(r => SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.Target?.Kind == TargetKind.All && r.Exclusions.Count == 0 && !r.IsTemporary).ToList();
+        // La règle par défaut doit être permanente et valable tous les jours : sinon elle ne couvre pas toutes les dates.
+        List<SignatureRule> defaults = rules.Where(r => IsEveryoneOnly(r) && r.Exclusions.Count == 0 && !r.IsTimeLimited).ToList();
         if (defaults.Count == 0)
         {
-            issues.Add(Error(string.Empty, "Une règle par défaut « Tous les utilisateurs », active, sans exclusion et sans période, est obligatoire."));
+            issues.Add(Error(string.Empty, "Une règle par défaut « Tous les utilisateurs », active, sans exclusion et sans période, valable tous les jours, est obligatoire."));
         }
         else
         {
-            int lowestDefault = defaults.Min(r => r.Priority);
-            foreach (SignatureRule shadowed in rules.Where(r => SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.Priority > lowestDefault))
+            // « Le plus précis l'emporte » : seule une règle permanente qui vise uniquement tout le personnel, battue à
+            // égalité par une règle par défaut, ne peut jamais s'appliquer.
+            foreach (SignatureRule shadowed in rules.Where(r => IsEveryoneOnly(r) && !r.IsTimeLimited))
             {
-                issues.Add(new RuleIssue(RuleIssueSeverity.Warning, shadowed.Id, "Cette règle ne s'appliquera jamais : la règle par défaut est évaluée avant elle."));
+                SignatureRule? before = defaults.Where(d => !ReferenceEquals(d, shadowed) && WinsTie(d, shadowed))
+                    .OrderBy(d => d.Priority).ThenBy(d => d.Id, StringComparer.Ordinal).FirstOrDefault();
+                if (before is not null)
+                {
+                    issues.Add(new RuleIssue(RuleIssueSeverity.Warning, shadowed.Id,
+                        "Ne s'appliquera jamais : « " + (string.IsNullOrWhiteSpace(before.Name) ? before.Id : before.Name) + " » vise aussi tout le personnel, sans exception, et passe avant."));
+                }
             }
         }
 
         return issues;
+    }
+
+    /// <summary>Règle de signature envoyée qui ne vise que « tout le personnel » (aucun groupe ni personne en plus).</summary>
+    private static bool IsEveryoneOnly(SignatureRule rule) =>
+        SignatureRule.IsLive(rule) && rule.Layer == RuleLayer.Signature && rule.Target?.Kind == TargetKind.All
+        && (rule.AlsoTargets ?? []).All(t => t is null || t.Kind == TargetKind.All);
+
+    /// <summary>Départage de deux règles du même rang : choix fait dans « À décider », puis priorité, puis identifiant.</summary>
+    private static bool WinsTie(SignatureRule winner, SignatureRule loser)
+    {
+        bool loserBeaten = winner.Beats(loser);
+        bool winnerBeaten = loser.Beats(winner);
+        if (loserBeaten != winnerBeaten)
+        {
+            return loserBeaten;
+        }
+
+        return winner.Priority != loser.Priority ? winner.Priority < loser.Priority : string.CompareOrdinal(winner.Id, loser.Id) < 0;
+    }
+
+    /// <summary>
+    /// Normalise les règles avant enregistrement : jours distincts, du lundi au dimanche (aucun ou les sept : tous les
+    /// jours) ; « bat » sans elle-même, sans règle inconnue ni doublon (vide : aucune).
+    /// </summary>
+    public static void Normalize(IReadOnlyCollection<SignatureRule> rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        var ids = new HashSet<string>(rules.Where(r => r is not null && !string.IsNullOrEmpty(r.Id)).Select(r => r.Id), StringComparer.Ordinal);
+        foreach (SignatureRule rule in rules.Where(r => r is not null))
+        {
+            rule.Days = SignatureRule.NormalizeDays(rule.Days);
+            List<string> beaten = [.. (rule.WinsOver ?? [])
+                .Where(id => !string.IsNullOrEmpty(id) && ids.Contains(id) && !string.Equals(id, rule.Id, StringComparison.Ordinal))
+                .Distinct(StringComparer.Ordinal)];
+            rule.WinsOver = beaten.Count == 0 ? null : new Collection<string>(beaten);
+        }
     }
 
     /// <summary>
@@ -126,6 +176,95 @@ public static class RulesEngine
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(person);
         return Evaluate(Order(rules, on ?? Today()), person);
+    }
+
+    /// <summary>
+    /// Règles de signature candidates pour une personne ce jour-là (envoyées, actives à cette date et ce jour de la
+    /// semaine, une cible concerne la personne, aucune exclusion), de la gagnante à la dernière : « aucune signature »
+    /// visant la personne ou son groupe d'abord ; puis limitée dans le temps (dates ou jours) avant permanente ; puis
+    /// personne nommée, groupe, tout le personnel ; à égalité, la règle battue par d'autres (« À décider ») après, puis
+    /// priorité croissante et identifiant.
+    /// </summary>
+    public static IReadOnlyList<RuleCandidate> Candidates(IEnumerable<SignatureRule> rules, DirectoryPerson person, DateOnly on)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(person);
+        return Rank(rules.Where(r => r is not null && SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.IsActiveOn(on)), person);
+    }
+
+    /// <summary>
+    /// Égalité non décidée : au rang de la gagnante (groupe ou personne nommée), les règles que rien ne bat, quand elles
+    /// ne donnent pas toutes la même signature. Vide sinon (égalité au niveau « tout le personnel » : départagée par la
+    /// priorité, sans rien à décider).
+    /// </summary>
+    /// <param name="ranked">Candidates classées (<see cref="Candidates"/>).</param>
+    public static IReadOnlyList<RuleCandidate> Undecided(IReadOnlyList<RuleCandidate> ranked)
+    {
+        ArgumentNullException.ThrowIfNull(ranked);
+        if (ranked.Count < 2 || ranked[0].Level == MatchLevel.Everyone)
+        {
+            return [];
+        }
+
+        var tier = ranked[0].Tier;
+        List<RuleCandidate> contenders = [.. ranked.TakeWhile(c => c.Tier == tier).Where(c => c.BeatenBy == 0)];
+        return contenders.Skip(1).Any(c => !SameOutcome(c.Rule, contenders[0].Rule)) ? contenders : [];
+    }
+
+    /// <summary>Vrai si deux règles donnent la même chose (aucune signature, signature personnelle ou même signature).</summary>
+    public static bool SameOutcome(SignatureRule first, SignatureRule second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        return first.Action == second.Action
+            && (first.Action != RuleAction.ApplyTemplate || string.Equals(first.TemplateId, second.TemplateId, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Égalités à décider (« À décider ») : paires de règles à égalité pour les mêmes personnes (même rang, même
+    /// précision), qui donnent des signatures différentes, sans choix fait. Personnes désactivées ou sans adresse
+    /// ignorées. Trié : les paires qui concernent le plus de personnes d'abord.
+    /// </summary>
+    public static IReadOnlyList<RuleConflict> Conflicts(IEnumerable<SignatureRule> rules, IEnumerable<DirectoryPerson> persons, IEnumerable<DateOnly> dates)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(persons);
+        ArgumentNullException.ThrowIfNull(dates);
+        List<SignatureRule> all = [.. rules.Where(r => r is not null)];
+        List<DirectoryPerson> people = [.. persons.Where(p => p is not null && p.Enabled && !string.IsNullOrWhiteSpace(p.PrimaryAddress)).OrderBy(p => p.Id, StringComparer.Ordinal)];
+        var pairs = new Dictionary<(string First, string Second), SortedSet<string>>();
+        foreach (DateOnly date in dates.Distinct().Order())
+        {
+            List<SignatureRule> active = [.. Order(all, date).Where(r => r.Layer == RuleLayer.Signature)];
+            foreach (DirectoryPerson person in people)
+            {
+                IReadOnlyList<RuleCandidate> tied = Undecided(Rank(active, person));
+                for (int i = 0; i < tied.Count; i++)
+                {
+                    for (int j = i + 1; j < tied.Count; j++)
+                    {
+                        if (SameOutcome(tied[i].Rule, tied[j].Rule))
+                        {
+                            continue;
+                        }
+
+                        (string, string) key = (tied[i].Rule.Id, tied[j].Rule.Id);
+                        if (!pairs.TryGetValue(key, out SortedSet<string>? ids))
+                        {
+                            pairs[key] = ids = new SortedSet<string>(StringComparer.Ordinal);
+                        }
+
+                        ids.Add(person.Id);
+                    }
+                }
+            }
+        }
+
+        return [.. pairs
+            .Select(p => new RuleConflict(p.Key.First, p.Key.Second, p.Key.First, [.. p.Value]))
+            .OrderByDescending(c => c.PersonIds.Count)
+            .ThenBy(c => c.FirstRuleId, StringComparer.Ordinal)
+            .ThenBy(c => c.SecondRuleId, StringComparer.Ordinal)];
     }
 
     /// <summary>Dates (après <paramref name="from"/>) où l'affectation peut changer : début et lendemain de fin des règles temporaires.</summary>
@@ -218,35 +357,113 @@ public static class RulesEngine
 
     private static RuleDecision? Evaluate(IReadOnlyList<SignatureRule> ordered, DirectoryPerson person)
     {
-        foreach (SignatureRule rule in ordered.Where(r => r.Layer == RuleLayer.Signature))
+        RuleCandidate? winner = Rank(ordered.Where(r => r.Layer == RuleLayer.Signature), person).FirstOrDefault();
+        if (winner is null)
         {
-            if (!Applies(rule, person))
+            return null;
+        }
+
+        SignatureRule rule = winner.Rule;
+        // Ajouts (bannières, images retirées) : tous ceux qui concernent la personne, empilés par priorité ;
+        // aucun pour « aucune signature » (comptes techniques).
+        IReadOnlyList<RuleAddition> additions = rule.Action == RuleAction.NoSignature
+            ? []
+            : ordered.Where(a => a.Layer == RuleLayer.Addition && a.Action == RuleAction.ApplyTemplate && !string.IsNullOrEmpty(a.TemplateId) && Applies(a, person))
+                .Select(a => new RuleAddition(a.Id, a.TemplateId!))
+                .ToList();
+        return new RuleDecision(
+            rule.Id,
+            rule.Action,
+            rule.Action == RuleAction.ApplyTemplate ? rule.TemplateId : null,
+            rule.Lock)
+        {
+            Additions = additions,
+        };
+    }
+
+    /// <summary>Classe les règles de signature (déjà filtrées : envoyées, actives ce jour-là) qui concernent la personne.</summary>
+    private static List<RuleCandidate> Rank(IEnumerable<SignatureRule> signatureRules, DirectoryPerson person)
+    {
+        var candidates = new List<RuleCandidate>();
+        foreach (SignatureRule rule in signatureRules)
+        {
+            if (Reach(rule, person) is not { } reach || IsExcluded(rule, person))
             {
                 continue;
             }
 
-            // Ajouts (bannières, images retirées) : tous ceux qui concernent la personne, empilés par priorité ;
-            // aucun pour « aucune signature » (comptes techniques).
-            IReadOnlyList<RuleAddition> additions = rule.Action == RuleAction.NoSignature
-                ? []
-                : ordered.Where(a => a.Layer == RuleLayer.Addition && a.Action == RuleAction.ApplyTemplate && !string.IsNullOrEmpty(a.TemplateId) && Applies(a, person))
-                    .Select(a => new RuleAddition(a.Id, a.TemplateId!))
-                    .ToList();
-            return new RuleDecision(
-                rule.Id,
-                rule.Action,
-                rule.Action == RuleAction.ApplyTemplate ? rule.TemplateId : null,
-                rule.Lock)
-            {
-                Additions = additions,
-            };
+            candidates.Add(new RuleCandidate(rule, reach.Level, rule.IsTimeLimited) { Group = reach.Group });
         }
 
-        return null;
+        if (candidates.Count < 2)
+        {
+            return candidates;
+        }
+
+        // À égalité de rang : battue par combien d'autres candidates du même rang (choix faits dans « À décider »).
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            RuleCandidate candidate = candidates[i];
+            int beatenBy = candidates.Count(o => !ReferenceEquals(o.Rule, candidate.Rule) && o.Tier == candidate.Tier && o.Rule.Beats(candidate.Rule));
+            if (beatenBy > 0)
+            {
+                candidates[i] = candidate with { BeatenBy = beatenBy };
+            }
+        }
+
+        return [.. candidates
+            .OrderBy(c => c.Tier.Without)
+            .ThenBy(c => c.Tier.Permanent)
+            .ThenBy(c => c.Tier.Level)
+            .ThenBy(c => c.BeatenBy)
+            .ThenBy(c => c.Rule.Priority)
+            .ThenBy(c => c.Rule.Id ?? string.Empty, StringComparer.Ordinal)];
     }
 
+    /// <summary>
+    /// Cible la plus précise de la règle qui concerne la personne (et le groupe par lequel), exclusions non comprises ;
+    /// <c>null</c> si aucune.
+    /// </summary>
+    public static (MatchLevel Level, string? Group)? Reach(SignatureRule rule, DirectoryPerson person)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentNullException.ThrowIfNull(person);
+        (MatchLevel Level, string? Group)? best = null;
+        foreach (RuleTarget? target in (rule.AlsoTargets ?? []).Prepend(rule.Target))
+        {
+            if (target is null || !Matches(target, person))
+            {
+                continue;
+            }
+
+            MatchLevel level = target.Kind switch
+            {
+                TargetKind.User => MatchLevel.Person,
+                TargetKind.Group => MatchLevel.Group,
+                _ => MatchLevel.Everyone,
+            };
+            if (best is null || level < best.Value.Level)
+            {
+                best = (level, level == MatchLevel.Group ? (target.Value ?? string.Empty).Trim() : null);
+            }
+        }
+
+        return best;
+    }
+
+    private static bool IsExcluded(SignatureRule rule, DirectoryPerson person) =>
+        rule.Exclusions is { } exclusions && exclusions.Any(e => e is not null && Matches(e, person));
+
     private static bool Applies(SignatureRule rule, DirectoryPerson person) =>
-        MatchesAny(rule, person) && !rule.Exclusions.Any(e => Matches(e, person));
+        MatchesAny(rule, person) && !IsExcluded(rule, person);
+
+    /// <summary>Vrai si une cible de la règle concerne la personne sans qu'une exclusion l'écarte (dates et jours ignorés).</summary>
+    public static bool Concerns(SignatureRule rule, DirectoryPerson person)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentNullException.ThrowIfNull(person);
+        return Applies(rule, person);
+    }
 
     /// <summary>Vrai si la cible principale ou l'une des cibles supplémentaires concerne la personne.</summary>
     internal static bool MatchesAny(SignatureRule rule, DirectoryPerson person) =>

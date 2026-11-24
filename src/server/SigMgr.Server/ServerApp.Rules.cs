@@ -65,6 +65,8 @@ public static partial class ServerApp
                 rule.Name = rule.Name.Trim();
             }
 
+            RulesEngine.Normalize(rules);
+
             if (!await store.SaveRulesAsync(rules, string.IsNullOrWhiteSpace(revision) ? null : revision).ConfigureAwait(false))
             {
                 return Results.Conflict(new { Message = "Un collègue a modifié les destinataires entre-temps : la liste a été actualisée, refaites votre modification.", Outdated = true });
@@ -145,8 +147,8 @@ public static partial class ServerApp
             }
 
             List<SignatureRule> draft = request.Rules!;
-            // Identifiants internes uniques (règles nouvelles sans identifiant), ordre d'évaluation inchangé.
-            var rules = draft.Select((r, i) => Copy(r, (r.Id ?? string.Empty) + "\u0001" + i.ToString("D4", System.Globalization.CultureInfo.InvariantCulture))).ToList();
+            // Identifiants internes uniques (règles nouvelles sans identifiant), mêmes choix que la publication.
+            List<SignatureRule> rules = Internalize(draft);
             DateOnly on = ParseDate(request.Date) ?? DateOnly.FromDateTime(DateTime.Now);
             Dictionary<string, DirectoryRecord> people = PeopleById(store);
             IReadOnlyList<RuleCoverage> coverage = RulesExplainer.Coverage(rules, store.GetDirectory().Select(p => p.ToEntry().Person), on);
@@ -175,13 +177,16 @@ public static partial class ServerApp
                     Position = position[c.RuleId],
                     c.Active,
                     Applied = c.Applied.Take(limit).Select(Person),
-                    Shadowed = c.Shadowed.Take(limit).Select(s => new { Person = Person(s.PersonId), DecidedByIndex = s.DecidedByRuleId is null ? -1 : Index(s.DecidedByRuleId), DecidedBy = NameOf(s.DecidedByRuleId), DecidedBySignature = SignatureOf(s.DecidedByRuleId) }),
+                    Shadowed = c.Shadowed.Take(limit).Select(s => new { Person = Person(s.PersonId), DecidedByIndex = s.DecidedByRuleId is null ? -1 : Index(s.DecidedByRuleId), DecidedBy = NameOf(s.DecidedByRuleId), DecidedBySignature = SignatureOf(s.DecidedByRuleId), s.Reason }),
                     Excluded = c.Excluded.Take(limit).Select(Person),
                     Disabled = off.Take(limit).Select(Person),
+                    // Égalités à décider (« À décider ») : l'autre choix qui donne une autre signature aux mêmes personnes.
+                    Tied = c.Tied.Take(limit).Select(t => new { Person = Person(t.PersonId), OtherIndex = Index(t.OtherRuleId), Other = NameOf(t.OtherRuleId), OtherSignature = SignatureOf(t.OtherRuleId), t.WinsNow }),
                     AppliedCount = c.Applied.Count,
                     ShadowedCount = c.Shadowed.Count,
                     ExcludedCount = c.Excluded.Count,
                     DisabledCount = off.Count,
+                    TiedCount = c.Tied.Count,
                 };
             }).OrderBy(c => c.Index));
         });
@@ -204,8 +209,11 @@ public static partial class ServerApp
             Dictionary<string, SignatureTemplate> templates = store.GetTemplates();
             DirectoryPerson person = record.ToEntry().Person;
             IReadOnlyList<RuleTraceStep> trace = RulesExplainer.Explain(rules, person, on);
+            IReadOnlyList<RuleCandidate> ranked = RulesEngine.Candidates(rules, person, on);
+            IReadOnlyList<RuleCandidate> undecided = RulesEngine.Undecided(ranked);
             Dictionary<string, SignatureRule> byId = rules.Where(r => !string.IsNullOrEmpty(r.Id)).GroupBy(r => r.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             string name = record.DisplayName;
+            RuleCandidate? winner = ranked.Count > 0 ? ranked[0] : null;
 
             var steps = trace.Select(step =>
             {
@@ -218,33 +226,34 @@ public static partial class ServerApp
                     step.Status,
                     Signature = SignatureLabel(rule, templates),
                     TemplateId = rule.Action == RuleAction.ApplyTemplate ? rule.TemplateId : null,
-                    Text = StepText(step, rule, name),
+                    Text = StepText(step, rule, name, winner?.Rule, on),
+                    step.Reason,
+                    step.Level,
+                    step.Group,
+                    step.TimeLimited,
+                    step.Undecided,
+                    rule.Days,
                 };
             }).ToList();
 
             RuleTraceStep? applied = trace.FirstOrDefault(s => s.Status == RuleTraceStatus.Applied);
+            // Autres choix à égalité qui donnent une autre signature (« À décider »).
+            List<RuleCandidate> tied = winner is null ? [] : [.. undecided.Where(c => !ReferenceEquals(c.Rule, winner.Rule) && !RulesEngine.SameOutcome(c.Rule, winner.Rule))];
             string summary;
             if (!record.Enabled)
             {
                 summary = name + " est désactivé(e) : aucune signature n'est envoyée pour cette personne.";
             }
-            else if (applied is null)
+            else if (winner is null)
             {
                 summary = "Aucun choix de destinataires ne concerne " + name + " à cette date : ajoutez « Tout le personnel » dans Destinataires et périodes.";
             }
             else
             {
-                SignatureRule rule = byId[applied.RuleId];
-                string reason = TargetReason(rule.Target, name);
-                summary = rule.Action == RuleAction.NoSignature
-                    ? name + " ne reçoit aucune signature à cause de « " + RuleLabel(rule) + " » (n° " + applied.Position + " dans l'ordre) : " + reason + "."
-                    : rule.Action == RuleAction.KeepPersonal
-                    ? name + " garde sa signature personnelle (celle écrite dans Outlook) grâce à « " + RuleLabel(rule) + " » : " + reason + "."
-                    : name + " reçoit la signature « " + SignatureLabel(rule, templates) + " » grâce à « " + RuleLabel(rule) + " » (n° " + applied.Position + " dans l'ordre) : " + reason
-                        + (applied.Position > 1 ? ", et rien de plus haut dans la liste ne la concerne." : ".");
+                summary = DecisionSummary(name, winner, ranked.Count > 1 ? ranked[1] : null, tied.FirstOrDefault(), templates);
             }
 
-            SignatureRule? decided = applied is null ? null : byId[applied.RuleId];
+            SignatureRule? decided = winner?.Rule;
             // Bannières ajoutées sous la signature (empilées) : chacune avec son sort pour cette personne.
             IReadOnlyList<RuleTraceStep> additionTrace = RulesExplainer.ExplainAdditions(rules, person, on, record.Enabled ? decided?.Action : null);
             var additions = additionTrace.Where(s => s.Status != RuleTraceStatus.Draft).Select(step =>
@@ -257,7 +266,7 @@ public static partial class ServerApp
                     step.Status,
                     TemplateId = rule.TemplateId,
                     Banner = TemplateLabel(RuleAction.ApplyTemplate, rule.TemplateId, templates),
-                    Text = AdditionText(step, rule, name),
+                    Text = AdditionText(step, rule, name, on),
                 };
             }).ToList();
             List<string> applying = [.. additions.Where(a => a.Status == RuleTraceStatus.Applied).Select(a => a.Banner)];
@@ -279,9 +288,60 @@ public static partial class ServerApp
                 Position = applied?.Position,
                 TemplateId = decided is { Action: RuleAction.ApplyTemplate } ? decided.TemplateId : null,
                 Signature = decided is null ? null : SignatureLabel(decided, templates),
-                Reason = decided is null ? null : TargetReason(decided.Target, name),
+                Reason = winner is null ? null : winner.Level switch
+                {
+                    MatchLevel.Person => "son nom figure dans « " + RuleLabel(winner.Rule) + " »",
+                    MatchLevel.Group => name + " fait partie du groupe « " + winner.Group + " »",
+                    _ => TargetReason(winner.Rule.Target, name),
+                },
                 Summary = summary,
                 Steps = steps,
+                // Ce qui fait passer ce choix avant les autres (« personne nommée : passe avant son groupe « Ventes » »…).
+                Why = applied?.Reason,
+                Days = decided?.Days,
+                Undecided = tied.Count > 0,
+                Tied = tied.Select(c => new { RuleId = c.Rule.Id, RuleName = RuleLabel(c.Rule), Signature = SignatureLabel(c.Rule, templates), TemplateId = c.Rule.Action == RuleAction.ApplyTemplate ? c.Rule.TemplateId : null }),
+            });
+        });
+
+        // « À décider » : deux choix à égalité qui donnent chacun une signature différente aux mêmes personnes (par exemple
+        // deux groupes), sur les choix enregistrés, aujourd'hui, les six jours suivants et les jours où une campagne
+        // commence ou finit (dans l'année).
+        api.MapGet("/rules/conflicts", (string? date, WorkspaceStore store) =>
+        {
+            List<SignatureRule> rules = WorkspaceStore.LiveRules(store.GetRules());
+            DateOnly today = ParseDate(date) ?? WorkspaceStore.TodayIn(WorkspaceStore.ResolveTimeZone(store.GetSettings().TimeZone));
+            Dictionary<string, SignatureTemplate> templates = store.GetTemplates();
+            Dictionary<string, DirectoryRecord> people = PeopleById(store);
+            Dictionary<string, DirectoryPerson> persons = people.ToDictionary(p => p.Key, p => p.Value.ToEntry().Person, StringComparer.Ordinal);
+            Dictionary<string, SignatureRule> byId = rules.Where(r => !string.IsNullOrEmpty(r.Id)).GroupBy(r => r.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            IReadOnlyList<RuleConflict> conflicts = RulesEngine.Conflicts(rules, persons.Values, ConflictDates(rules, today));
+
+            object Choice(SignatureRule rule) => new { rule.Id, Name = RuleLabel(rule), Signature = SignatureLabel(rule, templates) };
+            return Results.Ok(new
+            {
+                Date = today,
+                Conflicts = conflicts.Where(c => byId.ContainsKey(c.FirstRuleId) && byId.ContainsKey(c.SecondRuleId)).Select(c =>
+                {
+                    SignatureRule first = byId[c.FirstRuleId];
+                    SignatureRule second = byId[c.SecondRuleId];
+                    List<DirectoryRecord> concerned = [.. c.PersonIds.Where(people.ContainsKey).Select(id => people[id]).OrderBy(p => p.DisplayName, StringComparer.CurrentCultureIgnoreCase)];
+                    var reaches = c.PersonIds.Where(persons.ContainsKey).Select(id => (First: RulesEngine.Reach(first, persons[id]), Second: RulesEngine.Reach(second, persons[id]))).ToList();
+                    List<string> firstGroups = [.. reaches.Where(r => r.First?.Level == MatchLevel.Group).Select(r => r.First!.Value.Group!).Distinct(StringComparer.OrdinalIgnoreCase)];
+                    List<string> secondGroups = [.. reaches.Where(r => r.Second?.Level == MatchLevel.Group).Select(r => r.Second!.Value.Group!).Distinct(StringComparer.OrdinalIgnoreCase)];
+                    bool byGroups = reaches.All(r => r.First?.Level == MatchLevel.Group && r.Second?.Level == MatchLevel.Group);
+                    bool byName = reaches.All(r => r.First?.Level == MatchLevel.Person && r.Second?.Level == MatchLevel.Person);
+                    return new
+                    {
+                        First = Choice(first),
+                        Second = Choice(second),
+                        Winner = c.WinnerRuleId,
+                        Count = c.PersonIds.Count,
+                        People = concerned.Take(10).Select(p => new { p.Id, Name = p.DisplayName, p.Email }),
+                        Groups = firstGroups.Concat(secondGroups).Distinct(StringComparer.OrdinalIgnoreCase),
+                        Text = ConflictText(c.PersonIds.Count, concerned.FirstOrDefault()?.DisplayName, first, second, byGroups ? firstGroups : null, byGroups ? secondGroups : null, byName, templates),
+                    };
+                }),
             });
         });
 
@@ -321,6 +381,7 @@ public static partial class ServerApp
                 string periods = string.Join(" ; ", (a.Periods ?? []).Select(period =>
                     "à partir du " + period.From.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)
                     + (period.Until is { } until ? " jusqu'au " + until.AddDays(-1).ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : string.Empty)
+                    + (period.Days is { Count: > 0 } days ? ", " + IsoDaysText(days) : string.Empty)
                     + " : " + TemplateLabel(period.Action, period.TemplateId, templates)));
                 csv.Append(CsvLine([
                     display,
@@ -396,6 +457,16 @@ public static partial class ServerApp
             {
                 return "Groupes ou personnes visés invalides dans la règle « " + rule.Name + " ».";
             }
+
+            if ((rule.Days?.Count ?? 0) > 7 || (rule.Days ?? []).Any(d => !Enum.IsDefined(d)))
+            {
+                return "Jours de la semaine invalides dans la règle « " + rule.Name + " ».";
+            }
+
+            if ((rule.WinsOver?.Count ?? 0) > MaxRules || (rule.WinsOver ?? []).Any(id => id is null || id.Length > 64))
+            {
+                return "Valeur invalide dans la règle « " + rule.Name + " ».";
+            }
         }
 
         return null;
@@ -408,6 +479,8 @@ public static partial class ServerApp
             Id = id, Name = rule.Name, Priority = rule.Priority, Enabled = rule.Enabled, Target = rule.Target, Action = rule.Action,
             TemplateId = rule.TemplateId, Lock = rule.Lock, ValidFrom = rule.ValidFrom, ValidUntil = rule.ValidUntil,
             Layer = rule.Layer, Draft = rule.Draft, AlsoTargets = rule.AlsoTargets,
+            Days = rule.Days is null ? null : new System.Collections.ObjectModel.Collection<DayOfWeek>([.. rule.Days]),
+            WinsOver = rule.WinsOver is null ? null : new System.Collections.ObjectModel.Collection<string>([.. rule.WinsOver]),
         };
         foreach (RuleTarget exclusion in rule.Exclusions)
         {
@@ -417,6 +490,24 @@ public static partial class ServerApp
         return copy;
     }
 
+    /// <summary>
+    /// Copies d'un brouillon avec des identifiants internes uniques (« identifiant\u0001rang » : règles nouvelles sans
+    /// identifiant) ; les choix faits dans « À décider » (<see cref="SignatureRule.WinsOver"/>) suivent ces identifiants.
+    /// </summary>
+    internal static List<SignatureRule> Internalize(IReadOnlyList<SignatureRule> draft)
+    {
+        List<SignatureRule> copies = [.. draft.Select((r, i) => Copy(r, (r.Id ?? string.Empty) + "\u0001" + i.ToString("D4", System.Globalization.CultureInfo.InvariantCulture)))];
+        ILookup<string, string> internalIds = draft.Select((r, i) => (Id: r.Id ?? string.Empty, Internal: copies[i].Id))
+            .Where(x => x.Id.Length > 0)
+            .ToLookup(x => x.Id, x => x.Internal, StringComparer.Ordinal);
+        foreach (SignatureRule copy in copies.Where(c => c.WinsOver is { Count: > 0 }))
+        {
+            copy.WinsOver = new System.Collections.ObjectModel.Collection<string>([.. copy.WinsOver!.Where(id => id is not null).SelectMany(id => internalIds[id]).Distinct(StringComparer.Ordinal)]);
+        }
+
+        return copies;
+    }
+
     private static Dictionary<string, DirectoryRecord> PeopleById(WorkspaceStore store) =>
         store.GetDirectory().Where(p => !string.IsNullOrEmpty(p.Id)).GroupBy(p => p.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
@@ -424,14 +515,15 @@ public static partial class ServerApp
 
     private static string SignatureLabel(SignatureRule rule, Dictionary<string, SignatureTemplate> templates) => TemplateLabel(rule.Action, rule.TemplateId, templates);
 
-    private static string AdditionText(RuleTraceStep step, SignatureRule rule, string name)
+    private static string AdditionText(RuleTraceStep step, SignatureRule rule, string name, DateOnly on)
     {
         string period = (rule.ValidFrom is { } f ? "du " + f.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : "sans début")
             + (rule.ValidUntil is { } u ? " au " + u.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : ", sans fin");
         return step.Status switch
         {
             RuleTraceStatus.Disabled => "Arrêtée : n'est plus ajoutée.",
-            RuleTraceStatus.OutsidePeriod => "Programmée " + period + " : pas ajoutée à cette date.",
+            RuleTraceStatus.OutsidePeriod => OutsideDays(rule, on) ? "Seulement " + RulesExplainer.DaysText(rule.Days!) + " : pas ajoutée ce jour-là."
+                : "Programmée " + period + " : pas ajoutée à cette date.",
             RuleTraceStatus.NotTargeted => "Ne concerne pas " + name + " (elle vise " + TargetText(rule.Target) + ").",
             RuleTraceStatus.Excluded => "Concerne " + name + ", mais une exception l'exclut (" + TargetText(step.MatchedExclusion) + ").",
             RuleTraceStatus.NotReached => name + " n'a aucune signature (compte technique) : rien n'est ajouté.",
@@ -461,22 +553,161 @@ public static partial class ServerApp
         _ => "elle vise directement " + target.Value,
     };
 
-    private static string StepText(RuleTraceStep step, SignatureRule rule, string name)
+    private static string StepText(RuleTraceStep step, SignatureRule rule, string name, SignatureRule? winner, DateOnly on)
     {
         string period = (rule.ValidFrom is { } f ? "du " + f.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : "sans début")
             + (rule.ValidUntil is { } u ? " au " + u.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : ", sans fin");
         return step.Status switch
         {
             RuleTraceStatus.Disabled => "Arrêtée : ignorée.",
-            RuleTraceStatus.OutsidePeriod => "Signature temporaire (" + period + ") : ignorée à cette date.",
+            RuleTraceStatus.OutsidePeriod => OutsideDays(rule, on) ? "Seulement " + RulesExplainer.DaysText(rule.Days!) + " : ignorée ce jour-là."
+                : "Signature temporaire (" + period + ") : ignorée à cette date.",
             RuleTraceStatus.NotTargeted => "Ne concerne pas " + name + " (elle vise " + TargetText(rule.Target) + ").",
             RuleTraceStatus.Excluded => "Concerne " + name + ", mais une exception l'exclut (" + TargetText(step.MatchedExclusion) + ").",
-            RuleTraceStatus.Applied => "S'applique : " + TargetReason(rule.Target, name) + ".",
-            RuleTraceStatus.NotReached => step.Targets
-                ? "Concernerait aussi " + name + ", mais une ligne plus haut dans la liste a déjà décidé."
-                : "Sans effet : une ligne plus haut dans la liste a déjà décidé.",
+            RuleTraceStatus.Applied => "S'applique (" + (step.Reason ?? TargetReason(rule.Target, name)) + ").",
+            RuleTraceStatus.NotReached => "Concernerait aussi " + name + ", mais « " + (winner is null ? "?" : RuleLabel(winner)) + " » l'emporte"
+                + (step.Reason is { } why ? " (" + why + ")" : string.Empty) + ".",
             _ => string.Empty,
         };
+    }
+
+    /// <summary>Vrai si la règle est ignorée ce jour-là seulement à cause de ses jours de la semaine (dans ses dates).</summary>
+    private static bool OutsideDays(SignatureRule rule, DateOnly on) =>
+        rule.HasDays && (rule.ValidFrom is null || on >= rule.ValidFrom) && (rule.ValidUntil is null || on <= rule.ValidUntil) && !rule.IsActiveOn(on);
+
+    /// <summary>
+    /// Jours où chercher les égalités à décider : aujourd'hui et les six jours suivants (tous les jours de la semaine),
+    /// puis chaque début de tranche dans l'année (avec la semaine qui suit s'il y a des choix limités à certains jours).
+    /// </summary>
+    internal static List<DateOnly> ConflictDates(IReadOnlyCollection<SignatureRule> rules, DateOnly today)
+    {
+        bool weekdays = rules.Any(r => SignatureRule.IsLive(r) && r.HasDays);
+        var dates = new SortedSet<DateOnly>(Enumerable.Range(0, 7).Select(today.AddDays));
+        foreach (DateOnly start in RulesEngine.ChangeDates(rules, today).Where(d => d <= today.AddDays(365)).Take(60))
+        {
+            foreach (int offset in Enumerable.Range(0, weekdays ? 7 : 1))
+            {
+                dates.Add(start.AddDays(offset));
+            }
+        }
+
+        return [.. dates];
+    }
+
+    /// <summary>
+    /// Phrase simple d'une égalité à décider : « 12 personnes sont à la fois dans « Ventes » et dans « Conservatoire » ».
+    /// </summary>
+    private static string ConflictText(int count, string? onlyName, SignatureRule first, SignatureRule second, List<string>? firstGroups, List<string>? secondGroups, bool byName, Dictionary<string, SignatureTemplate> templates)
+    {
+        string Quoted(IEnumerable<string> names) => string.Join(" ou ", names.Select(n => "« " + n + " »"));
+        bool one = count == 1 && onlyName is not null;
+        if (firstGroups is { Count: > 0 } && secondGroups is { Count: > 0 })
+        {
+            if (firstGroups.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(secondGroups.Order(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase))
+            {
+                return (one ? onlyName + " (groupe " + Quoted(firstGroups) + ") a" : count + " personnes du groupe " + Quoted(firstGroups) + " ont")
+                    + " deux signatures prévues : « " + SignatureLabel(first, templates) + " » et « " + SignatureLabel(second, templates) + " ».";
+            }
+
+            return (one ? onlyName + " est" : count + " personnes sont") + " à la fois dans " + Quoted(firstGroups) + " et dans " + Quoted(secondGroups) + ".";
+        }
+
+        if (byName)
+        {
+            return (one ? "Le nom de " + onlyName + " figure" : "Les noms de " + count + " personnes figurent")
+                + " à la fois dans « " + RuleLabel(first) + " » et dans « " + RuleLabel(second) + " ».";
+        }
+
+        return (one ? onlyName + " a" : count + " personnes ont") + " deux signatures prévues : « " + SignatureLabel(first, templates) + " » (« " + RuleLabel(first) + " ») et « "
+            + SignatureLabel(second, templates) + " » (« " + RuleLabel(second) + " »).";
+    }
+
+    /// <summary>Jours de la semaine ISO (1 = lundi … 7 = dimanche) en français : « le lundi et le mardi ».</summary>
+    internal static string IsoDaysText(IEnumerable<int> days) =>
+        RulesExplainer.DaysText(days.Where(d => d is >= 1 and <= 7).Select(d => (DayOfWeek)(d % 7)));
+
+    /// <summary>Quand une règle limitée dans le temps s'applique : « le lundi et le mardi », « du 01/12/2026 au 31/12/2026 ».</summary>
+    private static string WhenText(SignatureRule rule)
+    {
+        var parts = new List<string>();
+        if (rule.HasDays)
+        {
+            parts.Add(RulesExplainer.DaysText(rule.Days!));
+        }
+
+        if (rule.ValidFrom is { } from && rule.ValidUntil is { } until)
+        {
+            parts.Add("du " + from.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) + " au " + until.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        else if (rule.ValidFrom is { } start)
+        {
+            parts.Add("à partir du " + start.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        else if (rule.ValidUntil is { } end)
+        {
+            parts.Add("jusqu'au " + end.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        return parts.Count == 0 ? string.Empty : " " + string.Join(", ", parts);
+    }
+
+    /// <summary>
+    /// Résumé en français simple de la signature d'une personne : quoi, quand, pourquoi ce choix passe avant les autres
+    /// (« le plus précis l'emporte »), et l'éventuelle égalité à décider.
+    /// </summary>
+    private static string DecisionSummary(string name, RuleCandidate winner, RuleCandidate? next, RuleCandidate? tied, Dictionary<string, SignatureTemplate> templates)
+    {
+        SignatureRule rule = winner.Rule;
+        string when = WhenText(rule);
+        string head = rule.Action switch
+        {
+            RuleAction.NoSignature => name + " ne reçoit aucune signature" + when,
+            RuleAction.KeepPersonal => name + " garde sa signature personnelle (celle écrite dans Outlook)" + when,
+            _ => name + " reçoit la signature « " + SignatureLabel(rule, templates) + " »" + when,
+        };
+        string why = winner.Level switch
+        {
+            MatchLevel.Person => "son nom figure dans « " + RuleLabel(rule) + " »",
+            MatchLevel.Group => name + " fait partie du groupe « " + winner.Group + " »",
+            _ => "« " + RuleLabel(rule) + " » concerne tout le personnel",
+        };
+
+        string beats = string.Empty;
+        if (next is not null && tied is null && !RulesEngine.SameOutcome(next.Rule, rule))
+        {
+            string other = next.Level switch
+            {
+                MatchLevel.Group => "la signature de son groupe « " + next.Group + " »",
+                MatchLevel.Everyone => "la signature de tout le personnel",
+                _ => "« " + SignatureLabel(next.Rule, templates) + " »",
+            };
+            string usual = next.Level == winner.Level ? "sa signature habituelle « " + SignatureLabel(next.Rule, templates) + " »" : other;
+            if (winner.AlwaysWithout && !next.AlwaysWithout)
+            {
+                beats = ", et « aucune signature » passe toujours avant les autres signatures";
+            }
+            else if (winner.TimeLimited && !next.TimeLimited)
+            {
+                beats = (rule.IsTemporary ? ", ce qui passe pendant ses dates avant " : ", ce qui passe ces jours-là avant ") + usual;
+            }
+            else if (winner.Level < next.Level)
+            {
+                beats = ", ce qui passe avant " + other;
+            }
+            else if (next.BeatenBy > winner.BeatenBy)
+            {
+                beats = " ; choix fait dans « À décider » face à « " + SignatureLabel(next.Rule, templates) + " »";
+            }
+        }
+
+        string summary = head + " : " + why + beats + ".";
+        if (tied is not null)
+        {
+            summary += " À décider : « " + SignatureLabel(tied.Rule, templates) + " » est aussi prévue pour " + name + " (« " + RuleLabel(tied.Rule) + " ») ; en attendant, « "
+                + SignatureLabel(rule, templates) + " » l'emporte.";
+        }
+
+        return summary;
     }
 
     /// <summary>Ligne CSV (séparateur « ; » pour Excel en français), protégée contre l'injection de formules.</summary>

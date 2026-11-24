@@ -74,7 +74,21 @@ public sealed class GatewayVariant
 public sealed record GatewayAssignment(GatewayAction Action, GatewayLock Lock, string? VariantId);
 
 /// <summary>Affectation programmée (règle temporaire) : de <see cref="From"/> inclus à <see cref="Until"/> exclu (null = sans fin).</summary>
-public sealed record GatewayPeriod(DateTimeOffset From, DateTimeOffset? Until, GatewayAssignment Assignment);
+public sealed record GatewayPeriod(DateTimeOffset From, DateTimeOffset? Until, GatewayAssignment Assignment)
+{
+    /// <summary>
+    /// Jours de la semaine (ISO : 1 = lundi … 7 = dimanche) où la période s'applique, à l'heure locale de son début ;
+    /// <c>null</c> : tous les jours.
+    /// </summary>
+    public IReadOnlyList<int>? Days { get; init; }
+
+    /// <summary>Vrai si la période s'applique à cet instant (dates, puis jour de la semaine).</summary>
+    public bool Covers(DateTimeOffset at) =>
+        From <= at && (Until is null || at < Until)
+        && (Days is null || Days.Contains(IsoDay(at.ToOffset(From.Offset).DayOfWeek)));
+
+    private static int IsoDay(DayOfWeek day) => day == DayOfWeek.Sunday ? 7 : (int)day;
+}
 
 /// <summary>
 /// Politique locale de la passerelle, construite depuis un paquet de publication <b>déjà vérifié</b>
@@ -197,7 +211,7 @@ public sealed class GatewayPolicy
             assignments[a.Address.Trim()] = new GatewayAssignment(a.Action, a.Lock, a.VariantId);
             if (a.Periods is { Count: > 0 })
             {
-                periods[a.Address.Trim()] = a.Periods.Select(p => new GatewayPeriod(p.From, p.Until, new GatewayAssignment(p.Action, p.Lock, p.VariantId))).ToList();
+                periods[a.Address.Trim()] = a.Periods.Select(p => new GatewayPeriod(p.From, p.Until, new GatewayAssignment(p.Action, p.Lock, p.VariantId)) { Days = p.Days }).ToList();
             }
         }
 
@@ -207,13 +221,16 @@ public sealed class GatewayPolicy
     /// <summary>Affectation en vigueur maintenant.</summary>
     public GatewayAssignment? Find(string address) => Find(address, DateTimeOffset.UtcNow);
 
-    /// <summary>Affectation en vigueur à l'instant donné : période programmée en cours, sinon affectation de base.</summary>
+    /// <summary>
+    /// Affectation en vigueur à l'instant donné : période programmée en cours (dates et, s'il y en a, jours de la semaine),
+    /// sinon affectation de base.
+    /// </summary>
     public GatewayAssignment? Find(string address, DateTimeOffset at)
     {
         string key = address.Trim();
         if (periods.TryGetValue(key, out List<GatewayPeriod>? scheduled))
         {
-            GatewayPeriod? current = scheduled.FirstOrDefault(p => p.From <= at && (p.Until is null || at < p.Until));
+            GatewayPeriod? current = scheduled.FirstOrDefault(p => p.Covers(at));
             if (current is not null)
             {
                 return current.Assignment;
@@ -231,7 +248,11 @@ public sealed class GatewayPolicy
 
     internal sealed record AssignmentDto(string Address, GatewayAction Action, GatewayLock Lock, string? VariantId, List<PeriodDto>? Periods);
 
-    internal sealed record PeriodDto(DateTimeOffset From, DateTimeOffset? Until, GatewayAction Action, GatewayLock Lock, string? VariantId);
+    internal sealed record PeriodDto(DateTimeOffset From, DateTimeOffset? Until, GatewayAction Action, GatewayLock Lock, string? VariantId)
+    {
+        /// <summary>Jours de la semaine ISO (1 = lundi … 7 = dimanche) ; absent : tous les jours.</summary>
+        public List<int>? Days { get; init; }
+    }
 
     internal sealed record VariantDto(string Id, string Html, string Text, string HtmlFingerprint)
     {
