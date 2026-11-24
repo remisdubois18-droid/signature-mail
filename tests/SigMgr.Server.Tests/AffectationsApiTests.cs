@@ -13,7 +13,8 @@ namespace SigMgr.Server.Tests;
 /// Écran « Affectations » (chantier UX 2-C) : écart entre une population et ses bénéficiaires expliqué, bilan par
 /// affectation à sa date de référence, vérification d'une campagne à trois dates, personnes touchées par un changement
 /// de priorité. Données fictives : le groupe Conservatoire (45 personnes, dont une boîte partagée exclue, une personne
-/// désactivée et une personne servie par l'affectation prioritaire « Direction »).
+/// désactivée et la directrice, aussi dans le groupe « Direction » : pendant ses dates, la campagne « Portes ouvertes »
+/// passe avant sa signature permanente — « le plus précis l'emporte »).
 /// </summary>
 public sealed class AffectationsApiTests
 {
@@ -79,18 +80,24 @@ public sealed class AffectationsApiTests
         JsonNode portes = coverage.Single(c => c!["index"]!.GetValue<int>() == 1)!;
 
         Assert.True(portes["active"]!.GetValue<bool>());
-        Assert.Equal(42, portes["appliedCount"]!.GetValue<int>());
+        Assert.Equal(43, portes["appliedCount"]!.GetValue<int>());
         Assert.Equal(10, portes["applied"]!.AsArray().Count); // liste limitée, compteur complet
         JsonNode excluded = Assert.Single(portes["excluded"]!.AsArray())!;
         Assert.Equal("Accueil du conservatoire", excluded["name"]!.GetValue<string>());
         Assert.Equal("SharedMailbox", excluded["kind"]!.GetValue<string>());
-        JsonNode shadowed = Assert.Single(portes["shadowed"]!.AsArray())!;
-        Assert.Equal("Camille Directrice", shadowed["person"]!["name"]!.GetValue<string>());
-        Assert.Equal("Direction", shadowed["decidedBy"]!.GetValue<string>());
-        Assert.Equal("Signature classique", shadowed["decidedBySignature"]!.GetValue<string>());
+        Assert.Empty(portes["shadowed"]!.AsArray());
         JsonNode disabled = Assert.Single(portes["disabled"]!.AsArray())!;
         Assert.Equal("Ancien professeur", disabled["name"]!.GetValue<string>());
         Assert.Equal(1, portes["disabledCount"]!.GetValue<int>());
+        Assert.Equal(0, portes["tiedCount"]!.GetValue<int>());
+
+        // La directrice est visée par « Direction », mais la campagne l'emporte pendant ses dates : écart expliqué.
+        JsonNode direction = coverage.Single(c => c!["index"]!.GetValue<int>() == 0)!;
+        JsonNode shadowed = Assert.Single(direction["shadowed"]!.AsArray())!;
+        Assert.Equal("Camille Directrice", shadowed["person"]!["name"]!.GetValue<string>());
+        Assert.Equal("Portes ouvertes", shadowed["decidedBy"]!.GetValue<string>());
+        Assert.Equal("Équipe commerciale", shadowed["decidedBySignature"]!.GetValue<string>());
+        Assert.Equal("pendant ses dates, passe avant une signature permanente", shadowed["reason"]!.GetValue<string>());
     }
 
     [Fact]
@@ -106,8 +113,9 @@ public sealed class AffectationsApiTests
         JsonNode portes = summary[1]!;
         Assert.Equal("upcoming", portes["state"]!.GetValue<string>());
         Assert.Equal(Day(Start), portes["referenceDate"]!.GetValue<string>());
-        Assert.Equal(42, portes["applied"]!.GetValue<int>());
+        Assert.Equal(43, portes["applied"]!.GetValue<int>());
         Assert.Equal(45, portes["population"]!.GetValue<int>());
+        // Ordre général : « aucune signature » pour un groupe (ici arrêtée), puis la campagne, puis les signatures permanentes.
         Assert.Equal(2, portes["position"]!.GetValue<int>());
 
         Assert.Equal("permanent", summary[0]!["state"]!.GetValue<string>());
@@ -138,8 +146,8 @@ public sealed class AffectationsApiTests
         static int Count(JsonNode date, string signature) =>
             date["groups"]!.AsArray().Where(g => g!["signature"]!.GetValue<string>() == signature).Sum(g => g!["count"]!.GetValue<int>());
         Assert.Equal(44, Count(perDate[0]!, "Signature classique"));
-        Assert.Equal(42, Count(perDate[1]!, "Équipe commerciale"));
-        Assert.Equal(2, Count(perDate[1]!, "Signature classique"));
+        Assert.Equal(43, Count(perDate[1]!, "Équipe commerciale")); // la directrice aussi, pendant la campagne
+        Assert.Equal(1, Count(perDate[1]!, "Signature classique"));
         Assert.Equal(44, Count(perDate[2]!, "Signature classique"));
 
         JsonNode enseignant = timeline["people"]!.AsArray().First(p => p!["email"]!.GetValue<string>() == "eleve01@conservatoire.example")!;
@@ -156,30 +164,41 @@ public sealed class AffectationsApiTests
     {
         await using ServerFixture server = await StartConservatoire();
         using HttpClient client = server.Client();
+        // La priorité ne départage plus que deux choix à égalité (même précision, mêmes dates) : ici deux signatures
+        // permanentes de groupe, et la directrice est dans les deux groupes.
+        static JsonArray Permanent(bool portesFirst)
+        {
+            JsonArray rules = ConservatoireRules(portesFirst);
+            JsonObject portes = rules.Single(r => r!["id"]!.GetValue<string>() == "portes")!.AsObject();
+            portes.Remove("validFrom");
+            portes.Remove("validUntil");
+            return rules;
+        }
+
         JsonNode result = await Json(await client.PostAsync("/api/rules/compare", Body(new JsonObject
         {
-            ["before"] = ConservatoireRules(),
-            ["after"] = ConservatoireRules(portesFirst: true),
+            ["before"] = Permanent(portesFirst: false),
+            ["after"] = Permanent(portesFirst: true),
             ["date"] = Day(Start.AddDays(-10)),
         })));
 
         Assert.Equal(1, result["count"]!.GetValue<int>());
         JsonNode person = Assert.Single(result["people"]!.AsArray())!;
         Assert.Equal("Camille Directrice", person["name"]!.GetValue<string>());
-        Assert.Equal(Day(Start), person["date"]!.GetValue<string>());
+        Assert.Equal(Day(Start.AddDays(-10)), person["date"]!.GetValue<string>());
         Assert.Equal("Signature classique", person["before"]!["signature"]!.GetValue<string>());
         Assert.Equal("Direction", person["before"]!["rule"]!.GetValue<string>());
         Assert.Equal("Équipe commerciale", person["after"]!["signature"]!.GetValue<string>());
         Assert.Equal("commercial", person["after"]!["templateId"]!.GetValue<string>());
 
-        // Désactiver la campagne : les 42 bénéficiaires reviennent à la signature habituelle pendant la campagne.
+        // Désactiver la campagne : les 43 bénéficiaires reviennent à la signature habituelle pendant la campagne.
         JsonArray off = ConservatoireRules();
         off[1]!["enabled"] = false;
         JsonNode disabling = await Json(await client.PostAsync("/api/rules/compare", Body(new JsonObject
         {
             ["before"] = ConservatoireRules(), ["after"] = off, ["date"] = Day(Start.AddDays(-10)), ["limit"] = 5,
         })));
-        Assert.Equal(42, disabling["count"]!.GetValue<int>());
+        Assert.Equal(43, disabling["count"]!.GetValue<int>());
         Assert.Equal(5, disabling["people"]!.AsArray().Count);
     }
 
@@ -192,12 +211,14 @@ public sealed class AffectationsApiTests
         Assert.True((await client.PutAsync("/api/rules", Body(rules))).IsSuccessStatusCode);
         JsonNode why = await Json(await client.GetAsync("/api/rules/explain?address=eleve03@conservatoire.example&date=" + Day(Start)));
 
-        Assert.Equal("Enseignant 03 reçoit la signature « Équipe commerciale » grâce à « Portes ouvertes » (n° 2 dans l'ordre) : Enseignant 03 fait partie du groupe « Conservatoire », et rien de plus haut dans la liste ne la concerne.",
+        Assert.Equal("Enseignant 03 reçoit la signature « Équipe commerciale » du 01/03/2027 au 14/03/2027 : Enseignant 03 fait partie du groupe « Conservatoire », "
+            + "ce qui passe pendant ses dates avant la signature de tout le personnel.",
             why["summary"]!.GetValue<string>());
         Assert.Equal("portes", why["ruleId"]!.GetValue<string>());
         Assert.Equal("commercial", why["templateId"]!.GetValue<string>());
         Assert.Equal("Portes ouvertes", why["ruleName"]!.GetValue<string>());
-        Assert.Equal(2, why["position"]!.GetValue<int>());
+        Assert.Equal(1, why["position"]!.GetValue<int>());
+        Assert.Equal("pendant ses dates, passe avant une signature permanente", why["why"]!.GetValue<string>());
     }
 
     [Fact]

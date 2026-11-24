@@ -43,12 +43,13 @@ public class RulesExplainerTests
     {
         IReadOnlyList<RuleTraceStep> trace = RulesExplainer.Explain(Rules(), Chloe, Day);
 
-        Assert.Equal(["salon", "ancienne", "ventes", "defaut"], trace.Select(s => s.RuleId));
+        // Ordre général : campagne d'abord, puis groupe, puis tout le personnel (priorité entre les deux « Tous »).
+        Assert.Equal(["salon", "ventes", "ancienne", "defaut"], trace.Select(s => s.RuleId));
         Assert.Equal([1, 2, 3, 4], trace.Select(s => s.Position));
         Assert.Equal(RuleTraceStatus.OutsidePeriod, trace[0].Status);
-        Assert.Equal(RuleTraceStatus.Disabled, trace[1].Status);
-        Assert.Equal(RuleTraceStatus.Excluded, trace[2].Status);
-        Assert.Equal("chloe@exemple.fr", trace[2].MatchedExclusion!.Value);
+        Assert.Equal(RuleTraceStatus.Excluded, trace[1].Status);
+        Assert.Equal("chloe@exemple.fr", trace[1].MatchedExclusion!.Value);
+        Assert.Equal(RuleTraceStatus.Disabled, trace[2].Status);
         Assert.Equal(RuleTraceStatus.Applied, trace[3].Status);
     }
 
@@ -98,7 +99,9 @@ public class RulesExplainerTests
 
         RuleCoverage defaut = coverage.Single(c => c.RuleId == "defaut");
         Assert.Equal(["u-alice", "u-chloe"], defaut.Applied);
-        Assert.Equal(new ShadowedPerson("u-bruno", "ventes"), Assert.Single(defaut.Shadowed));
+        ShadowedPerson shadowed = Assert.Single(defaut.Shadowed);
+        Assert.Equal(("u-bruno", "ventes"), (shadowed.PersonId, shadowed.DecidedByRuleId));
+        Assert.Equal("son groupe « Ventes » passe avant tout le personnel", shadowed.Reason);
 
         RuleCoverage ancienne = coverage.Single(c => c.RuleId == "ancienne");
         Assert.False(ancienne.Active);

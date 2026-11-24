@@ -48,9 +48,9 @@ public enum RuleAction
 }
 
 /// <summary>
-/// Couche d'une règle. <see cref="Signature"/> : la signature de chacun (une seule, la première règle qui correspond).
-/// <see cref="Addition"/> : un ajout sous cette signature (bannière, image retirée ou remplacée) ; tous les ajouts qui
-/// correspondent s'empilent, dans l'ordre de priorité.
+/// Couche d'une règle. <see cref="Signature"/> : la signature de chacun (une seule : « le plus précis l'emporte », voir
+/// <see cref="SignatureRule"/>). <see cref="Addition"/> : un ajout sous cette signature (bannière, image retirée ou
+/// remplacée) ; tous les ajouts qui correspondent s'empilent, dans l'ordre de priorité.
 /// </summary>
 public enum RuleLayer
 {
@@ -69,9 +69,17 @@ public enum LockLevel
 }
 
 /// <summary>
-/// Règle d'affectation. Les règles actives sont évaluées par priorité croissante
-/// (<b>1 = évaluée en premier</b>) ; la première règle dont la cible correspond et dont aucune exclusion
-/// ne s'applique décide. Une règle « Tous » active est obligatoire (règle par défaut).
+/// Règle d'affectation. Pour une personne et un jour, les règles de signature actives ce jour-là (dates et jours de la
+/// semaine) dont une cible concerne la personne sans qu'une exclusion l'écarte sont candidates ; <b>le plus précis
+/// l'emporte</b> (<see cref="RulesEngine.Candidates"/>) :
+/// <list type="number">
+/// <item>« aucune signature » visant la personne ou son groupe passe toujours en premier (compte « sans signature ») ;</item>
+/// <item>une règle limitée dans le temps (dates ou jours de la semaine) passe avant une règle permanente ;</item>
+/// <item>la personne nommée passe avant son groupe, qui passe avant « tout le personnel » ;</item>
+/// <item>à égalité, une règle battue par une autre (<see cref="WinsOver"/>, choix fait dans « À décider ») perd ;
+/// puis la priorité croissante (<b>1 = la première</b>) et l'identifiant départagent.</item>
+/// </list>
+/// Une règle « Tous » active, permanente et valable tous les jours est obligatoire (règle par défaut).
 /// </summary>
 public sealed class SignatureRule
 {
@@ -79,6 +87,11 @@ public sealed class SignatureRule
 
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Départage (1 = la première) entre règles du même rang (même précision, toutes deux permanentes ou toutes deux
+    /// limitées dans le temps), quand aucun choix n'a été fait dans « À décider ». Unique par couche ; pour les ajouts,
+    /// ordre d'empilement des bannières.
+    /// </summary>
     public int Priority { get; set; }
 
     public bool Enabled { get; set; } = true;
@@ -116,14 +129,104 @@ public sealed class SignatureRule
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Draft { get; set; }
 
-    /// <summary>Vrai si la règle a une période (salon, congés, campagne…).</summary>
+    /// <summary>
+    /// Jours de la semaine (date locale) où la règle s'applique, par exemple lundi et mardi ; <c>null</c> : tous les jours.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Collection<DayOfWeek>? Days { get; set; }
+
+    /// <summary>
+    /// Règles que celle-ci bat quand elles sont à égalité pour une même personne (choix fait dans « À décider ») ;
+    /// <c>null</c> : aucune.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Collection<string>? WinsOver { get; set; }
+
+    /// <summary>Vrai si la règle a une période (salon, congés, campagne…). Les jours de la semaine n'en font pas partie.</summary>
     public bool IsTemporary => ValidFrom is not null || ValidUntil is not null;
+
+    /// <summary>Vrai si la règle ne s'applique que certains jours de la semaine (de 1 à 6 jours).</summary>
+    [JsonIgnore]
+    public bool HasDays => Days is { Count: > 0 } days && days.Distinct().Count() < 7;
+
+    /// <summary>
+    /// Vrai si la règle est limitée dans le temps (dates ou jours de la semaine) : pendant ses dates (ou ses jours), elle
+    /// passe avant une règle permanente.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsTimeLimited => IsTemporary || HasDays;
 
     /// <summary>Vraie si la règle compte pour l'envoi : active et pas en brouillon.</summary>
     public static bool IsLive(SignatureRule rule) => rule is not null && rule.Enabled && !rule.Draft;
 
-    public bool IsActiveOn(DateOnly date) => (ValidFrom is null || date >= ValidFrom) && (ValidUntil is null || date <= ValidUntil);
+    /// <summary>Vrai si la règle s'applique ce jour-là : dans sa période et, s'il y en a, un de ses jours de la semaine.</summary>
+    public bool IsActiveOn(DateOnly date) =>
+        (ValidFrom is null || date >= ValidFrom) && (ValidUntil is null || date <= ValidUntil)
+        && (Days is not { Count: > 0 } days || days.Contains(date.DayOfWeek));
+
+    /// <summary>Vrai si la règle bat <paramref name="other"/> par un choix fait dans « À décider ».</summary>
+    public bool Beats(SignatureRule other) =>
+        other is not null && !string.IsNullOrEmpty(other.Id) && WinsOver is { Count: > 0 } beaten && beaten.Contains(other.Id, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Jours normalisés : distincts, du lundi au dimanche ; <c>null</c> si aucun ou les sept (tous les jours).
+    /// </summary>
+    public static Collection<DayOfWeek>? NormalizeDays(IEnumerable<DayOfWeek>? days)
+    {
+        if (days is null)
+        {
+            return null;
+        }
+
+        List<DayOfWeek> distinct = [.. days.Distinct().OrderBy(IsoDay)];
+        return distinct.Count is 0 or 7 ? null : new Collection<DayOfWeek>(distinct);
+    }
+
+    /// <summary>Numéro ISO du jour : 1 = lundi … 7 = dimanche.</summary>
+    public static int IsoDay(DayOfWeek day) => day == DayOfWeek.Sunday ? 7 : (int)day;
 }
+
+/// <summary>Comment une règle de signature atteint une personne, du plus précis au moins précis.</summary>
+public enum MatchLevel
+{
+    /// <summary>La personne est nommée (identifiant ou adresse).</summary>
+    Person,
+
+    /// <summary>Un de ses groupes est visé.</summary>
+    Group,
+
+    /// <summary>Tout le personnel.</summary>
+    Everyone,
+}
+
+/// <summary>Règle de signature candidate pour une personne, un jour donné (voir <see cref="RulesEngine.Candidates"/>).</summary>
+/// <param name="Rule">Règle.</param>
+/// <param name="Level">Cible la plus précise de la règle qui concerne la personne.</param>
+/// <param name="TimeLimited">Vrai si la règle est limitée dans le temps (dates ou jours de la semaine).</param>
+public sealed record RuleCandidate(SignatureRule Rule, MatchLevel Level, bool TimeLimited)
+{
+    /// <summary>Groupe par lequel la règle atteint la personne (niveau <see cref="MatchLevel.Group"/>).</summary>
+    public string? Group { get; init; }
+
+    /// <summary>Nombre d'autres candidates du même rang qui battent celle-ci (choix faits dans « À décider »).</summary>
+    public int BeatenBy { get; init; }
+
+    /// <summary>« Aucune signature » visant la personne ou son groupe : passe toujours en premier.</summary>
+    public bool AlwaysWithout => Rule.Action == RuleAction.NoSignature && Level != MatchLevel.Everyone;
+
+    /// <summary>Rang de la candidate (avant départage) : deux candidates du même rang sont à égalité.</summary>
+    public (int Without, int Permanent, MatchLevel Level) Tier => (AlwaysWithout ? 0 : 1, TimeLimited ? 0 : 1, Level);
+}
+
+/// <summary>
+/// Deux règles à égalité pour les mêmes personnes, qui donnent des signatures différentes, sans choix fait dans
+/// « À décider ». <paramref name="WinnerRuleId"/> l'emporte en attendant (priorité).
+/// </summary>
+/// <param name="FirstRuleId">Règle qui l'emporte en attendant.</param>
+/// <param name="SecondRuleId">L'autre règle.</param>
+/// <param name="WinnerRuleId">Règle appliquée en attendant une décision.</param>
+/// <param name="PersonIds">Personnes concernées, triées.</param>
+public sealed record RuleConflict(string FirstRuleId, string SecondRuleId, string WinnerRuleId, IReadOnlyList<string> PersonIds);
 
 public enum PersonKind
 {

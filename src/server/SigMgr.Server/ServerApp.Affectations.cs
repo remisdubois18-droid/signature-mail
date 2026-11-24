@@ -69,6 +69,8 @@ public static partial class ServerApp
                     Excluded = coverage.Excluded.Count,
                     Disabled = disabled,
                     Population = coverage.Applied.Count + coverage.Shadowed.Count + coverage.Excluded.Count + disabled,
+                    // Personnes pour qui ce choix est à égalité avec un autre qui donne une autre signature (« À décider »).
+                    Tied = coverage.Tied.Count,
                 };
             }));
         });
@@ -218,11 +220,20 @@ public static partial class ServerApp
         : rule.ValidUntil is { } until && until < today ? "ended"
         : "current";
 
-    /// <summary>Aujourd'hui et les jours (à venir) où une campagne commence, finit ou vient de finir.</summary>
+    /// <summary>
+    /// Aujourd'hui et les jours (à venir) où une campagne commence, finit ou vient de finir ; avec des choix limités à
+    /// certains jours de la semaine, toute la semaine qui commence aujourd'hui.
+    /// </summary>
     private static List<DateOnly> CheckDates(IEnumerable<SignatureRule> rules, DateOnly today)
     {
         var dates = new SortedSet<DateOnly> { today };
-        foreach (SignatureRule rule in rules.Where(r => r.Enabled && r.IsTemporary))
+        List<SignatureRule> list = [.. rules.Where(r => r is not null)];
+        if (list.Any(r => r.Enabled && r.HasDays))
+        {
+            dates.UnionWith(Enumerable.Range(1, 6).Select(today.AddDays));
+        }
+
+        foreach (SignatureRule rule in list.Where(r => r.Enabled && r.IsTemporary))
         {
             foreach (DateOnly? day in new[] { rule.ValidFrom, rule.ValidUntil, rule.ValidUntil?.AddDays(1) })
             {
@@ -254,15 +265,15 @@ public static partial class ServerApp
     };
 
     /// <summary>
-    /// Affectations d'un brouillon, avec des identifiants internes uniques (affectations nouvelles sans identifiant) et le
-    /// même ordre d'évaluation que la publication (priorité croissante, puis identifiant).
+    /// Affectations d'un brouillon, avec des identifiants internes uniques (affectations nouvelles sans identifiant) et les
+    /// mêmes choix que la publication (« le plus précis l'emporte », choix faits dans « À décider » compris).
     /// </summary>
     private sealed class DraftEvaluation
     {
         private DraftEvaluation(List<SignatureRule> rules)
         {
             Rules = rules;
-            Internal = [.. rules.Select((r, i) => Copy(r, (r.Id ?? string.Empty) + "\u0001" + i.ToString("D4", CultureInfo.InvariantCulture)))];
+            Internal = Internalize(rules);
             Ordered = RulesExplainer.EvaluationOrder(Internal);
         }
 

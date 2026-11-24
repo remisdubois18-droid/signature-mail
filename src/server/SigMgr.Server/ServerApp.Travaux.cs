@@ -48,8 +48,9 @@ public sealed record CampaignBilan(
     IReadOnlyList<RenderIssue> TemplateIssues);
 
 /// <summary>Action sur une règle depuis sa fiche ou l'accueil.</summary>
-/// <param name="Action">arreter, reprendre, dates, dupliquer, supprimer, pret, brouillon.</param>
-public sealed record RuleActionRequest(string? Action, DateOnly? ValidFrom = null, DateOnly? ValidUntil = null, bool ClearFrom = false, bool ClearUntil = false);
+/// <param name="Action">arreter, reprendre, dates, dupliquer, supprimer, pret, brouillon, prioriser.</param>
+/// <param name="Over">« prioriser » : la règle à égalité que celle-ci doit battre (choix fait dans « À décider »).</param>
+public sealed record RuleActionRequest(string? Action, DateOnly? ValidFrom = null, DateOnly? ValidUntil = null, bool ClearFrom = false, bool ClearUntil = false, string? Over = null);
 
 /// <summary>
 /// API des travaux en cours : bannières (ajouts sous la signature) enregistrées en une fois avec leur modèle, bilan
@@ -142,6 +143,7 @@ public static partial class ServerApp
                 }
 
                 rules.Add(rule);
+                RulesEngine.Normalize(rules);
                 templates[template.Id] = template;
                 return ((rule, template), true, true);
             }).ConfigureAwait(false);
@@ -168,13 +170,13 @@ public static partial class ServerApp
 
                 if (rule.Priority <= 0)
                 {
-                    // Nouvelle ligne sans place choisie : une signature passe juste avant « tout le personnel » (sinon elle
-                    // ne concernerait personne) ; une bannière s'empile sous les autres.
+                    // Nouvelle ligne sans place choisie : une signature se range juste avant « tout le personnel » (départage
+                    // d'une égalité avec un autre « tout le personnel ») ; une bannière s'empile sous les autres.
                     SignatureRule? fallback = rule.Layer == RuleLayer.Signature
-                        ? rules.Where(r => SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.Target?.Kind == TargetKind.All && r.Exclusions.Count == 0 && !r.IsTemporary && (r.AlsoTargets?.Count ?? 0) == 0)
+                        ? rules.Where(r => SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.Target?.Kind == TargetKind.All && r.Exclusions.Count == 0 && !r.IsTimeLimited && (r.AlsoTargets?.Count ?? 0) == 0)
                             .OrderBy(r => r.Priority).FirstOrDefault()
                         : null;
-                    if (fallback is not null && !(rule.Target?.Kind == TargetKind.All && rule.Exclusions.Count == 0 && !rule.IsTemporary))
+                    if (fallback is not null && !(rule.Target?.Kind == TargetKind.All && rule.Exclusions.Count == 0 && !rule.IsTimeLimited))
                     {
                         rule.Priority = fallback.Priority;
                         foreach (SignatureRule other in rules.Where(r => r.Layer == RuleLayer.Signature && r.Priority >= fallback.Priority))
@@ -196,6 +198,7 @@ public static partial class ServerApp
                 }
 
                 rules.Add(rule);
+                RulesEngine.Normalize(rules);
                 return (rule, true, false);
             }).ConfigureAwait(false);
             return Results.Ok(new { Rule = saved, State = store.RuleStates().GetValueOrDefault(saved.Id, "new"), Revision = store.RulesRevision() });
@@ -205,11 +208,13 @@ public static partial class ServerApp
         {
             string action = (request.Action ?? string.Empty).Trim().ToLowerInvariant();
             Dictionary<string, string> states = store.RuleStates();
+            int failure = StatusCodes.Status409Conflict;
             (SignatureRule? result, string? error) = await store.MutateAsync<(SignatureRule?, string?)>((rules, templates) =>
             {
                 SignatureRule? rule = rules.FirstOrDefault(r => r.Id == id);
                 if (rule is null)
                 {
+                    failure = action == "prioriser" ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict;
                     return ((null, "Ce choix de destinataires n'existe plus (supprimé par un collègue ?)."), false, false);
                 }
 
@@ -272,14 +277,38 @@ public static partial class ServerApp
 
                     case "supprimer":
                         rules.Remove(rule);
+                        // Les choix faits dans « À décider » contre elle n'ont plus d'objet.
+                        RulesEngine.Normalize(rules);
                         return ((rule, null), true, false);
+                    case "prioriser":
+                    {
+                        // « À décider » : cette signature passe avant l'autre pour les personnes concernées par les deux.
+                        string over = (request.Over ?? string.Empty).Trim();
+                        SignatureRule? other = over.Length == 0 ? null : rules.FirstOrDefault(r => r.Id == over);
+                        string? problem = over.Length == 0 ? "Choisissez la signature qui doit passer après."
+                            : string.Equals(over, id, StringComparison.Ordinal) ? "Choisissez deux choix de destinataires différents."
+                            : other is null ? "L'autre choix de destinataires n'existe plus (supprimé par un collègue ?)."
+                            : rule.Layer != RuleLayer.Signature || other.Layer != RuleLayer.Signature ? "Seules deux signatures peuvent être départagées (pas une bannière)."
+                            : null;
+                        if (problem is not null)
+                        {
+                            failure = other is null && over.Length > 0 && !string.Equals(over, id, StringComparison.Ordinal) ? StatusCodes.Status404NotFound : StatusCodes.Status400BadRequest;
+                            return ((null, problem), false, false);
+                        }
+
+                        rule.WinsOver = [.. (rule.WinsOver ?? []).Append(over)];
+                        other!.WinsOver?.Remove(id);
+                        RulesEngine.Normalize(rules);
+                        return ((rule, null), true, false);
+                    }
+
                     default:
                         return ((null, "Action inconnue."), false, false);
                 }
             }).ConfigureAwait(false);
             if (error is not null)
             {
-                return Results.Conflict(new { Message = error });
+                return Results.Json(new { Message = error }, statusCode: failure);
             }
 
             return Results.Ok(new { Rule = result, State = store.RuleStates().GetValueOrDefault(result!.Id, action == "supprimer" ? "deleted" : "new"), Revision = store.RulesRevision() });

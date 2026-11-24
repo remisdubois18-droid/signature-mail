@@ -92,12 +92,20 @@ public static class PublicationComparer
 
         IReadOnlyList<PublishedPeriod> pa = a.Periods ?? [];
         IReadOnlyList<PublishedPeriod> pb = b.Periods ?? [];
-        return pa.Count == pb.Count && pa.Zip(pb).All(p =>
-            p.First.From == p.Second.From
-            && p.First.Until == p.Second.Until
-            && p.First.Action == p.Second.Action
-            && p.First.Lock == p.Second.Lock
-            && string.Equals(p.First.VariantId, p.Second.VariantId, StringComparison.Ordinal));
+        return pa.Count == pb.Count && pa.Zip(pb).All(p => SamePeriod(p.First, p.Second));
+    }
+
+    /// <summary>Vrai si deux périodes programmées sont identiques : dates, jours de la semaine, action, verrouillage, variante.</summary>
+    public static bool SamePeriod(PublishedPeriod a, PublishedPeriod b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        return a.From == b.From
+            && a.Until == b.Until
+            && (a.Days ?? []).SequenceEqual(b.Days ?? [])
+            && a.Action == b.Action
+            && a.Lock == b.Lock
+            && string.Equals(a.VariantId, b.VariantId, StringComparison.Ordinal);
     }
 
     private static Dictionary<string, PublishedAssignment> Index(IEnumerable<PublishedAssignment> assignments)

@@ -289,6 +289,7 @@ public static partial class ServerApp
 
         bool samePeriods = (old.Periods ?? []).Count == (now.Periods ?? []).Count
             && (old.Periods ?? []).Zip(now.Periods ?? []).All(p => p.First.From == p.Second.From && p.First.Until == p.Second.Until
+                && (p.First.Days ?? []).SequenceEqual(p.Second.Days ?? [])
                 && string.Equals(p.First.VariantId, p.Second.VariantId, StringComparison.Ordinal) && p.First.Action == p.Second.Action);
         if (!samePeriods)
         {
@@ -302,8 +303,17 @@ public static partial class ServerApp
                     string text = period.Until is { } until
                         ? "du " + from + " au " + until.AddDays(-1).ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) + " inclus"
                         : "à partir du " + from;
-                    banners.Add("Bannière « " + banner + " » ajoutée " + text + ".");
+                    banners.Add("Bannière « " + banner + " » ajoutée " + text + (period.Days is { Count: > 0 } days ? ", " + IsoDaysText(days) : string.Empty) + ".");
                 }
+            }
+
+            // Signatures certains jours de la semaine : « « Pôle Culture » le lundi et le mardi ».
+            List<string> weekly = [.. (now.Periods ?? []).Where(p => p.Days is { Count: > 0 })
+                .Select(p => "« " + names.Template(p.TemplateId) + " » " + IsoDaysText(p.Days!))
+                .Distinct(StringComparer.Ordinal)];
+            if (banners.Count == 0 && weekly.Count > 0)
+            {
+                return ("schedule", "Signature selon le jour de la semaine : " + string.Join(", ", weekly) + ".");
             }
 
             return ("schedule", banners.Count > 0 ? string.Join(" ", banners) : "Signature temporaire programmée ou modifiée (campagne, période).");
