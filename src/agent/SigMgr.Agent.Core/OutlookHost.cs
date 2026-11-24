@@ -45,6 +45,12 @@ public sealed record AccountSignatureChoice(string AccountKey, string? NewSignat
 {
     public const string NewValue = "New Signature";
     public const string ReplyValue = "Reply-Forward Signature";
+
+    /// <summary>
+    /// Adresse e-mail du compte (boîte personnelle, ou boîte partagée ajoutée comme compte séparé) ; <c>null</c> si
+    /// Outlook ne l'indique pas : l'agent ne règle alors pas ce compte à part.
+    /// </summary>
+    public string? Address { get; init; }
 }
 
 /// <summary>
@@ -110,19 +116,46 @@ public sealed partial class WindowsOutlookHost : IOutlookHost
             foreach (string account in accounts.GetSubKeyNames().OrderBy(a => a, StringComparer.Ordinal))
             {
                 using RegistryKey? key = accounts.OpenSubKey(account);
-                foreach (string valueName in new[] { "Email", "SMTP Email Address", "Account Name" })
+                if (AddressOf(key) is { } value && !found.Contains(value, StringComparer.OrdinalIgnoreCase))
                 {
-                    string? value = Decode(key?.GetValue(valueName));
-                    if (value is not null && EmailPattern().IsMatch(value) && !found.Contains(value, StringComparer.OrdinalIgnoreCase))
-                    {
-                        found.Add(value);
-                        break;
-                    }
+                    found.Add(value);
                 }
             }
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// Adresse e-mail d'un compte du profil (« Email », « SMTP Email Address », puis « Account Name » ; texte ou binaire
+    /// UTF-16 terminé par des zéros), ou <c>null</c>.
+    /// </summary>
+    private static string? AddressOf(RegistryKey? key)
+    {
+        if (key is null)
+        {
+            return null;
+        }
+
+        foreach (string valueName in new[] { "Email", "SMTP Email Address", "Account Name" })
+        {
+            string? value;
+            try
+            {
+                value = Decode(key.GetValue(valueName));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
+            {
+                value = null;
+            }
+
+            if (value is not null && EmailPattern().IsMatch(value))
+            {
+                return value;
+            }
+        }
+
+        return null;
     }
 
     public string? GetMailSetting(string name)
@@ -177,7 +210,10 @@ public sealed partial class WindowsOutlookHost : IOutlookHost
                 }
 
                 found.Add(new AccountSignatureChoice(profile + @"\" + AccountsKey + @"\" + account,
-                    Decode(key.GetValue(AccountSignatureChoice.NewValue)), Decode(key.GetValue(AccountSignatureChoice.ReplyValue))));
+                    Decode(key.GetValue(AccountSignatureChoice.NewValue)), Decode(key.GetValue(AccountSignatureChoice.ReplyValue)))
+                {
+                    Address = AddressOf(key),
+                });
             }
         }
 

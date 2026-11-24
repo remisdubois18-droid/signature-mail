@@ -9,9 +9,11 @@ using SigMgr.Signature.Core.Assets;
 namespace SigMgr.Agent.Host;
 
 /// <summary>
-/// Contrôle à l'envoi dans Outlook classique (mode strict) : l'agent s'abonne à l'événement « ItemSend » de l'objet
-/// Application d'Outlook par automatisation COM, depuis son propre processus — un problème de l'agent ne peut pas
-/// bloquer Outlook. Si la signature officielle a été effacée ou remplacée, elle est remise juste avant l'envoi
+/// Contrôle à l'envoi dans Outlook classique : l'agent s'abonne à l'événement « ItemSend » de l'objet Application
+/// d'Outlook par automatisation COM, depuis son propre processus — un problème de l'agent ne peut pas bloquer Outlook.
+/// Dès qu'une signature de l'agent est en place : un message envoyé au nom d'une boîte partagée (champ « De » changé, même
+/// compte) prend la signature de cette boîte (<see cref="AgentRunner.ForSender"/>). En mode strict, en plus : si la
+/// signature officielle de l'adresse d'envoi a été effacée ou remplacée, elle est remise juste avant l'envoi
 /// (images jointes en pièces cachées « cid: »). En cas d'erreur, le message part tel quel : il n'est jamais bloqué.
 /// L'interface d'événements et l'identifiant de « ItemSend » sont lus dans la bibliothèque de types d'Outlook (en
 /// parcourant ses membres : la recherche par nom, GetIDsOfNames, n'est pas disponible d'un processus à l'autre).
@@ -23,6 +25,9 @@ internal sealed partial class OutlookSendGuard : IDisposable
     // Propriétés MAPI publiques : identifiant de contenu d'une pièce jointe (image « cid: ») et pièce jointe cachée.
     private const string ContentIdProperty = "http://schemas.microsoft.com/mapi/proptag/0x3712001F";
     private const string HiddenProperty = "http://schemas.microsoft.com/mapi/proptag/0x7FFE000B";
+
+    // Propriété MAPI publique : adresse SMTP de l'adresse représentée (« De » changé pour une boîte partagée).
+    private const string SentRepresentingSmtpProperty = "http://schemas.microsoft.com/mapi/proptag/0x5D02001F";
     private const int MailItemClass = 43;
     private const int FormatPlain = 1;
     private const int FormatHtml = 2;
@@ -81,7 +86,7 @@ internal sealed partial class OutlookSendGuard : IDisposable
             if (application is not null)
             {
                 Detach();
-                Notice("Contrôle à l'envoi arrêté (mode strict désactivé).");
+                Notice("Contrôle à l'envoi arrêté (aucune signature de l'agent en place).");
             }
 
             Status = new AgentSendCheck(AgentSendCheckState.Inactive, "mode strict non demandé");
@@ -131,7 +136,9 @@ internal sealed partial class OutlookSendGuard : IDisposable
             application = app;
             eventsInterface = iid;
             itemSendId = dispid;
-            Notice("Contrôle à l'envoi actif : si la signature est effacée dans un message, elle est remise au moment de l'envoi.");
+            Notice(StrictMode()
+                ? "Contrôle à l'envoi actif : si la signature est effacée dans un message, elle est remise au moment de l'envoi."
+                : "Outlook rejoint : un message envoyé au nom d'une boîte partagée (champ « De ») prend la signature de cette boîte.");
             Status = new AgentSendCheck(AgentSendCheckState.Active, "Outlook rejoint : signature contrôlée à chaque envoi");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -209,31 +216,69 @@ internal sealed partial class OutlookSendGuard : IDisposable
                 return;
             }
 
-            string? sender = null;
-            try
+            string? account = Read(() => (string?)mail.SendUsingAccount?.SmtpAddress); // inconnu : premier compte d'Outlook
+
+            // « De » changé pour une boîte partagée (même compte) : adresse d'envoi réelle.
+            string? onBehalf = Read(() => (string?)mail.SentOnBehalfOfName);
+            string? sender = SignatureSwap.EffectiveSender(onBehalf,
+                () => Read(() => (string?)mail.Sender?.GetExchangeUser()?.PrimarySmtpAddress),
+                () => Read(() => (string?)mail.PropertyAccessor.GetProperty(SentRepresentingSmtpProperty)));
+            bool otherSender = sender is not null && !string.Equals(sender, account, StringComparison.OrdinalIgnoreCase);
+            AgentRunner current = runner();
+            if (!otherSender && !current.SendCheckEnabled)
             {
-                dynamic account = mail.SendUsingAccount;
-                if (account is not null)
-                {
-                    sender = (string)account.SmtpAddress;
-                }
-            }
-            catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-            {
-                // compte d'envoi inconnu : premier compte d'Outlook
+                return; // ni boîte partagée ni mode strict : le corps du message n'est même pas lu
             }
 
             bool html = format == FormatHtml;
-            string body = html ? (string)mail.HTMLBody : (string)mail.Body;
-            OutgoingCheck? check = runner().CheckOutgoing(sender, body ?? string.Empty, html);
-            if (check?.NewBody is null)
+            string body = (html ? (string)mail.HTMLBody : (string)mail.Body) ?? string.Empty;
+            string newBody = body;
+            var images = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
+            string? message = null;
+            if (otherSender)
+            {
+                // Signature de la boîte partagée à la place de celle du compte (avec ou sans mode strict).
+                SenderSwap? swap = current.ForSender(account, sender!, body, html);
+                if (swap?.NewBody is not null)
+                {
+                    newBody = swap.NewBody;
+                    Merge(images, swap.Images);
+                    message = swap.Outcome switch
+                    {
+                        SwapOutcome.Removed => "envoyé au nom de " + swap.Sender + " (règle « aucune signature ») : signature retirée.",
+                        _ => "envoyé au nom de " + swap.Sender + " : sa signature a été mise à la place de celle du compte.",
+                    };
+                }
+            }
+
+            // Mode strict : contrôle de la signature de l'adresse d'envoi réelle.
+            OutgoingCheck? check = current.CheckOutgoing(otherSender ? sender : account, newBody, html);
+            if (check?.NewBody is not null)
+            {
+                newBody = check.NewBody;
+                Merge(images, check.Images);
+                message = check.Outcome switch
+                {
+                    ApplyOutcome.Inserted => "la signature avait été effacée, elle a été remise.",
+                    ApplyOutcome.Replaced => "la signature avait été modifiée, elle a été rétablie.",
+                    ApplyOutcome.ReplacedOutlookSignature => "une autre signature avait été choisie, la signature officielle a été remise.",
+                    ApplyOutcome.ReplacedHandwritten => "la signature tapée à la main a été remplacée par la signature officielle.",
+                    _ => "signature vérifiée.",
+                };
+            }
+
+            if (message is null || string.Equals(newBody, body, StringComparison.Ordinal))
             {
                 return;
             }
 
-            string newBody = check.NewBody;
-            foreach ((string name, string path) in check.Images)
+            foreach ((string name, string path) in images)
             {
+                if (!newBody.Contains(SignatureAssets.Scheme + name, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
                 dynamic attachment = mail.Attachments.Add(path, 1, 0, name);
                 attachment.PropertyAccessor.SetProperty(ContentIdProperty, name);
                 attachment.PropertyAccessor.SetProperty(HiddenProperty, true);
@@ -249,19 +294,47 @@ internal sealed partial class OutlookSendGuard : IDisposable
                 mail.Body = newBody;
             }
 
-            log("Message envoyé : " + check.Outcome switch
-            {
-                ApplyOutcome.Inserted => "la signature avait été effacée, elle a été remise.",
-                ApplyOutcome.Replaced => "la signature avait été modifiée, elle a été rétablie.",
-                ApplyOutcome.ReplacedOutlookSignature => "une autre signature avait été choisie, la signature officielle a été remise.",
-                ApplyOutcome.ReplacedHandwritten => "la signature tapée à la main a été remplacée par la signature officielle.",
-                _ => "signature vérifiée.",
-            });
+            log("Message envoyé : " + message);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Appelé par Outlook : aucune exception ne doit remonter (le message part tel quel).
             log("Contrôle à l'envoi : vérification impossible (" + ex.GetType().Name + ") — message envoyé tel quel.");
+        }
+    }
+
+    /// <summary>Lecture d'une propriété d'Outlook : une erreur (propriété absente, refus, compte non Exchange) donne <c>null</c>.</summary>
+    private static string? Read(Func<string?> read)
+    {
+        try
+        {
+            string? value = read();
+            return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException
+            or ArgumentException or NotSupportedException or UnauthorizedAccessException or InvalidComObjectException)
+        {
+            return null;
+        }
+    }
+
+    private static void Merge(System.Collections.Generic.Dictionary<string, string> images, System.Collections.Generic.IReadOnlyDictionary<string, string> more)
+    {
+        foreach ((string name, string path) in more)
+        {
+            images[name] = path;
+        }
+    }
+
+    private bool StrictMode()
+    {
+        try
+        {
+            return runner().SendCheckEnabled;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
         }
     }
 

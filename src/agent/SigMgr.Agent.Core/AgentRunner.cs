@@ -14,10 +14,25 @@ public sealed record CycleReport(bool ConsoleReached, long AppliedVersion, IRead
 {
     /// <summary>Publications de la console refusées à ce passage (raison en français simple), sinon null.</summary>
     public string? Refusal { get; init; }
+
+    /// <summary>Signatures au choix pour aujourd'hui (« Aujourd'hui je travaille pour… ») ; vide si aucun compte n'en a.</summary>
+    public IReadOnlyList<DayChoice> DayChoices { get; init; } = [];
+
+    /// <summary>
+    /// Prochain changement prévu sans nouvelle publication (minuit à l'heure du PC, début ou fin d'une période) : l'agent
+    /// revérifie à ce moment-là au plus tard. <c>null</c> sans publication.
+    /// </summary>
+    public DateTimeOffset? NextChange { get; init; }
 }
 
 /// <summary>Résultat du contrôle d'un message au moment de l'envoi : nouveau corps et images à joindre (nom → fichier).</summary>
 public sealed record OutgoingCheck(SigMgr.Gateway.ApplyOutcome Outcome, string? NewBody, IReadOnlyDictionary<string, string> Images);
+
+/// <summary>
+/// Message envoyé au nom d'une autre adresse (boîte partagée choisie dans « De ») : ce qui a été fait, nouveau corps
+/// (<c>null</c> si rien ne change), images à joindre (nom → fichier) et adresse d'envoi retenue.
+/// </summary>
+public sealed record SenderSwap(SwapOutcome Outcome, string? NewBody, IReadOnlyDictionary<string, string> Images, string Sender);
 
 /// <summary>
 /// Un cycle de l'agent (CR-001) : se présenter à la console, récupérer et vérifier la dernière publication signée,
@@ -58,11 +73,13 @@ public sealed class AgentRunner
     public CycleReport RunCycle(bool contactConsole = true)
     {
         AgentState state = AgentState.Load(stateDirectory);
+        ForgetOtherDays(state);
         IReadOnlyList<string> accounts = host.OfficeVersion is null ? [] : host.AccountAddresses();
         refusal = null;
         bool reached = contactConsole && Synchronize(state, accounts);
 
         var statuses = new List<AgentAccountStatus>();
+        var dayChoices = new List<DayChoice>();
         int corrections = 0;
         PublishedSignatures? published = LoadPublished(state);
         if (host.OfficeVersion is null)
@@ -78,13 +95,14 @@ public sealed class AgentRunner
             lastNotice = null;
             try
             {
-                corrections = Apply(state, accounts, published, statuses);
+                corrections = Apply(state, accounts, published, statuses, dayChoices);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Signalé à la console (écran « Postes ») ; nouvel essai au prochain passage.
                 log("Erreur pendant l'installation de la signature (" + ex.GetType().Name + ") : " + ex.Message + " — nouvel essai au prochain passage.");
                 statuses.Clear();
+                dayChoices.Clear();
                 statuses.AddRange(accounts.Select(a => new AgentAccountStatus(a, null, null, AgentAccountState.Error,
                     "installation impossible (" + ex.GetType().Name + ") : " + ex.Message)));
             }
@@ -93,6 +111,7 @@ public sealed class AgentRunner
         bool installedAny = statuses.Any(s => s.Status == AgentAccountState.Installed);
         ApplyStrictMode(state, installedAny, personalInUse);
         SendCheckEnabled = state.HideOtherSignatures && installedAny;
+        SendGuardWanted = installedAny;
         AgentSendCheck? sendCheck = SendCheckStatus(state, installedAny);
         long applied = published?.Version ?? 0;
         state.CorrectionsTotal += corrections;
@@ -115,8 +134,157 @@ public sealed class AgentRunner
             lastRefusal = null;
         }
 
-        return new CycleReport(reached, applied, statuses, corrections) { Refusal = refusal };
+        return new CycleReport(reached, applied, statuses, corrections)
+        {
+            Refusal = refusal,
+            DayChoices = dayChoices,
+            NextChange = published is null ? null : NextChange(state, accounts, published),
+        };
     }
+
+    /// <summary>
+    /// Signatures au choix pour aujourd'hui, compte par compte (« Aujourd'hui je travaille pour… ») : lecture seule, sans
+    /// contacter la console. Vide si aucun compte n'a plusieurs signatures possibles.
+    /// </summary>
+    public IReadOnlyList<DayChoice> ChoicesForToday()
+    {
+        AgentState state = AgentState.Load(stateDirectory);
+        PublishedSignatures? published = host.OfficeVersion is null ? null : LoadPublished(state);
+        if (published is null)
+        {
+            return [];
+        }
+
+        var choices = new List<DayChoice>();
+        foreach (string account in host.AccountAddresses())
+        {
+            string address = state.Mappings.GetValueOrDefault(account) ?? account;
+            choices.AddRange(DayChoicesFor(account, address, Resolve(state, published, address), published));
+        }
+
+        return choices;
+    }
+
+    /// <summary>
+    /// « Aujourd'hui je travaille pour… » : la personne choisit la signature de la journée pour un de ses comptes
+    /// (<paramref name="variantId"/> parmi ses signatures au choix), ou revient à la signature automatique (<c>null</c>).
+    /// Appliqué tout de suite (vérification locale, sans contacter la console) ; oublié le lendemain.
+    /// </summary>
+    /// <param name="address">Compte Outlook, ou adresse de l'annuaire qui lui est associée.</param>
+    /// <returns>Résultat de la vérification locale, ou <c>null</c> si le choix est refusé (compte ou signature inconnus).</returns>
+    public CycleReport? ChooseForToday(string address, string? variantId)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        AgentState state = AgentState.Load(stateDirectory);
+        PublishedSignatures? published = host.OfficeVersion is null ? null : LoadPublished(state);
+        if (published is null)
+        {
+            return null;
+        }
+
+        string? target = host.AccountAddresses()
+            .Where(a => SameAddress(a, address) || SameAddress(state.Mappings.GetValueOrDefault(a), address))
+            .Select(a => state.Mappings.GetValueOrDefault(a) ?? a)
+            .FirstOrDefault();
+        if (target is null)
+        {
+            log("Signature du jour : « " + address + " » n'est pas un compte de cet Outlook, choix ignoré.");
+            return null;
+        }
+
+        PublishedSignatures.Variant? variant = published.VariantById(variantId);
+        if (variantId is not null && (variant is null || !published.AlternativesFor(target).Contains(variantId, StringComparer.Ordinal)))
+        {
+            log("Signature du jour : cette signature n'est pas proposée pour " + target + ", choix ignoré.");
+            return null;
+        }
+
+        DateOnly today = Today();
+        state.TodayChoices ??= [];
+        state.TodayChoices.RemoveAll(c => c.Date != today || SameAddress(c.Address, target));
+        if (variant is not null)
+        {
+            state.TodayChoices.Add(new TodayChoice(today, target, variant.Id));
+            log("Aujourd'hui, " + target + " signe avec « " + variant.DisplayName + " » (choix de la personne, jusqu'à minuit).");
+        }
+        else
+        {
+            log("Aujourd'hui, " + target + " reprend la signature automatique (selon le jour).");
+        }
+
+        state.Save(stateDirectory);
+        return RunCycle(contactConsole: false);
+    }
+
+    /// <summary>Jour du PC (fuseau horaire de l'horloge).</summary>
+    private DateOnly Today() => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), clock.LocalTimeZone).DateTime);
+
+    /// <summary>Le choix de la signature du jour ne vaut que pour la journée : un choix d'un autre jour est oublié.</summary>
+    private void ForgetOtherDays(AgentState state)
+    {
+        state.TodayChoices ??= [];
+        DateOnly today = Today();
+        if (state.TodayChoices.RemoveAll(c => c.Date != today) > 0)
+        {
+            log("Nouvelle journée : la signature choisie à la main est oubliée, retour à la signature prévue par les règles.");
+        }
+    }
+
+    /// <summary>Minuit suivant à l'heure du PC, ou la prochaine période programmée d'un compte si elle arrive avant.</summary>
+    private DateTimeOffset NextChange(AgentState state, IReadOnlyList<string> accounts, PublishedSignatures published)
+    {
+        DateTimeOffset now = clock.GetUtcNow();
+        TimeZoneInfo zone = clock.LocalTimeZone;
+        DateTime midnight = TimeZoneInfo.ConvertTime(now, zone).Date.AddDays(1);
+        if (zone.IsInvalidTime(midnight))
+        {
+            midnight = midnight.AddHours(1); // passage à l'heure d'été à minuit
+        }
+
+        DateTimeOffset next = new(midnight, zone.GetUtcOffset(midnight));
+        foreach (string account in accounts)
+        {
+            if (published.NextBoundary(state.Mappings.GetValueOrDefault(account) ?? account, now) is { } boundary && boundary < next)
+            {
+                next = boundary;
+            }
+        }
+
+        return next;
+    }
+
+    /// <summary>Signature d'une adresse aujourd'hui : affectation, signature automatique, signature retenue, choix de la personne.</summary>
+    private sealed record Resolved(
+        PublishedSignatures.Assignment? Assignment,
+        PublishedSignatures.Variant? Automatic,
+        PublishedSignatures.Variant? Effective,
+        string? ChosenId,
+        IReadOnlyList<string> Alternatives);
+
+    /// <summary>
+    /// Signature retenue pour une adresse maintenant : celle choisie par la personne pour aujourd'hui si elle fait partie
+    /// de ses signatures au choix, sinon la signature automatique (période du jour, sinon affectation de base).
+    /// </summary>
+    private Resolved Resolve(AgentState state, PublishedSignatures published, string address)
+    {
+        PublishedSignatures.Assignment? assignment = published.Find(address, clock.GetUtcNow(), clock.LocalTimeZone);
+        PublishedSignatures.Variant? automatic = assignment is null || assignment.Action == "NoSignature" ? null : published.VariantFor(assignment);
+        IReadOnlyList<string> alternatives = assignment is null ? [] : published.AlternativesFor(address);
+        DateOnly today = Today();
+        TodayChoice? choice = (state.TodayChoices ?? []).LastOrDefault(c =>
+            c.Date == today && SameAddress(c.Address, address) && alternatives.Contains(c.VariantId, StringComparer.Ordinal));
+        PublishedSignatures.Variant? chosen = published.VariantById(choice?.VariantId);
+        return new Resolved(assignment, automatic, chosen ?? automatic, chosen?.Id, alternatives);
+    }
+
+    private static IEnumerable<DayChoice> DayChoicesFor(string account, string address, Resolved resolved, PublishedSignatures published) =>
+        resolved.Alternatives
+            .Select(id => published.VariantById(id))
+            .OfType<PublishedSignatures.Variant>()
+            .Select(v => new DayChoice(account, address, v.Id, v.DisplayName, v.Id == resolved.Automatic?.Id, v.Id == resolved.ChosenId, v.Id == resolved.Effective?.Id));
+
+    private static bool SameAddress(string? a, string? b) =>
+        a is not null && b is not null && string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Se présente seulement à la console (comptes Outlook actuels de ce PC), sans rien installer, sans compte rendu et sans
@@ -172,6 +340,13 @@ public sealed class AgentRunner
 
     /// <summary>Vrai quand le contrôle à l'envoi doit être actif (mode strict et signature officielle en place).</summary>
     public bool SendCheckEnabled { get; private set; }
+
+    /// <summary>
+    /// Vrai quand l'hôte doit suivre les envois dans Outlook : signature de l'agent en place. Avec ou sans mode strict, un
+    /// message envoyé au nom d'une boîte partagée (« De ») prend la signature de cette boîte (<see cref="ForSender"/>) ; le
+    /// contrôle de la signature elle-même reste réservé au mode strict (<see cref="SendCheckEnabled"/>).
+    /// </summary>
+    public bool SendGuardWanted { get; private set; }
 
     /// <summary>
     /// Console dont la clé de signature a changé (réinstallée, données effacées) : peut-elle être reconnue ? En mode poste,
@@ -236,29 +411,116 @@ public sealed class AgentRunner
             return null;
         }
 
+        // Signature du jour (jours de la semaine, choix de la personne) : même règle que l'installation.
         string address = state.Mappings.GetValueOrDefault(account) ?? account;
-        SigMgr.Gateway.GatewayPolicy policy = SigMgr.Gateway.GatewayPolicy.Load(directory, SigMgr.Gateway.GatewayPolicy.KeepAssetReferences);
-        SigMgr.Gateway.GatewayAssignment? assignment = policy.Find(address, clock.GetUtcNow());
-        if (assignment is null || assignment.Action != SigMgr.Gateway.GatewayAction.ApplyTemplate || assignment.VariantId is null)
+        Resolved resolved = Resolve(state, PublishedSignatures.Load(directory), address);
+        if (resolved.Effective is null)
         {
             return null;
         }
 
-        (SigMgr.Gateway.ApplyOutcome outcome, string? newBody) = SigMgr.Gateway.SignatureApplier.CheckOutgoing(body, html, policy.Variant(assignment.VariantId), replacePersonal: true);
-        var images = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (newBody is not null && html)
+        SigMgr.Gateway.GatewayPolicy policy = SigMgr.Gateway.GatewayPolicy.Load(directory, SigMgr.Gateway.GatewayPolicy.KeepAssetReferences);
+
+        // Toute signature au choix de la personne pour aujourd'hui (Insérer > Signature) est correcte : jamais remplacée.
+        foreach (string id in resolved.Alternatives.Prepend(resolved.Effective.Id).Distinct(StringComparer.Ordinal))
         {
-            foreach (string name in SigMgr.Signature.Core.Assets.SignatureAssets.Find(newBody))
+            if (SigMgr.Gateway.SignatureApplier.CheckOutgoing(body, html, policy.Variant(id), replacePersonal: false).Outcome == SigMgr.Gateway.ApplyOutcome.AlreadyValid)
             {
-                string path = Path.Combine(directory, SigMgr.Signature.Core.Assets.SignatureAssets.PackageDirectory, name);
-                if (File.Exists(path))
-                {
-                    images[name] = path;
-                }
+                return new OutgoingCheck(SigMgr.Gateway.ApplyOutcome.AlreadyValid, null, new Dictionary<string, string>(StringComparer.Ordinal));
             }
         }
 
-        return new OutgoingCheck(outcome, newBody, images);
+        (SigMgr.Gateway.ApplyOutcome outcome, string? newBody) = SigMgr.Gateway.SignatureApplier.CheckOutgoing(body, html, policy.Variant(resolved.Effective.Id), replacePersonal: true);
+        return new OutgoingCheck(outcome, newBody, html && newBody is not null ? ImagesIn(newBody, directory) : new Dictionary<string, string>(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Message envoyé au nom d'une autre adresse que le compte Outlook (boîte partagée choisie dans « De », même compte) :
+    /// la signature du compte qu'Outlook y a mise est remplacée par celle de cette adresse (ou retirée si sa règle est
+    /// « aucune signature » ; ajoutée si aucune de nos signatures n'est trouvée) — voir <see cref="SignatureSwap"/>. Avec ou
+    /// sans mode strict. Lecture seule de l'état, sans contacter la console. <c>null</c> : rien à faire (même adresse,
+    /// adresse inconnue de la publication, publication indisponible) — le message part tel quel.
+    /// </summary>
+    /// <param name="account">Adresse du compte d'envoi (null : premier compte d'Outlook).</param>
+    /// <param name="sender">Adresse d'envoi réelle (« De »).</param>
+    public SenderSwap? ForSender(string? account, string sender, string body, bool html)
+    {
+        ArgumentNullException.ThrowIfNull(sender);
+        ArgumentNullException.ThrowIfNull(body);
+        AgentState state = AgentState.Load(stateDirectory);
+        if (state.PublicKey is null || store.ReadActiveVersion() is null || !store.LoadActive(Policy(state), out string? directory).IsValid || directory is null)
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> accounts = string.IsNullOrWhiteSpace(account) ? host.AccountAddresses() : [];
+        string? from = !string.IsNullOrWhiteSpace(account) ? account.Trim() : accounts.Count > 0 ? accounts[0] : null;
+        string fromAddress = from is null ? string.Empty : state.Mappings.GetValueOrDefault(from) ?? from;
+        string senderAddress = state.Mappings.GetValueOrDefault(sender.Trim()) ?? sender.Trim();
+        if (SameAddress(from, sender) || SameAddress(fromAddress, senderAddress))
+        {
+            return null;
+        }
+
+        PublishedSignatures published = PublishedSignatures.Load(directory);
+        Resolved target = Resolve(state, published, senderAddress);
+        if (target.Assignment is null)
+        {
+            return null; // adresse inconnue de la publication : message inchangé
+        }
+
+        PublishedSignatures.Variant? wanted = target.Effective;
+        SwapSignature? signature = wanted is null ? null : new SwapSignature(wanted.Id, wanted.Html, wanted.Text);
+
+        // Nos signatures qu'Outlook a pu mettre dans le message : celles du compte d'envoi (du jour, automatique, au choix) et
+        // les fichiers installés par l'agent sur ce PC — jamais celle de l'expéditeur.
+        Resolved own = Resolve(state, published, fromAddress);
+        HashSet<string> ids = [.. new[] { own.Effective?.Id, own.Automatic?.Id }.Concat(own.Alternatives).OfType<string>().Where(id => id != wanted?.Id)];
+        string senderText = wanted is null ? string.Empty : CanonicalText(wanted.Text);
+        List<string> texts = [.. ids.Select(id => published.VariantById(id)?.Text).OfType<string>()
+            .Concat(state.Installed.Select(i => InstalledText(i.Name)).OfType<string>())
+            .Where(t => CanonicalText(t) is { Length: > 0 } canonical && canonical != senderText)];
+
+        SwapResult result = SignatureSwap.Apply(body, html, signature, ids, texts);
+        return new SenderSwap(result.Outcome, result.Body, html && result.Body is not null ? ImagesIn(result.Body, directory) : new Dictionary<string, string>(StringComparer.Ordinal), senderAddress);
+    }
+
+    /// <summary>Texte visible d'une signature, sans le séparateur « -- » ni les différences d'espaces.</summary>
+    private static string CanonicalText(string text)
+    {
+        string normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimStart('\n');
+        return SigMgr.Signature.Core.Fingerprinting.SignatureFingerprint.CanonicalizeText(
+            normalized.StartsWith("-- \n", StringComparison.Ordinal) ? normalized[4..] : normalized);
+    }
+
+    /// <summary>Texte d'une signature installée par l'agent (fichier .txt tel qu'Outlook l'insère), ou <c>null</c>.</summary>
+    private string? InstalledText(string name)
+    {
+        string path = Path.Combine(host.SignaturesDirectory, name + ".txt");
+        try
+        {
+            return IsOurs(name) && File.Exists(path) ? File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Images du paquet utilisées par un corps de message (références « asset: ») : nom → fichier, à joindre.</summary>
+    private static Dictionary<string, string> ImagesIn(string body, string directory)
+    {
+        var images = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string name in SigMgr.Signature.Core.Assets.SignatureAssets.Find(body))
+        {
+            string path = Path.Combine(directory, SigMgr.Signature.Core.Assets.SignatureAssets.PackageDirectory, name);
+            if (File.Exists(path))
+            {
+                images[name] = path;
+            }
+        }
+
+        return images;
     }
 
     /// <summary>Message d'état affiché une seule fois tant que la situation ne change pas.</summary>
@@ -567,28 +829,32 @@ public sealed class AgentRunner
         return PublishedSignatures.Load(directory);
     }
 
-    private int Apply(AgentState state, IReadOnlyList<string> accounts, PublishedSignatures published, List<AgentAccountStatus> ordered)
+    private int Apply(AgentState state, IReadOnlyList<string> accounts, PublishedSignatures published, List<AgentAccountStatus> ordered, List<DayChoice> dayChoices)
     {
         // États rangés dans l'ordre des comptes d'Outlook (compte par défaut en premier).
         var statuses = new List<AgentAccountStatus>();
         var wanted = new List<(string Account, string Address, PublishedSignatures.Variant Variant)>();
+        var alternatives = new List<PublishedSignatures.Variant>();
         foreach (string account in accounts)
         {
             string address = state.Mappings.GetValueOrDefault(account) ?? account;
-            PublishedSignatures.Assignment? assignment = published.Find(address, clock.GetUtcNow());
-            PublishedSignatures.Variant? variant = assignment is null ? null : published.VariantFor(assignment);
-            if (assignment is null)
+            Resolved resolved = Resolve(state, published, address);
+            if (resolved.Assignment is null)
             {
                 statuses.Add(new AgentAccountStatus(account, null, null, AgentAccountState.Unknown, "adresse absente de la publication : associez ce compte à une personne dans la console (écran Postes)"));
             }
-            else if (variant is null || assignment.Action == "NoSignature")
+            else if (resolved.Effective is null)
             {
                 statuses.Add(new AgentAccountStatus(account, address, null, AgentAccountState.NoSignature, "règle « aucune signature »"));
             }
             else
             {
-                wanted.Add((account, address, variant));
+                wanted.Add((account, address, resolved.Effective));
             }
+
+            List<DayChoice> offered = [.. DayChoicesFor(account, address, resolved, published)];
+            dayChoices.AddRange(offered);
+            alternatives.AddRange(offered.Select(o => published.VariantById(o.VariantId)!).Where(v => alternatives.All(a => a.Id != v.Id)));
         }
 
         bool several = wanted.Select(w => w.Variant.Id).Distinct(StringComparer.Ordinal).Count() > 1;
@@ -599,26 +865,45 @@ public sealed class AgentRunner
         {
             var (_, address, variant) = group.First();
             Content content = ContentFor(state, published, variant, group.Key);
-            InstalledSignature expected = SignatureInstaller.Expected(group.Key, content.Html, content.Text, content.Images);
-            InstalledSignature? previous = state.Installed.FirstOrDefault(i => i.Name == group.Key);
-            if (previous == expected)
+            switch (Put(state, group.Key, content, keep))
             {
-                if (installer.Enforce(expected, content.Html, content.Text, content.Images))
-                {
+                case Placed.Corrected:
                     corrections++;
-                    log("Signature « " + group.Key + " » modifiée sur le poste : remise en place.");
-                }
-            }
-            else
-            {
-                installer.Install(group.Key, content.Html, content.Text, content.Images);
-                log("Signature « " + group.Key + " » installée (" + address + ")" + (variant.IsComplement ? " : " + content.Detail : string.Empty) + ".");
+                    break;
+                case Placed.Installed:
+                    log("Signature « " + group.Key + " » installée (" + address + ")" + (variant.IsComplement ? " : " + content.Detail : string.Empty) + ".");
+                    break;
             }
 
-            keep.Add(expected);
+            DayChoice? chosen = dayChoices.FirstOrDefault(c => c.IsChosen && group.Any(g => g.Account == c.Account));
             foreach (var item in group)
             {
-                statuses.Add(new AgentAccountStatus(item.Account, item.Address, group.Key, AgentAccountState.Installed, content.Detail));
+                statuses.Add(new AgentAccountStatus(item.Account, item.Address, group.Key, AgentAccountState.Installed,
+                    content.Detail + (chosen is null ? string.Empty : " ; « " + chosen.Name + " » choisie pour aujourd'hui")));
+            }
+        }
+
+        // Signatures au choix : aussi installées dans Outlook (« Signature Manager - Pôle Culture ») pour être choisies à la
+        // main (Insérer > Signature) ; jamais par défaut ; retirées quand elles ne sont plus proposées.
+        var used = new HashSet<string>(keep.Select(k => k.Name), StringComparer.OrdinalIgnoreCase);
+        foreach (PublishedSignatures.Variant variant in alternatives)
+        {
+            string baseName = SignatureInstaller.AlternativeName(variant.DisplayName);
+            string name = baseName;
+            for (int n = 2; used.Contains(name); n++)
+            {
+                name = baseName + " (" + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+            }
+
+            used.Add(name);
+            switch (Put(state, name, ContentFor(state, published, variant, name), keep))
+            {
+                case Placed.Corrected:
+                    corrections++;
+                    break;
+                case Placed.Installed:
+                    log("Signature « " + name + " » installée : au choix dans Outlook (Insérer > Signature).");
+                    break;
             }
         }
 
@@ -630,9 +915,39 @@ public sealed class AgentRunner
 
         state.Installed = keep;
         ordered.AddRange(accounts.Select(a => statuses.First(s => s.Account == a)));
-        string? defaultName = accounts.Select(a => statuses.First(s => s.Account == a).SignatureName).FirstOrDefault(n => n is not null);
-        corrections += ApplyDefaults(state, defaultName);
+        corrections += ApplyDefaults(state, ordered);
         return corrections;
+    }
+
+    private enum Placed
+    {
+        Unchanged,
+        Installed,
+        Corrected,
+    }
+
+    /// <summary>
+    /// Installe la signature si elle a changé, sinon remet ses fichiers s'ils ont été modifiés sur le poste (correction) ;
+    /// l'ajoute à <paramref name="keep"/>.
+    /// </summary>
+    private Placed Put(AgentState state, string name, Content content, List<InstalledSignature> keep)
+    {
+        InstalledSignature expected = SignatureInstaller.Expected(name, content.Html, content.Text, content.Images);
+        InstalledSignature? previous = state.Installed.FirstOrDefault(i => i.Name == name);
+        keep.Add(expected);
+        if (previous != expected)
+        {
+            installer.Install(name, content.Html, content.Text, content.Images);
+            return Placed.Installed;
+        }
+
+        if (installer.Enforce(expected, content.Html, content.Text, content.Images))
+        {
+            log("Signature « " + name + " » modifiée sur le poste : remise en place.");
+            return Placed.Corrected;
+        }
+
+        return Placed.Unchanged;
     }
 
     private sealed record Content(string Html, string Text, IReadOnlyDictionary<string, byte[]> Images, string Detail);
@@ -720,23 +1035,116 @@ public sealed class AgentRunner
     }
 
     /// <summary>Signature par défaut (nouveaux messages, réponses) : posée, surveillée, restaurée si plus nécessaire.</summary>
-    private int ApplyDefaults(AgentState state, string? name)
+    /// <param name="statuses">État de chaque compte d'Outlook, dans l'ordre d'Outlook (compte par défaut en premier).</param>
+    private int ApplyDefaults(AgentState state, IReadOnlyList<AgentAccountStatus> statuses)
     {
+        string? name = statuses.Select(s => s.SignatureName).FirstOrDefault(n => n is not null);
         if (name is null)
         {
             RestoreDefaults(state);
             return 0;
         }
 
+        IReadOnlyList<AccountSignatureChoice> outlookAccounts = host.AccountSignatureChoices();
         if (!state.DefaultsSaved)
         {
             // Réglages d'avant l'agent : jamais une signature de l'agent restée d'une installation précédente.
             state.PreviousNewSignature = NotOurs(host.GetMailSetting(NewSignatureSetting));
             state.PreviousReplySignature = NotOurs(host.GetMailSetting(ReplySignatureSetting));
-            state.PreviousAccountSignatures = [.. host.AccountSignatureChoices()];
+            state.PreviousAccountSignatures = [.. outlookAccounts];
             state.DefaultsSaved = true;
         }
+        else
+        {
+            // Compte ajouté depuis (boîte partagée) : son réglage d'avant est noté avant que l'agent n'y écrive ; s'il
+            // désigne déjà une signature de l'agent, la signature personnelle lui sera rendue (comme avant).
+            state.PreviousAccountSignatures ??= [];
+            state.PreviousAccountSignatures.AddRange(outlookAccounts.Where(c =>
+                !IsOurs(c.NewSignature) && !IsOurs(c.ReplySignature)
+                && !state.PreviousAccountSignatures.Any(p => string.Equals(p.AccountKey, c.AccountKey, StringComparison.OrdinalIgnoreCase))));
+        }
 
+        // Plusieurs comptes concernés (boîte partagée ajoutée comme compte séparé) et chacun retrouvé dans Outlook : chaque
+        // compte reçoit sa propre signature par défaut (changer « De » change la signature). Sinon, réglage commun.
+        List<AgentAccountStatus> assigned = [.. statuses.Where(s => s.Status is AgentAccountState.Installed or AgentAccountState.NoSignature)];
+        bool perAccount = assigned.Count > 1
+            && assigned.Where(s => s.Status == AgentAccountState.Installed).All(s => outlookAccounts.Any(c => SameAddress(c.Address, s.Account)));
+        return perAccount ? ApplyAccountDefaults(state, statuses, outlookAccounts) : ApplyCommonDefault(state, name);
+    }
+
+    /// <summary>
+    /// Une signature par défaut par compte Outlook (nouveaux messages et réponses) : celle de l'agent pour ce compte. Le
+    /// réglage commun à tous les comptes est retiré s'il vient de l'agent (il imposerait la même signature partout) ; il
+    /// est rétabli comme avant à la désinstallation. Un compte sans signature de l'agent ne garde jamais la sienne.
+    /// </summary>
+    private int ApplyAccountDefaults(AgentState state, IReadOnlyList<AgentAccountStatus> statuses, IReadOnlyList<AccountSignatureChoice> outlookAccounts)
+    {
+        foreach (string setting in new[] { NewSignatureSetting, ReplySignatureSetting })
+        {
+            if (IsOurs(host.GetMailSetting(setting)))
+            {
+                host.DeleteMailSetting(setting);
+                log("Plusieurs comptes Outlook : chaque compte reçoit sa propre signature par défaut (réglage commun " + setting + " retiré).");
+            }
+        }
+
+        state.DefaultSignatureName = null;
+        Dictionary<string, string>? applied = state.AccountDefaults;
+        var current = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string? personal = null;
+        bool personalRead = false;
+        int corrections = 0;
+        foreach (AccountSignatureChoice account in outlookAccounts)
+        {
+            AgentAccountStatus? status = statuses.FirstOrDefault(s => SameAddress(s.Account, account.Address));
+            string? target = status?.Status == AgentAccountState.Installed ? status.SignatureName : null;
+            if (target is null)
+            {
+                // Règle « aucune signature », adresse inconnue ou compte sans adresse : jamais une signature de l'agent.
+                if (IsOurs(account.NewSignature) || IsOurs(account.ReplySignature))
+                {
+                    if (!personalRead)
+                    {
+                        personal = PersonalForRestore(state);
+                        personalRead = true;
+                    }
+
+                    RestoreAccountChoice(state, account, personal);
+                }
+
+                continue;
+            }
+
+            bool ours = applied is not null && applied.TryGetValue(account.AccountKey, out string? before) && before == target;
+            foreach ((string valueName, string? value) in new[] { (AccountSignatureChoice.NewValue, account.NewSignature), (AccountSignatureChoice.ReplyValue, account.ReplySignature) })
+            {
+                if (!string.Equals(value, target, StringComparison.Ordinal))
+                {
+                    host.SetAccountSignatureChoice(account.AccountKey, valueName, target);
+                    if (ours)
+                    {
+                        corrections++;
+                        log("Signature par défaut du compte " + account.Address + " modifiée sur le poste : remise en place.");
+                    }
+                }
+            }
+
+            if (!ours)
+            {
+                log("Compte Outlook " + account.Address + " : signature par défaut « " + target + " » (nouveaux messages et réponses).");
+            }
+
+            current[account.AccountKey] = target;
+        }
+
+        state.AccountDefaults = current;
+        return corrections;
+    }
+
+    /// <summary>Un seul compte concerné : signature par défaut commune (réglage d'Outlook valable pour tous les comptes).</summary>
+    private int ApplyCommonDefault(AgentState state, string name)
+    {
+        state.AccountDefaults = null;
         int corrections = 0;
         foreach (string setting in new[] { NewSignatureSetting, ReplySignatureSetting })
         {
@@ -778,6 +1186,7 @@ public sealed class AgentRunner
         RestoreAccountChoices(state);
         state.DefaultsSaved = false;
         state.DefaultSignatureName = null;
+        state.AccountDefaults = null;
 
         void Restore(string setting, string? previous)
         {
@@ -800,24 +1209,35 @@ public sealed class AgentRunner
     /// </summary>
     private void RestoreAccountChoices(AgentState state)
     {
-        string? personal = Existing(state.PreviousNewSignature) ?? Existing(state.PersonalSignature) ?? SoleOtherSignature();
+        string? personal = PersonalForRestore(state);
         foreach (AccountSignatureChoice now in host.AccountSignatureChoices())
         {
-            AccountSignatureChoice? before = state.PreviousAccountSignatures?.FirstOrDefault(c => string.Equals(c.AccountKey, now.AccountKey, StringComparison.OrdinalIgnoreCase));
-            Fix(AccountSignatureChoice.NewValue, now.NewSignature, before is null ? personal : Existing(before.NewSignature));
-            Fix(AccountSignatureChoice.ReplyValue, now.ReplySignature, before is null ? Existing(state.PreviousReplySignature) : Existing(before.ReplySignature));
+            RestoreAccountChoice(state, now, personal);
+        }
+    }
 
-            void Fix(string valueName, string? current, string? target)
+    /// <summary>Signature personnelle rendue aux comptes dont le réglage d'avant l'agent n'a pas été noté.</summary>
+    private string? PersonalForRestore(AgentState state) =>
+        Existing(state.PreviousNewSignature) ?? Existing(state.PersonalSignature) ?? SoleOtherSignature();
+
+    /// <summary>Un compte Outlook dont le choix désigne une signature de l'agent retrouve son réglage d'avant l'agent.</summary>
+    private void RestoreAccountChoice(AgentState state, AccountSignatureChoice now, string? personal)
+    {
+        AccountSignatureChoice? before = state.PreviousAccountSignatures?.FirstOrDefault(c => string.Equals(c.AccountKey, now.AccountKey, StringComparison.OrdinalIgnoreCase));
+        Fix(AccountSignatureChoice.NewValue, now.NewSignature, before is null ? personal : Existing(before.NewSignature));
+        Fix(AccountSignatureChoice.ReplyValue, now.ReplySignature, before is null ? Existing(state.PreviousReplySignature) : Existing(before.ReplySignature));
+
+        void Fix(string valueName, string? current, string? target)
+        {
+            if (!IsOurs(current))
             {
-                if (!IsOurs(current))
-                {
-                    return;
-                }
-
-                host.SetAccountSignatureChoice(now.AccountKey, valueName, target);
-                log("Compte Outlook : " + (valueName == AccountSignatureChoice.NewValue ? "nouveaux messages" : "réponses") + " → "
-                    + (target is null ? "aucune signature (comme avant l'agent)" : "« " + target + " »") + ".");
+                return;
             }
+
+            host.SetAccountSignatureChoice(now.AccountKey, valueName, target);
+            log("Compte Outlook" + (now.Address is null ? string.Empty : " " + now.Address) + " : "
+                + (valueName == AccountSignatureChoice.NewValue ? "nouveaux messages" : "réponses") + " → "
+                + (target is null ? "aucune signature (comme avant l'agent)" : "« " + target + " »") + ".");
         }
     }
 

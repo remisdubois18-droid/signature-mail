@@ -54,6 +54,18 @@ public sealed class AgentState
     /// </summary>
     public List<string> DetailsInvited { get; set; } = [];
 
+    /// <summary>
+    /// Signatures choisies par la personne pour la journée (« Aujourd'hui je travaille pour… »), une par adresse ; un choix
+    /// d'un autre jour est oublié. Absent des fichiers d'état plus anciens : liste vide.
+    /// </summary>
+    public List<TodayChoice> TodayChoices { get; set; } = [];
+
+    /// <summary>
+    /// Plusieurs comptes Outlook (boîte partagée ajoutée comme compte) : signature par défaut posée par l'agent dans chaque
+    /// compte (clé du compte → nom de la signature) ; <c>null</c> quand l'agent règle la signature commune à tous les comptes.
+    /// </summary>
+    public Dictionary<string, string>? AccountDefaults { get; set; }
+
     public static AgentState Load(string directory)
     {
         string path = Path.Combine(directory, FileName);
@@ -71,3 +83,21 @@ public sealed class AgentState
         File.Move(temporary, path, overwrite: true);
     }
 }
+
+/// <summary>Signature choisie par la personne pour une journée (date du PC) et une adresse.</summary>
+/// <param name="Date">Jour du choix, à l'heure du PC : le lendemain, le choix est oublié.</param>
+/// <param name="Address">Adresse de l'annuaire (celle du compte Outlook, ou celle qui lui est associée dans la console).</param>
+/// <param name="VariantId">Signature choisie (doit faire partie des signatures au choix de l'adresse).</param>
+public sealed record TodayChoice(DateOnly Date, string Address, string VariantId);
+
+/// <summary>
+/// Une signature proposée dans « Aujourd'hui je travaille pour… » pour un compte Outlook.
+/// </summary>
+/// <param name="Account">Compte Outlook.</param>
+/// <param name="Address">Adresse de l'annuaire du compte.</param>
+/// <param name="VariantId">Signature proposée.</param>
+/// <param name="Name">Nom affiché (ex. « Pôle Culture »).</param>
+/// <param name="IsAutomatic">Signature prévue aujourd'hui par les règles de la console.</param>
+/// <param name="IsChosen">Choisie à la main par la personne pour aujourd'hui.</param>
+/// <param name="IsCurrent">Utilisée aujourd'hui : celle choisie, sinon la signature automatique.</param>
+public sealed record DayChoice(string Account, string Address, string VariantId, string Name, bool IsAutomatic, bool IsChosen, bool IsCurrent);
