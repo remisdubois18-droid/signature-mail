@@ -84,8 +84,9 @@ const fail = (message) => { throw new Error(message); };
 
     await page.click('#rules-conflicts .decide-choice[data-rule-id="' + conservatoireRule.id + '"]');
     await page.waitForSelector('#toast .notification >> text=recevront « Conservatoire »');
+    // L'écran est relu après le choix : « À décider » disparaît (plus aucune égalité).
+    await page.waitForSelector('#rules-conflicts', { state: 'detached', timeout: 10000 }).catch(() => fail('Le conflit décidé doit disparaître de « À décider »'));
     await page.waitForSelector('#assign-list .sig-card');
-    if (await page.locator('#rules-conflicts').count()) fail('Le conflit décidé doit disparaître de « À décider »');
     const after = (await call('GET', '/api/rules')).rules.find((r) => r.id === conservatoireRule.id);
     if (!(after.winsOver || []).includes(ventes.id)) fail('Choix non enregistré : ' + JSON.stringify(after));
     const mixte = await call('GET', '/api/rules/explain?address=mixte01@exemple.fr');
