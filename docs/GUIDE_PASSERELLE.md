@@ -84,13 +84,48 @@ Logiciel de l'utilisateur ──► Plateforme (M365, Google, Exchange…) ─�
 | `SIGMGR_DKIM_DOMAINS` | recommandé | Domaines à signer en DKIM : une clé est créée au premier démarrage si elle n'existe pas. |
 | `SIGMGR_DKIM_SELECTOR` | non | Sélecteur DKIM (par défaut `sigmgr-AAAAMM-xxxx`, unique). **Différent pour chaque instance.** |
 | `SIGMGR_REQUIRE_TOKEN` | non (`yes`) | `no` désactive le jeton de soumission : à réserver aux émetteurs dont les adresses ne sont **pas** partagées avec d'autres clients (section 6). |
-| `SIGMGR_INTERNAL_DOMAINS` | non | Si **tous** les destinataires sont dans ces domaines, la signature n'est pas imposée. |
+| `SIGMGR_INTERNAL_DOMAINS` | non | Si **tous** les destinataires sont dans ces domaines, la signature n'est pas imposée. Sauf si la console a prévu une **signature des messages internes** pour l'expéditeur : c'est alors elle qui est mise. |
+| `SIGMGR_SPLIT_ENABLED` | non (`yes`) | **Envoi séparé** d'un message qui mélange collègues et destinataires extérieurs : chacun reçoit sa signature (voir section 4 bis). `no` : signature vers l'extérieur pour tous dès qu'un destinataire est extérieur. |
+| `SIGMGR_SPLIT_REINJECT_PORT` | non (`10026`) | Écoute locale de Postfix, sans module, qui reçoit la copie destinée à l'extérieur. |
 | `SIGMGR_HANDWRITTEN` | non (`replace`) | Signature **tapée à la main** sous la formule de politesse (« Cordialement, » puis nom, titre, téléphone…) : `replace` la remplace par la signature officielle quand c'est clairement une signature (lignes courtes, nom de la personne ou coordonnées ; au moindre doute rien n'est retiré) ; `keep` ne retire jamais rien (la signature officielle est ajoutée en dessous). |
 | `SIGMGR_ASSET_BASE_URL` | non | Adresse **https** où sont hébergées les images (logos) choisies sur le PC dans la console, par exemple `https://www.exemple.fr/signatures/` : copiez-y le contenu du dossier `paquet/assets` du kit à chaque publication qui change une image. **Vide** : la passerelle retire ces images des signatures qu'elle ajoute (le reste de la signature est inchangé). Les images déjà en ligne (adresse https dans le modèle) ne sont pas concernées. |
 | `SIGMGR_MESSAGE_SIZE_LIMIT` | non | Taille maximale acceptée en octets (50 Mo par défaut). Au-delà de 25 Mo, les messages passent sans signature. |
 | `SIGMGR_INET_PROTOCOLS` | non (`ipv4`) | `ipv4`, `ipv6` ou `all`. |
 
 Volumes à conserver : `/var/lib/sigmgr` (politique active, clés DKIM, jeton, secret anti-boucle) et `/var/spool/postfix` (file d'attente : messages en cours de remise).
+
+### 4 bis. Collègues et destinataires extérieurs dans le même message
+
+Quand la console prévoit une signature différente pour les messages internes (« Pour quels messages ? » dans
+Destinataires et périodes) et qu'un message est adressé **à la fois** à des collègues et à des personnes extérieures,
+la passerelle le **livre en deux exemplaires** :
+
+1. elle prépare l'exemplaire des destinataires extérieurs (signature vers l'extérieur, DKIM) et le remet à une écoute
+   locale de Postfix sans module (`127.0.0.1:10026`) ;
+2. seulement si cette remise a réussi, elle retire ces destinataires du message d'origine, qui part aux collègues avec
+   la **signature interne**.
+
+Les en-têtes ne changent pas (« À », « Cc », identifiant du message) : chacun voit tous les destinataires, et
+« Répondre à tous » fonctionne. L'expéditeur garde **un seul exemplaire** dans ses éléments envoyés, tel qu'il l'a écrit.
+Si la remise de la copie échoue (écoute absente, erreur, délai dépassé), le message n'est pas séparé : **tout le monde
+reçoit la signature vers l'extérieur**, rien n'est perdu ; le journal l'indique (« envoi non séparé », sans aucune
+adresse). Un message signé ou chiffré (S/MIME, PGP), un rapport ou une invitation n'est jamais séparé ; un exemplaire
+déjà séparé (en-tête `X-SigMgr-Split` de l'installation) ne l'est jamais deux fois. Le conteneur crée l'écoute tout seul.
+
+Postfix existant : ajouter dans `master.cf` (puis `postfix reload`) et lancer la passerelle avec `--split-reinject-port 10026`
+(ou `SIGMGR_SPLIT_ENABLED=yes scripts/configure-postfix.sh --milter-only`, qui ajoute ces lignes) :
+
+```
+127.0.0.1:10026 inet n - n - - smtpd -o smtpd_milters= -o non_smtpd_milters= -o content_filter=
+  -o receive_override_options=no_address_mappings -o mynetworks=127.0.0.0/8
+  -o smtpd_client_restrictions=permit_mynetworks,reject -o smtpd_tls_security_level=none
+```
+
+Limite connue : si la connexion entre Postfix et la passerelle se coupe exactement entre la remise de la copie et le
+retrait des destinataires extérieurs (quelques millisecondes ; délais par défaut 4 s pour la copie, 15 s pour le module),
+ces destinataires peuvent recevoir le message deux fois. Vérifié avec un vrai Postfix 3.8.6 : un collègue et un
+destinataire extérieur reçoivent chacun un seul exemplaire avec sa signature, « À »/« Cc »/identifiant identiques, DKIM
+valide sur les deux ; écoute fermée : un seul message, signature vers l'extérieur pour tous.
 
 ## 5. Raccorder la plateforme — *à valider en phase pilote*
 

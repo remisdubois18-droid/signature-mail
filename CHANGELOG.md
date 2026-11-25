@@ -4,6 +4,28 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Ajouté (2026-11-25) — une signature pour les collègues, une autre pour l'extérieur
+- **« Pour quels messages ? »** (Destinataires et périodes, étape « Quand ? ») : tous les messages, **messages internes
+  seulement** (tous les destinataires dans l'organisation) ou **messages vers l'extérieur seulement**. Pour ces messages, la
+  signature prévue pour eux passe avant les autres (un compte « sans signature » le reste toujours). Carte « Messages :
+  internes seulement », couleur à part dans la frise ; les bannières peuvent aussi être réservées à un type de message.
+- **Domaines de l'organisation** (Réglages → Messages internes) : repris tout seuls de Personnes et services, complétés à la
+  main (une annexe, un ancien domaine).
+- **Sur le PC** : Outlook montre la signature habituelle pendant l'écriture ; **à l'envoi**, si tous les destinataires
+  (À, Cc, Cci) sont de l'organisation (domaines, ou annuaire Exchange), l'agent met la signature des messages internes. Dès
+  qu'un destinataire est extérieur, ou au moindre doute : la signature habituelle. Elle est aussi proposée dans Outlook
+  (Insérer › Signature : « Signature Manager (messages internes) »), jamais par défaut ; le mode strict attend la signature
+  qui correspond au type de message. « Aujourd'hui je travaille pour… » ne vaut que pour les messages vers l'extérieur.
+- **Passerelle : envoi séparé** — un message adressé à la fois à des collègues et à des personnes extérieures part en deux
+  exemplaires, chacun avec sa signature ; « À », « Cc » et l'identifiant du message sont identiques, l'expéditeur garde un
+  seul exemplaire dans ses éléments envoyés. Si la copie ne peut pas partir, tout le monde reçoit la signature vers
+  l'extérieur : rien n'est perdu. Sans passerelle, un message mixte part avec la signature vers l'extérieur pour tous.
+  Vérifié avec un vrai Postfix (`tools/gateway-e2e.sh` : 35/35).
+- « Pourquoi cette signature », la fiche d'une personne, « Signature de chacun », le bilan d'envoi et l'export indiquent
+  la signature des messages internes quand elle diffère. Diagnostic de l'agent : domaines internes, signature interne de
+  chaque compte.
+- Tests : 671 (dont 8 contre OpenLDAP) ; nouveau parcours Chromium « signature interne / externe ».
+
 ### Ajouté (2026-11-24) — « Destinataires et périodes » lisible d'un coup d'œil, jours de la semaine, boîtes partagées
 - **Une carte par signature** : miniature, qui la reçoit (groupes ●, personnes ◆, « Tout le personnel »), exceptions
   barrées, quand (« Tout le temps », dates, jours), nombre de personnes, **« Changer qui la reçoit »** et **« Changer les

@@ -756,7 +756,8 @@ async function renderForm(main, params) {
       tie = null;
     }
     overlapBox.replaceChildren(overlapView(c, diff, draft, { signature: templateName(draft.templateId), editing: Boolean(original && !original.draft), tie, tieChoice, onTie: setTie }));
-    coverageBox.replaceChildren(gapView(c, draft, { dateLabel: ref.label, signature: templateName(draft.templateId), savedId: original && !original.draft && !dirty() ? original.id : null, date: ref.date }));
+    const forMessages = draft.messages === 'Internal' ? ', pour leurs messages internes' : draft.messages === 'External' ? ', pour leurs messages vers l\'extérieur' : '';
+    coverageBox.replaceChildren(gapView(c, draft, { dateLabel: ref.label + forMessages, signature: templateName(draft.templateId), savedId: original && !original.draft && !dirty() ? original.id : null, date: ref.date }));
     changesBox.replaceChildren(showChanges ? changesView(diff, {
       fold: true,
       lead: original && !original.draft ? 'Avec ces modifications : ' : 'Une fois envoyée aux PC : ',

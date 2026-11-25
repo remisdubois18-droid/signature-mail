@@ -1,6 +1,6 @@
 # STATUS
 
-**Dernière mise à jour : 2026-11-24 — « Destinataires et périodes » en cartes (frise, « À décider », avertissement), priorité « la plus précise l'emporte », signature selon le jour de la semaine et « Aujourd'hui je travaille pour… » sur le PC, boîtes partagées (signature par compte, signature de la boîte choisie dans « De »).**
+**Dernière mise à jour : 2026-11-25 — signature des messages internes / vers l'extérieur (règles « Pour quels messages ? », domaines de l'organisation, agent à l'envoi, passerelle avec envoi séparé des messages mixtes) ; avant : « Destinataires et périodes » en cartes, la plus précise l'emporte, jours de la semaine, boîtes partagées.**
 
 ## Cadre en vigueur
 - Produit **multi-plateforme** (ADR-010) : remplissage des signatures dans les logiciels + blocage à l'envoi, ciblage **utilisateur / groupe / tous**, installé chez le client.
@@ -27,7 +27,7 @@
 | **Passerelle + Postfix 3.8.6 réel** (`tools/gateway-e2e.sh`, en CI) | 23/23 : signature, restauration, pièce jointe et S/MIME intacts, **DKIM vérifié par dkimpy** (y compris lignes de 997 à 5 000 caractères), refus sans jeton, jeton jamais délivré, passerelle arrêtée / bloquée → messages délivrés, 300 messages signés ; p50 1,7 ms / p99 5,4 ms avec DKIM |
 | **Image conteneur construite depuis le paquet** (`tools/gateway-container.sh`, en CI) | 28/28 : configuration fermée par défaut (5 refus dont relais ouvert et injection), compte de service, import, jeton, DKIM créé au démarrage, domaine étranger refusé, relance automatique du module, persistance, sonde de santé, arrêt propre, 2e instance avec secrets partagés |
 
-**Total : 639 tests automatisés (dont 8 contre OpenLDAP) + 16 parcours Chromium (tous passés le 2026-11-24) (dont « Destinataires en cartes » (frise, à décider, jours de la semaine, avertissement), « Mes coordonnées » (correction depuis le PC, personne hors annuaire), « Noël repris le lendemain puis envoyé », « logo remplacé », « plusieurs anciens logos puis toutes les images », « deux collègues », « signature d'une personne et PC en retard », et le parcours complet « communication puis technicien ») + 51 vérifications de bout en bout (Postfix, image), 0 échec ; aucun paquet vulnérable connu.**
+**Total : 671 tests automatisés (dont 8 contre OpenLDAP) + 17 parcours Chromium (dont « signature interne / externe », « Destinataires en cartes » (frise, à décider, jours de la semaine, avertissement), « Mes coordonnées » (correction depuis le PC, personne hors annuaire), « Noël repris le lendemain puis envoyé », « logo remplacé », « plusieurs anciens logos puis toutes les images », « deux collègues », « signature d'une personne et PC en retard », et le parcours complet « communication puis technicien ») + 51 vérifications de bout en bout (Postfix, image), 0 échec ; aucun paquet vulnérable connu.**
 
 Démonstration : page « Essais de la passerelle » (dix messages réels avant / après, capturés le 18/11 à travers Postfix + passerelle) publiée pour le commanditaire.
 
