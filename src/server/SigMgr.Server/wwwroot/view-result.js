@@ -166,7 +166,12 @@ export async function renderResult(main, arg, params) {
     const via = h('div', { class: 'muted small-text result-via' }, 'selon ',
       contextLink({ href: '#/rules?regle=' + encodeURIComponent(row.ruleId), text: '« ' + row.ruleName + ' »', className: 'result-rule', attrs: { title: 'Ouvrir la ligne « ' + row.ruleName + ' » de Destinataires et périodes' } }),
       row.action === 'ApplyTemplate' && !row.personal && row.lock !== 'Enforced' ? ' · modifiable par la personne' : null);
-    return [sig, additions.length ? h('ul', { class: 'result-additions' }, additions) : null, via];
+    const internal = row.internal && (row.internal.signature || row.internal.templateId)
+      ? h('div', { class: 'small-text result-internal' }, 'Messages internes : ', row.internal.templateId
+        ? contextLink({ href: '#/templates/' + encodeURIComponent(row.internal.templateId), text: '« ' + (row.internal.signature || row.internal.templateId) + ' »', className: 'result-signature-internal' })
+        : '« ' + row.internal.signature + ' »')
+      : null;
+    return [sig, additions.length ? h('ul', { class: 'result-additions' }, additions) : null, internal, via];
   }
 
   function rowElement(row) {

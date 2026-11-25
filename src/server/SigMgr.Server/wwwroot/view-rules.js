@@ -17,7 +17,7 @@ import {
 } from './core.js';
 import {
   ruleSentence, ruleState, stateBadge, stampText, audiencePicker, periodPicker, templateName, ruleLabel, plural,
-  targetsOf, dayTextAuto, dayText, longDayText, addDays, personalExampleHtml, ruleDays, daysText, ruleWhenText, weekdaysPicker, templateOf, removesImages, personByKey,
+  targetsOf, dayTextAuto, dayText, longDayText, addDays, personalExampleHtml, ruleDays, daysText, ruleWhenText, messagesText, messagesPicker, weekdaysPicker, templateOf, removesImages, personByKey,
 } from './ui-commun.js';
 import { autoName, isAddition, bannerTemplateIds, editHref, isCampaign } from './ui-affectations-text.js';
 import { renumbered, asLive, coverageFor, gapView, overlapView, compareRules, changesView, timelineFor, timelineView, checkDates } from './ui-affectations-checks.js';
@@ -217,7 +217,7 @@ async function renderList(main, params) {
     h('div', { class: 'section-head' },
       h('div', {}, h('h2', { id: 'signatures-title', text: 'Signatures' }),
         h('p', { class: 'muted small-text', id: 'rules-precedence' }, 'Chaque personne en reçoit une. Si plusieurs la concernent, ', h('strong', { text: 'la plus précise l\'emporte' }),
-          ' : une personne nommée passe avant son groupe, un groupe avant tout le personnel ; pendant ses dates ou ses jours, une campagne passe avant la signature habituelle.')),
+          ' : une personne nommée passe avant son groupe, un groupe avant tout le personnel ; pendant ses dates ou ses jours, une campagne passe avant la signature habituelle ; pour les messages internes (ou vers l\'extérieur), la signature prévue pour eux passe avant.')),
       h('div', { class: 'row' }, contextLink({ href: '#/result', text: 'Voir la signature de chaque personne', className: 'btn-link', attrs: { id: 'rules-result' } }))),
     list,
     past.length ? h('details', { class: 'fold past-fold', id: 'signature-past' }, h('summary', { text: 'Terminées ou arrêtées (' + past.length + ')' }), h('ol', { class: 'sig-cards assign-list' }, past.map(signatureCard))) : null);
@@ -285,6 +285,7 @@ async function renderList(main, params) {
         'Seul cas où l\'on vous demande de choisir : des personnes dans deux groupes qui ont chacun leur signature. Le choix apparaît dans « À décider ».',
         'Les bannières s\'ajoutent sous la signature de chacun, sans la remplacer ; plusieurs peuvent s\'empiler.',
         'Dates incluses : le lendemain du dernier jour, chacun retrouve sa signature habituelle tout seul. Jours de la semaine : les autres jours, chacun reçoit sa signature habituelle.',
+        'Messages internes : quand tous les destinataires sont dans l\'organisation (domaines listés dans Réglages). Dès qu\'un destinataire est extérieur, c\'est la signature pour l\'extérieur qui part. Dans Outlook, la personne voit sa signature habituelle en écrivant ; le changement se fait à l\'envoi.',
         'Enregistrer n\'envoie rien : les changements « Prêt à envoyer » partent au prochain envoi aux PC ; les brouillons ne partent jamais tant que vous ne les envoyez pas vous-même.',
       ],
     }),
@@ -303,18 +304,21 @@ async function renderList(main, params) {
 
 // ---------- briques des cartes ----------
 
-// Type d'une carte (couleur) : signature habituelle, campagne (dates ou jours), signature personnelle, aucune, bannière.
+// Type d'une carte (couleur) : signature habituelle, campagne (dates ou jours), messages internes ou externes,
+// signature personnelle, aucune, bannière.
 function kindOf(rule) {
   if (isAddition(rule)) return 'banner';
   if (rule.action === 'NoSignature') return 'none';
+  if (rule.messages) return 'messages';
   if (rule.action === 'KeepPersonal') return 'personal';
   return rule.validFrom || rule.validUntil || ruleDays(rule).length ? 'campaign' : 'signature';
 }
 
 // Niveau de précision d'une carte (ordre d'affichage, du plus large au plus précis) : tout le personnel, groupes,
-// personnes nommées, puis campagnes (dates ou jours), puis comptes sans signature.
+// personnes nommées, puis campagnes (dates ou jours), puis messages internes ou externes, puis comptes sans signature.
 function levelOf(rule) {
-  if (rule.action === 'NoSignature') return 4;
+  if (rule.action === 'NoSignature') return 5;
+  if (rule.messages) return 4;
   if (rule.validFrom || rule.validUntil || ruleDays(rule).length) return 3;
   const targets = targetsOf(rule);
   if (!targets.length || targets.some((t) => t.kind === 'All')) return 0;
@@ -372,6 +376,7 @@ function facts(rule, { addedFor = false } = {}) {
       h('dd', { class: 'chips' }, (targets.length ? targets : [{ kind: 'All' }]).map((t) => chip(t)))),
     except.length ? h('div', {}, h('dt', { text: 'Sauf' }), h('dd', { class: 'chips' }, except.map((t) => chip(t, { except: true })))) : null,
     h('div', {}, h('dt', { text: 'Quand' }), h('dd', { class: 'sig-card-when', text: when ? capitalize(when) : 'Tout le temps' })),
+    rule.messages ? h('div', {}, h('dt', { text: 'Messages' }), h('dd', { class: 'sig-card-messages', text: rule.messages === 'Internal' ? 'Internes seulement (tous les destinataires dans l\'organisation)' : 'Vers l\'extérieur seulement (au moins un destinataire extérieur)' })) : null,
     rule.lock === 'FillOnly' && rule.action === 'ApplyTemplate' ? h('div', {}, h('dt', { text: 'Modifiable' }), h('dd', { text: 'Oui, par la personne' })) : null);
 }
 
@@ -379,6 +384,8 @@ const capitalize = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function cardNote(rule) {
   if (rule.action === 'NoSignature') return null;
+  if (rule.messages === 'Internal') return h('p', { class: 'sig-card-note small-text muted', text: 'Pour les messages vers l\'extérieur (au moins un destinataire extérieur), ces personnes reçoivent leur signature habituelle. Le changement se fait à l\'envoi.' });
+  if (rule.messages === 'External') return h('p', { class: 'sig-card-note small-text muted', text: 'Entre collègues (tous les destinataires dans l\'organisation), ces personnes reçoivent leur signature habituelle. Le changement se fait à l\'envoi.' });
   const dated = rule.validFrom || rule.validUntil;
   const days = ruleDays(rule).length;
   if (!dated && !days) return null;
@@ -416,9 +423,10 @@ function scheduleView(rules, today) {
     const days = ruleDays(rule);
     const label = isAddition(rule) ? 'Bannière « ' + templateName(rule.templateId) + ' »' : cardTitle(rule) + (nameAdds(rule, cardTitle(rule)) ? ' — ' + ruleLabel(rule) : '');
     const span = from && until ? shortDay(rule.validFrom) + ' → ' + shortDay(rule.validUntil) : from ? 'à partir du ' + shortDay(rule.validFrom) : until ? 'jusqu\'au ' + shortDay(rule.validUntil) : 'Tout le temps';
-    const when = days.length ? (from || until ? span + ', ' : '') + days.map((d) => d.short.toLowerCase() + '.').join(' ') : span;
+    const when = (days.length ? (from || until ? span + ', ' : '') + days.map((d) => d.short.toLowerCase() + '.').join(' ') : span)
+      + (rule.messages === 'Internal' ? ' · messages internes' : rule.messages === 'External' ? ' · vers l\'extérieur' : '');
     const outside = (until !== null && until < start) || (from !== null && from > end);
-    const bar = h('span', { class: 'schedule-bar kind-' + kindOf(rule) + (days.length ? ' bar-days' : ''), title: label + ' : ' + (ruleWhenText(rule) || 'tout le temps') }, h('span', { class: 'schedule-bar-text', text: when }));
+    const bar = h('span', { class: 'schedule-bar kind-' + kindOf(rule) + (days.length ? ' bar-days' : ''), title: label + ' : ' + ([ruleWhenText(rule), messagesText(rule)].filter(Boolean).join(', ') || 'tout le temps') }, h('span', { class: 'schedule-bar-text', text: when }));
     const left = pct(from === null ? start : from);
     const right = pct(until === null ? end + DAY_MS : until + DAY_MS);
     bar.style.left = left + '%';
@@ -614,6 +622,10 @@ async function renderForm(main, params) {
   const period = periodPicker({
     validFrom: draft.validFrom, validUntil: draft.validUntil, idPrefix: 'rule',
     onChange: (v) => { draft.validFrom = v.validFrom; draft.validUntil = v.validUntil; periodValid = v.valid; if (ready) changed(); },
+  });
+  const messages = messagesPicker({
+    value: draft.messages, idPrefix: 'rule',
+    onChange: (v) => { if (v) draft.messages = v; else delete draft.messages; if (ready) changed(); },
   });
   const weekdays = weekdaysPicker({
     days: draft.days, idPrefix: 'rule',
@@ -898,6 +910,7 @@ async function renderForm(main, params) {
           step('step-when', 3, 'Quand ?', period,
             h('div', { class: 'stack days-block' }, h('p', { class: 'small-title', text: 'Quels jours ?' }), weekdays,
               h('p', { class: 'field-help', text: 'Pour une personne qui travaille certains jours dans un autre service : choisissez les jours où elle reçoit cette signature.' })),
+            h('div', { class: 'stack days-block' }, h('p', { class: 'small-title', text: 'Pour quels messages ?' }), messages),
             fieldError('period'), h('div', { class: 'row' }, checkButton), timelineBox),
           step('step-name', 4, 'Nom',
             h('div', { class: 'field' }, h('label', { for: 'rule-name', class: 'sr-only', text: 'Nom (pour vous y retrouver)' }), nameInput,

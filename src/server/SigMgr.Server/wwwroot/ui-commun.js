@@ -94,6 +94,37 @@ export function daysText(days) {
   return names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' et ' + names[names.length - 1];
 }
 
+// Pour quels messages : « pour les messages internes », « pour les messages vers l'extérieur » ; '' = tous les messages.
+export function messagesText(rule) {
+  const m = rule && rule.messages;
+  return m === 'Internal' ? 'pour les messages internes' : m === 'External' ? 'pour les messages vers l\'extérieur' : '';
+}
+
+// Tous les messages / messages internes seulement / messages vers l'extérieur seulement. onChange(valeur ou null).
+export function messagesPicker({ value, onChange, idPrefix = 'per' }) {
+  let current = value === 'Internal' || value === 'External' ? value : null;
+  const hint = h('p', { class: 'field-help', id: idPrefix + '-messages-help' });
+  const drawHint = () => {
+    hint.textContent = current === 'Internal' ? 'Message interne : tous ses destinataires sont dans l\'organisation. S\'il y a au moins un destinataire extérieur, c\'est la signature pour l\'extérieur qui part.'
+      : current === 'External' ? 'Dès qu\'un destinataire est extérieur à l\'organisation. Les messages entre collègues reçoivent leur signature habituelle (ou celle prévue pour les messages internes).'
+        : 'Même signature pour les collègues et pour l\'extérieur.';
+  };
+  const radio = (key, label) => h('label', { class: 'uc-choice' + ((current || 'all') === key ? ' selected' : '') },
+    h('input', { type: 'radio', name: idPrefix + '-messages', value: key, id: idPrefix + '-messages-' + key.toLowerCase(), checked: (current || 'all') === key, onchange: () => {
+      current = key === 'all' ? null : key;
+      radios.querySelectorAll('.uc-choice').forEach((c) => c.classList.toggle('selected', c.querySelector('input').checked));
+      drawHint();
+      if (onChange) onChange(current);
+    } }),
+    h('span', { text: label }));
+  const radios = h('div', { class: 'uc-choice-row', role: 'radiogroup', 'aria-label': 'Pour quels messages ?' },
+    radio('all', 'Tous les messages'), radio('Internal', 'Messages internes seulement'), radio('External', 'Messages vers l\'extérieur seulement'));
+  drawHint();
+  const element = h('div', { class: 'messages-picker' }, radios, hint);
+  element.getValue = () => current;
+  return element;
+}
+
 // Quand : dates et jours ensemble (« du 1er au 14 décembre inclus, le lundi et le mardi ») ; '' = tout le temps.
 export function ruleWhenText(rule) {
   return [periodText(rule.validFrom, rule.validUntil), daysText(rule.days)].filter(Boolean).join(', ');
@@ -215,8 +246,9 @@ const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 // « Le groupe Conservatoire reçoit la signature « Portes ouvertes » du 1er au 15 mars inclus. »
 // « Tout le personnel garde sa propre signature. »  « Le groupe Comptes techniques ne reçoit aucune signature. »
 // « Camille Rousseau reçoit la signature « Pôle Culture » le lundi et le mardi. »
+// « Tout le personnel reçoit la signature « Courte » pour les messages internes. »
 export function ruleSentence(rule, { tag = 'p', className = 'rule-sentence', id } = {}) {
-  const period = ruleWhenText(rule);
+  const period = [ruleWhenText(rule), messagesText(rule)].filter(Boolean).join(', ');
   // « …, sauf Conservatoire — Accueil, reçoit… » : l'exception est encadrée de virgules.
   const except = (rule.exclusions || []).length > 0;
   const tail = period ? (except && rule.layer === 'Addition' ? ', ' : ' ') + period + '.' : '.';

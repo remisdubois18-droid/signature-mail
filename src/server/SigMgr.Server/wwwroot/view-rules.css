@@ -163,13 +163,14 @@
 
 
 /* ---------- cartes : une signature = une carte (miniature, qui la reçoit, quand) ---------- */
-.dest-screen { --kind-signature: #1d5fb0; --kind-campaign: #c2410c; --kind-personal: #0f766e; --kind-none: #6b7686; --kind-banner: #7c3aed; }
+.dest-screen { --kind-signature: #1d5fb0; --kind-campaign: #c2410c; --kind-personal: #0f766e; --kind-none: #6b7686; --kind-banner: #7c3aed; --kind-messages: #0e7490; }
 .sig-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .sig-card { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 18px; background: var(--surface); border: 1px solid var(--border); border-left: 5px solid var(--kind-signature); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px; }
 .sig-card.kind-campaign { border-left-color: var(--kind-campaign); }
 .sig-card.kind-personal { border-left-color: var(--kind-personal); }
 .sig-card.kind-none { border-left-color: var(--kind-none); }
 .sig-card.kind-banner { border-left-color: var(--kind-banner); }
+.sig-card.kind-messages { border-left-color: var(--kind-messages); }
 .sig-card.recent { box-shadow: 0 0 0 3px var(--accent-ring); }
 .sig-card.state-arretee, .sig-card.state-terminee { background: var(--surface-2); opacity: 0.85; }
 .sig-card-thumb { border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff; height: 128px; overflow: hidden; position: relative; align-self: start; }
@@ -225,6 +226,7 @@
 .schedule-bar.kind-personal { background: var(--kind-personal); }
 .schedule-bar.kind-none { background: var(--kind-none); }
 .schedule-bar.kind-banner { background: var(--kind-banner); }
+.schedule-bar.kind-messages { background: var(--kind-messages); }
 .schedule-bar.bar-days { background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0 6px, transparent 6px 12px); }
 .schedule-bar-text { overflow: hidden; text-overflow: ellipsis; }
 .schedule-later { position: absolute; right: 0; top: 4px; }
@@ -237,7 +239,7 @@
 /* ---------- formulaire : jours de la semaine, avertissement ---------- */
 .days-block { margin-top: 12px; }
 .days-block .small-title { margin: 0; }
-.weekdays-picker > * + * { margin-top: 10px; }
+.weekdays-picker > * + *, .messages-picker > * + * { margin-top: 10px; }
 .day-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .day-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 6px 10px; cursor: pointer; font-weight: 600; background: var(--surface); }
 .day-chip.checked { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }

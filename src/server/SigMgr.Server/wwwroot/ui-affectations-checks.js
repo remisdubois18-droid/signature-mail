@@ -125,15 +125,17 @@ export function overlapView(c, diff, rule, { signature, editing = false, tie = n
     for (const p of diff.people || []) {
       if (p.after && p.after.signature === p.before.signature) continue;
       if (tiedIds.has(p.id)) continue;
-      const key = p.before.signature;
+      const key = p.before.signature + '\u0001' + (p.messages === 'internal' ? 'internal' : '');
       groups.set(key, (groups.get(key) || 0) + 1);
     }
     const partial = diff.count > (diff.people || []).length;
-    for (const [before, n] of groups) {
+    for (const [key, n] of groups) {
+      const [before, scope] = key.split('\u0001');
+      const suffix = scope === 'internal' ? ' pour leurs messages internes' : '';
       const who = before === 'Aucune signature' ? plural(n, 'personne n\'a', 'personnes n\'ont') + ' aucune signature aujourd\'hui'
         : before === 'Signature personnelle' ? plural(n, 'personne garde', 'personnes gardent') + ' aujourd\'hui sa propre signature'
           : plural(n, 'personne reçoit', 'personnes reçoivent') + ' déjà « ' + before + ' »';
-      items.push(h('li', { class: 'overlap-switch' }, h('strong', { text: who }), ' : ' + (n > 1 ? 'elles recevront ' : 'elle recevra ') + mine + ' à la place.'));
+      items.push(h('li', { class: 'overlap-switch' }, h('strong', { text: who + suffix }), ' : ' + (n > 1 ? 'elles recevront ' : 'elle recevra ') + mine + ' à la place.'));
     }
     if (partial) items.push(h('li', { class: 'muted small-text', text: '… et d\'autres (' + diff.count + ' personnes en tout changent de signature).' }));
   }

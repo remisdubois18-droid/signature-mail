@@ -53,6 +53,36 @@ registerSettingsSection({
   },
 });
 
+// Domaines de l'organisation : un message est « interne » quand tous ses destinataires y ont leur adresse. Ceux des
+// personnes de « Personnes et services » sont repris tout seuls ; on peut en ajouter (autre site, ancien domaine…).
+const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+export function parseDomains(text) {
+  const list = String(text || '').toLowerCase().split(/[\s,;]+/).map((d) => d.replace(/^@/, '').trim()).filter(Boolean);
+  return { domains: [...new Set(list)], invalid: list.filter((d) => !DOMAIN.test(d)) };
+}
+
+registerSettingsSection({
+  id: 'messages', order: 25, title: 'Messages internes', icon: 'people',
+  description: 'Un message est interne quand tous ses destinataires ont une adresse de l\'organisation : il peut recevoir une autre signature (choix « Pour quels messages ? » dans Destinataires et périodes).',
+  render(box) {
+    const auto = form.loaded.internalDomainsAuto || (form.loaded.settings || {}).internalDomainsAuto || [];
+    const input = h('input', { type: 'text', id: 'settings-internal-domains', maxlength: 2000, value: (form.model.internalDomains || []).join(', '), placeholder: 'mairie-annexe.fr, ancien-domaine.fr', autocomplete: 'off', spellcheck: 'false' });
+    const error = h('p', { class: 'field-error', id: 'settings-internal-domains-error', role: 'alert', hidden: true });
+    input.addEventListener('input', () => {
+      const { domains, invalid } = parseDomains(input.value);
+      form.model.internalDomains = domains.filter((d) => !invalid.includes(d));
+      error.hidden = !invalid.length;
+      error.textContent = invalid.length ? 'Domaine' + (invalid.length > 1 ? 's' : '') + ' non reconnu' + (invalid.length > 1 ? 's' : '') + ' : ' + invalid.join(', ') + ' (exemple : mairie-annexe.fr).' : '';
+      form.onChange();
+    });
+    box.append(
+      h('p', { class: 'small-text', id: 'settings-internal-auto' }, h('strong', { text: 'Repris de Personnes et services : ' }),
+        auto.length ? auto.join(', ') : 'aucun pour l\'instant (importez les personnes).'),
+      field({ label: 'Autres domaines de l\'organisation', optional: true, control: input, help: 'Séparés par des virgules. Exemple : un autre site, une ancienne adresse.' }),
+      error);
+  },
+});
+
 registerSettingsSection({
   id: 'time', order: 30, title: 'Date et heure', icon: 'clock',
   description: 'Le fuseau horaire décide du jour où une signature temporaire (salon, congés…) commence et s\'arrête.',
@@ -107,6 +137,7 @@ export async function renderSettings(main) {
       timeZone: s.timeZone || '',
       confirmBeforePublish: s.confirmBeforePublish !== false,
       remindUnpublished: s.remindUnpublished !== false,
+      internalDomains: [...(s.internalDomains || [])],
     };
     form.saved = snapshot(form.model);
   };
