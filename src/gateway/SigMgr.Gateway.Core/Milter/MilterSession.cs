@@ -31,6 +31,12 @@ public sealed class MilterOptions
     public TimeSpan ProcessingBudget { get; set; } = TimeSpan.FromSeconds(2);
 
     public long MaxMessageBytes { get; set; } = 25L * 1024 * 1024;
+
+    /// <summary>
+    /// Réinjection de la copie extérieure d'un envoi séparé (écoute SMTP locale sans milter) ; <c>null</c> : jamais de
+    /// séparation, signature vers l'extérieur pour tous.
+    /// </summary>
+    public IReinjector? Reinjector { get; set; }
 }
 
 /// <summary>Événement de journal technique : aucune adresse ni aucun contenu de message (RGPD, H-015).</summary>
@@ -157,7 +163,10 @@ internal sealed class MilterSession : IDisposable
         int mtaVersion = BinaryPrimitives.ReadInt32BigEndian(data);
         uint mtaActions = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4));
         uint mtaProtocol = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(8));
-        actions = (MilterProtocol.ActionAddHeaders | MilterProtocol.ActionChangeBody | MilterProtocol.ActionChangeHeaders) & mtaActions;
+        // Retrait de destinataires : demandé seulement si l'envoi séparé est possible (réinjection configurée).
+        uint wanted = MilterProtocol.ActionAddHeaders | MilterProtocol.ActionChangeBody | MilterProtocol.ActionChangeHeaders
+            | (options.Reinjector is null ? 0 : MilterProtocol.ActionDeleteRecipients);
+        actions = wanted & mtaActions;
         protocol = (MilterProtocol.SkipConnect | MilterProtocol.SkipHelo | MilterProtocol.SkipUnknown | MilterProtocol.SkipData) & mtaProtocol;
 
         byte[] reply = new byte[12];
@@ -218,6 +227,32 @@ internal sealed class MilterSession : IDisposable
             }
         }
 
+        string? outcome = result?.Outcome.ToString();
+        if (result?.Split is { } split)
+        {
+            // Envoi séparé : la copie des destinataires extérieurs est remise d'abord ; seulement si elle est acceptée,
+            // ils sont retirés de ce message, qui garde la signature interne. Sinon : signature vers l'extérieur pour tous.
+            (bool accepted, string why) = await ReinjectAsync(split, cancellationToken).ConfigureAwait(false);
+            if (accepted)
+            {
+                foreach (string recipient in split.ExternalRecipients)
+                {
+                    await MilterProtocol.WriteAsync(stream, MilterProtocol.ReplyDeleteRecipient, MilterProtocol.DeleteRecipient(recipient), cancellationToken).ConfigureAwait(false);
+                }
+
+                outcome = "Split" + result.Outcome;
+                detail = "envoi séparé : " + split.InternalRecipients.Count + " destinataire(s) interne(s) avec la signature interne, copie pour "
+                    + split.ExternalRecipients.Count + " destinataire(s) extérieur(s) avec la signature vers l'extérieur";
+            }
+            else
+            {
+                result = split.Fallback;
+                outcome = result.Outcome.ToString();
+                level = "warning";
+                detail = "envoi non séparé (" + why + ") : signature vers l'extérieur pour tous les destinataires";
+            }
+        }
+
         if (result is not null)
         {
             foreach (HeaderChange change in result.HeaderChanges)
@@ -234,7 +269,7 @@ internal sealed class MilterSession : IDisposable
                 }
             }
 
-            detail = result.Detail;
+            detail ??= result.Detail;
         }
         else
         {
@@ -246,7 +281,25 @@ internal sealed class MilterSession : IDisposable
         }
 
         await ContinueAsync(cancellationToken).ConfigureAwait(false);
-        log(new GatewayEvent(level, "message", result?.Outcome.ToString() ?? (tooLarge ? "SkippedTooLarge" : "FailOpen"), watch.Elapsed.TotalMilliseconds, null, queueId, detail));
+        log(new GatewayEvent(level, "message", outcome ?? (tooLarge ? "SkippedTooLarge" : "FailOpen"), watch.Elapsed.TotalMilliseconds, null, queueId, detail));
+    }
+
+    private async Task<(bool Accepted, string Why)> ReinjectAsync(SplitDelivery split, CancellationToken cancellationToken)
+    {
+        if (options.Reinjector is null || (actions & MilterProtocol.ActionDeleteRecipients) == 0)
+        {
+            return (false, "retrait de destinataires non disponible");
+        }
+
+        try
+        {
+            ReinjectResult sent = await options.Reinjector.SubmitAsync(split.MailFrom, split.ExternalRecipients, split.ExternalMessage, cancellationToken).ConfigureAwait(false);
+            return (sent.Accepted, sent.Detail);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return (false, ex.GetType().Name);
+        }
     }
 
     private HeaderChange? SafeFailureStamp(IReadOnlyList<HeaderField> snapshot)

@@ -81,6 +81,35 @@ public sealed class ApplyResult
     public string? VariantId { get; }
 
     public bool BodyChanged => NewBody is not null;
+
+    /// <summary>
+    /// Séparation de l'envoi (destinataires internes et extérieurs mélangés, signatures différentes) : ce résultat est
+    /// celui des destinataires internes ; la copie des destinataires extérieurs est à réinjecter d'abord. <c>null</c> :
+    /// pas de séparation.
+    /// </summary>
+    public SplitDelivery? Split { get; init; }
+}
+
+/// <summary>
+/// Envoi séparé en deux : la copie des destinataires extérieurs (signature vers l'extérieur, en-têtes « À » et « Cc »
+/// inchangés), réinjectée par SMTP, puis le message d'origine, réservé aux destinataires internes (signature interne).
+/// </summary>
+public sealed class SplitDelivery
+{
+    /// <summary>Expéditeur d'enveloppe d'origine, entre chevrons (« &lt;&gt; » pour l'expéditeur vide).</summary>
+    public required string MailFrom { get; init; }
+
+    /// <summary>Destinataires d'enveloppe extérieurs, tels que reçus du MTA : retirés du message d'origine si la copie est acceptée.</summary>
+    public required IReadOnlyList<string> ExternalRecipients { get; init; }
+
+    /// <summary>Destinataires d'enveloppe internes : ils gardent le message d'origine, avec la signature interne.</summary>
+    public required IReadOnlyList<string> InternalRecipients { get; init; }
+
+    /// <summary>Copie complète des destinataires extérieurs (en-têtes et corps, CRLF), avec l'en-tête anti-boucle.</summary>
+    public required byte[] ExternalMessage { get; init; }
+
+    /// <summary>Si la copie ne peut pas être réinjectée : signature vers l'extérieur pour tous (comportement sûr).</summary>
+    public required ApplyResult Fallback { get; init; }
 }
 
 public sealed class SignatureApplierOptions
@@ -101,6 +130,18 @@ public sealed class SignatureApplierOptions
     /// « Signature » d'Outlook classique (voir <see cref="HandwrittenSignature"/>). Sinon, la signature officielle est ajoutée en dessous.
     /// </summary>
     public bool ReplaceHandwritten { get; set; } = true;
+
+    /// <summary>
+    /// Séparer l'envoi quand des destinataires internes et extérieurs reçoivent des signatures différentes
+    /// (<see cref="SignatureApplier.ApplyForDelivery"/>) ; exige un point de réinjection SMTP sans milter.
+    /// </summary>
+    public bool SplitMixedRecipients { get; set; }
+
+    /// <summary>
+    /// Valeur de l'en-tête anti-boucle <see cref="SignatureApplier.SplitHeader"/> (identifiant d'installation) : un
+    /// message qui le porte déjà n'est jamais séparé de nouveau.
+    /// </summary>
+    public string SplitGuard { get; set; } = "1";
 }
 
 /// <summary>
@@ -125,6 +166,93 @@ public sealed class SignatureApplier
     }
 
     public long PolicyVersion => policy.Version;
+
+    /// <summary>En-tête anti-boucle posé sur la copie réinjectée d'un envoi séparé.</summary>
+    public const string SplitHeader = "X-SigMgr-Split";
+
+    // Résultats qui laissent le message intact ou le signent normalement : les seuls où une séparation a un sens. Les
+    // messages signés ou chiffrés, rapports, invitations, messages trop gros… ne sont jamais séparés.
+    private static readonly HashSet<ApplyOutcome> Splittable =
+    [
+        ApplyOutcome.AlreadyValid, ApplyOutcome.Inserted, ApplyOutcome.Replaced, ApplyOutcome.ReplacedHandwritten,
+        ApplyOutcome.ReplacedOutlookSignature, ApplyOutcome.SkippedNoSignatureRule, ApplyOutcome.SkippedFillOnly,
+        ApplyOutcome.SkippedAllRecipientsInternal,
+    ];
+
+    /// <summary>
+    /// Traitement à la remise : comme <see cref="Apply"/>, mais quand les destinataires d'enveloppe mélangent internes
+    /// et extérieurs et que l'expéditeur a une signature différente pour les messages internes, le résultat porte une
+    /// séparation (<see cref="ApplyResult.Split"/>) : signature interne pour le message d'origine (destinataires
+    /// internes), copie signée vers l'extérieur pour les autres.
+    /// </summary>
+    public ApplyResult ApplyForDelivery(IReadOnlyList<HeaderField> headers, byte[] body, MessageEnvelope envelope)
+    {
+        ArgumentNullException.ThrowIfNull(headers);
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(envelope);
+        return (options.SplitMixedRecipients ? TrySplit(headers, body, envelope) : null) ?? Apply(headers, body, envelope);
+    }
+
+    /// <summary>Destinataires d'enveloppe internes (domaines publiés avec le paquet, sous-domaines compris) et extérieurs.</summary>
+    public (IReadOnlyList<string> Internal, IReadOnlyList<string> External) Partition(IEnumerable<string> recipients)
+    {
+        ArgumentNullException.ThrowIfNull(recipients);
+        var inside = new List<string>();
+        var outside = new List<string>();
+        foreach (string recipient in recipients)
+        {
+            (policy.IsInternalAddress(recipient) ? inside : outside).Add(recipient);
+        }
+
+        return (inside, outside);
+    }
+
+    private ApplyResult? TrySplit(IReadOnlyList<HeaderField> headers, byte[] body, MessageEnvelope envelope)
+    {
+        if (policy.InternalDomains.Count == 0 || envelope.Recipients.Count < 2
+            || headers.Any(h => h.Name.Equals(SplitHeader, StringComparison.OrdinalIgnoreCase) && string.Equals(h.Value.Trim(), options.SplitGuard, StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        (IReadOnlyList<string> inside, IReadOnlyList<string> outside) = Partition(envelope.Recipients);
+        if (inside.Count == 0 || outside.Count == 0)
+        {
+            return null;
+        }
+
+        ApplyResult external = Apply(headers, body, Envelope(envelope.MailFrom, outside));
+        ApplyResult internalResult = Apply(headers, body, Envelope(envelope.MailFrom, inside));
+        if (!Splittable.Contains(external.Outcome) || !Splittable.Contains(internalResult.Outcome)
+            || string.Equals(external.VariantId, internalResult.VariantId, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // Copie extérieure : en-têtes d'origine (« À », « Cc », Message-ID inchangés), signature vers l'extérieur, plus
+        // l'en-tête anti-boucle (ajouté après DKIM, hors des en-têtes signés).
+        var copyChanges = new List<HeaderChange>(external.HeaderChanges) { new(SplitHeader, 0, options.SplitGuard) };
+        byte[] copy = RawMessage(headers, copyChanges, external.NewBody ?? body);
+        string sender = (envelope.MailFrom ?? string.Empty).Trim().Trim('<', '>');
+        return new ApplyResult(internalResult.Outcome, internalResult.Detail, internalResult.NewBody, internalResult.HeaderChanges, internalResult.VariantId)
+        {
+            Split = new SplitDelivery
+            {
+                MailFrom = "<" + sender + ">",
+                ExternalRecipients = outside,
+                InternalRecipients = inside,
+                ExternalMessage = copy,
+                Fallback = external,
+            },
+        };
+    }
+
+    private static MessageEnvelope Envelope(string? mailFrom, IEnumerable<string> recipients)
+    {
+        var envelope = new MessageEnvelope { MailFrom = mailFrom };
+        envelope.Recipients.AddRange(recipients);
+        return envelope;
+    }
 
     public ApplyResult Apply(IReadOnlyList<HeaderField> headers, byte[] body, MessageEnvelope envelope)
     {

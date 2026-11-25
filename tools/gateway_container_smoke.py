@@ -116,6 +116,8 @@ def main():
     refused_config(args.image, installation, key, "domaines expéditeurs absents", SIGMGR_SENDER_DOMAINS=None)
     refused_config(args.image, installation, key, "mode de remise absent", SIGMGR_DELIVERY=None)
     refused_config(args.image, installation, key, "valeur injectant un paramètre", SIGMGR_HOSTNAME="a.test\nrelayhost=evil")
+    refused_config(args.image, installation, key, "envoi séparé : valeur inconnue", SIGMGR_SPLIT_ENABLED="peut-etre")
+    refused_config(args.image, installation, key, "envoi séparé : port de réinjection invalide", SIGMGR_SPLIT_REINJECT_PORT="25x")
 
     stats = {}
     try:
@@ -127,6 +129,9 @@ def main():
         stats["startup_seconds"] = round(time.time() - t0, 1)
         pid, user = gateway_pid()
         check("module exécuté sous le compte de service", user == "sigmgr", str(user))
+        listener = docker("exec", NAME, "postconf", "-M", "127.0.0.1:10026/inet", check_rc=False).stdout
+        check("écoute de réinjection locale sans milter (envoi séparé)", "smtpd_milters=" in listener and listener.startswith("127.0.0.1:10026"), listener.strip())
+        check("envoi séparé actif par défaut", wait_log('"event":"split","outcome":"On"', timeout=10))
 
         out = docker("exec", NAME, "sigmgr", "import", "/import").stdout.strip()
         check("publication importée", "activé" in out, out)

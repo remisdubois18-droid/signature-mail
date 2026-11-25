@@ -4,7 +4,8 @@
 Chaîne testée : console (publication signée) -> import du paquet dans la passerelle -> Postfix (smtpd + milter)
 -> passerelle -> Postfix (relais) -> faux serveur destinataire.
 Scénarios : ajout, versions texte/HTML, signature modifiée, pièces jointes intactes, S/MIME non modifié,
-expéditeur non géré, tampon forgé, passerelle arrêtée (fail-open), passerelle bloquée (fail-open par délai),
+expéditeur non géré, tampon forgé, envoi séparé (collègues et extérieurs dans le même message, réinjection sans milter,
+et repli si la réinjection est impossible), passerelle arrêtée (fail-open), passerelle bloquée (fail-open par délai),
 mesures de latence et de débit.
 
 Nécessite : root (configuration de Postfix), Postfix installé, SDK .NET, bibliothèque standard Python uniquement.
@@ -31,6 +32,19 @@ import dkim  # dkimpy : implémentation DKIM indépendante, utilisée pour véri
 
 SINK_PORT = 2626
 MILTER_PORT = 8892
+SPLIT_PORT = 10026  # écoute de réinjection sans milter (envoi séparé), comme configure-postfix.sh
+SPLIT_SERVICE = "127.0.0.1:%d" % SPLIT_PORT
+SPLIT_OPTIONS = [
+    "smtpd_milters=",
+    "non_smtpd_milters=",
+    "content_filter=",
+    "receive_override_options=no_address_mappings",
+    "mynetworks=127.0.0.0/8",
+    "smtpd_client_restrictions=permit_mynetworks,reject",
+    "smtpd_tls_security_level=none",
+]
+INTERNAL_MARK = "10 rue de l"           # signature des messages internes (modèle « Boîte partagée »)
+EXTERNAL_MARK = "sont confidentiels"    # signature habituelle (modèle « Signature classique »)
 SERVER_PORT = 5095
 POSTFIX_LOG = "/var/log/sigmgr-e2e-postfix.log"  # Postfix n'accepte que /var ou /dev/stdout (maillog_file_prefixes)
 RESULTS = []
@@ -55,12 +69,27 @@ def dkim_valid(raw):
 class Sink:
     def __init__(self):
         self.messages = []
+        self.envelopes = []  # (message, destinataires d'enveloppe) dans l'ordre de réception
         self.lock = threading.Condition()
 
-    def add(self, raw):
+    def add(self, raw, recipients=()):
         with self.lock:
             self.messages.append(raw)
+            self.envelopes.append((raw, list(recipients)))
             self.lock.notify_all()
+
+    def wait_all(self, marker, count, timeout=30, settle=2.0):
+        """Tous les messages qui portent le marqueur (au moins « count »), après un court délai pour voir les doublons."""
+        deadline = time.time() + timeout
+        with self.lock:
+            while len([e for e in self.envelopes if marker.encode() in e[0]]) < count:
+                remaining = deadline - time.time()
+                if remaining <= 0:
+                    break
+                self.lock.wait(remaining)
+        time.sleep(settle)
+        with self.lock:
+            return [e for e in self.envelopes if marker.encode() in e[0]]
 
     def wait_for(self, marker, timeout=30):
         deadline = time.time() + timeout
@@ -84,6 +113,7 @@ class SmtpHandler(socketserver.StreamRequestHandler):
 
     def handle(self):
         self.reply("220 sink ESMTP")
+        recipients = []
         while True:
             line = self.rfile.readline()
             if not line:
@@ -91,7 +121,13 @@ class SmtpHandler(socketserver.StreamRequestHandler):
             cmd = line.decode(errors="replace").strip().upper()
             if cmd.startswith("EHLO"):
                 self.wfile.write(b"250-sink\r\n250-8BITMIME\r\n250 SIZE 52428800\r\n")
-            elif cmd.startswith("HELO") or cmd.startswith("MAIL") or cmd.startswith("RCPT") or cmd.startswith("RSET") or cmd.startswith("NOOP"):
+            elif cmd.startswith("MAIL") or cmd.startswith("RSET"):
+                recipients = []
+                self.reply("250 OK")
+            elif cmd.startswith("RCPT"):
+                recipients.append(line.decode(errors="replace").split(":", 1)[1].strip().split(" ")[0].strip("<>").lower())
+                self.reply("250 OK")
+            elif cmd.startswith("HELO") or cmd.startswith("NOOP"):
                 self.reply("250 OK")
             elif cmd == "DATA":
                 self.reply("354 go")
@@ -103,7 +139,8 @@ class SmtpHandler(socketserver.StreamRequestHandler):
                     if chunk.startswith(b".."):
                         chunk = chunk[1:]
                     data += chunk
-                SINK.add(bytes(data))
+                SINK.add(bytes(data), recipients)
+                recipients = []
                 self.reply("250 queued")
             elif cmd == "QUIT":
                 self.reply("221 bye")
@@ -168,15 +205,24 @@ def configure_postfix(work):
         open("/etc/postfix/main.cf", "w").close()  # installation « sans configuration » : valeurs par défaut
     for key, value in settings.items():
         run(["postconf", "-e", "%s=%s" % (key, value)])
+    # Envoi séparé : écoute locale de réinjection, sans milter (lignes documentées dans le guide de la passerelle).
+    run(["postconf", "-M", "%s/inet=%s inet n - n - - smtpd" % (SPLIT_SERVICE, SPLIT_SERVICE)])
+    for option in SPLIT_OPTIONS:
+        run(["postconf", "-P", "%s/inet/%s" % (SPLIT_SERVICE, option)])
     run(["postconf", "-F", "*/*/chroot = n"])
     subprocess.run(["newaliases"], capture_output=True)
     status = subprocess.run(["postfix", "status"], capture_output=True)
     run(["postfix", "reload" if status.returncode == 0 else "start"])
     wait_port(25)
+    wait_port(SPLIT_PORT)
 
 
-def http(method, url, headers=None):
-    req = urllib.request.Request(url, method=method, headers=headers or {})
+def http(method, url, headers=None, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    headers = dict(headers or {})
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, method=method, headers=headers, data=data)
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.loads(resp.read().decode() or "null")
 
@@ -187,6 +233,11 @@ def publish(work, server_dll):
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_port(SERVER_PORT)
+        # Signature propre aux messages internes pour Alice (envoi séparé) ; vers l'extérieur, rien ne change.
+        http("PUT", "http://127.0.0.1:%d/api/rules/interne-alice" % SERVER_PORT, {"X-SigMgr-Csrf": "1"}, {
+            "id": "interne-alice", "name": "Alice entre collègues", "priority": 0, "enabled": True,
+            "target": {"kind": "User", "value": "alice.martin@exemple.fr"}, "exclusions": [],
+            "action": "ApplyTemplate", "templateId": "boite-partagee", "lock": "Enforced", "messages": "Internal"})
         summary = http("POST", "http://127.0.0.1:%d/api/publish" % SERVER_PORT, {"X-SigMgr-Csrf": "1"})
     finally:
         proc.terminate()
@@ -220,10 +271,11 @@ class Gateway:
     def import_package(self, package):
         return run(["dotnet", self.dll, "import", "--package", package] + self.args()).stdout.strip()
 
-    def start(self):
+    def start(self, split_port=SPLIT_PORT):
         offset = os.path.getsize(self.log) if os.path.exists(self.log) else 0
         self.proc = subprocess.Popen(["dotnet", self.dll, "run", "--listen", "127.0.0.1:%d" % MILTER_PORT,
-                                      "--submission-token-file", os.path.join(self.store, "submission.token")] + self.args(),
+                                      "--submission-token-file", os.path.join(self.store, "submission.token"),
+                                      "--split-reinject-port", str(split_port)] + self.args(),
                                      stdout=open(self.log, "a"), stderr=subprocess.STDOUT)
         # Prêt = la passerelle elle-même a annoncé son écoute (et non un autre processus sur le port).
         deadline = time.time() + 30
@@ -398,6 +450,60 @@ def scenarios(gateway, sink_timeout=30):
     check("tampon forgé ignoré, signature imposée", "Alice Martin" in text and len(stamps) == 1 and "mac=0000" not in stamps[0])
 
 
+def send_many(raw, sender, recipients):
+    with smtplib.SMTP("127.0.0.1", 25, timeout=60) as smtp:
+        smtp.sendmail(sender, recipients, raw.encode("utf-8") if isinstance(raw, str) else raw)
+
+
+def mixed_message(case):
+    token_header = "X-SigMgr-Token: %s\r\n" % TOKEN if TOKEN else ""
+    return ("%sFrom: %s\r\nTo: Emma Petit <emma.petit@exemple.fr>, Client <client@externe.example>\r\nCc: chloe.dubois@exemple.fr\r\n"
+            "Subject: Test %s\r\nMessage-ID: <%s-%d@exemple.fr>\r\nX-Test-Case: %s\r\nMIME-Version: 1.0\r\n"
+            "Content-Type: text/html; charset=utf-8\r\n\r\n<p>Bonjour à tous</p>\r\n" % (token_header, ALICE, case, case, random.randint(0, 10**9), case))
+
+
+MIXED = ["emma.petit@exemple.fr", "client@externe.example", "chloe.dubois@exemple.fr"]
+
+
+def split_delivery(gateway):
+    print("Envoi séparé (collègues et extérieurs dans le même message) :")
+    send_many(mixed_message("split"), "alice.martin@exemple.fr", MIXED)
+    received = SINK.wait_all("X-Test-Case: split\r", 2)
+    delivered = sorted(r for _, rcpts in received for r in rcpts)
+    check("chaque destinataire reçoit le message une seule fois", delivered == sorted(MIXED), str([rcpts for _, rcpts in received]))
+    inside = [raw for raw, rcpts in received if set(rcpts) == {"emma.petit@exemple.fr", "chloe.dubois@exemple.fr"}]
+    outside = [raw for raw, rcpts in received if rcpts == ["client@externe.example"]]
+    check("deux copies : collègues d'un côté, destinataire extérieur de l'autre", len(received) == 2 and len(inside) == 1 and len(outside) == 1)
+    if inside and outside:
+        msg_in, html_in, _ = parts(inside[0])
+        msg_out, html_out, _ = parts(outside[0])
+        check("collègues : signature des messages internes", INTERNAL_MARK in html_in and EXTERNAL_MARK not in html_in)
+        check("extérieur : signature vers l'extérieur", EXTERNAL_MARK in html_out and INTERNAL_MARK not in html_out)
+        same = all(msg_in.get(h) == msg_out.get(h) for h in ("To", "Cc", "Message-ID", "Subject"))
+        check("« À », « Cc », objet et Message-ID identiques dans les deux copies", same and "client@externe.example" in msg_in.get("To", ""))
+        check("copie extérieure marquée anti-boucle", msg_out.get("X-SigMgr-Split") == gateway.installation and msg_in.get("X-SigMgr-Split") is None)
+        check("DKIM valide sur les deux copies", dkim_valid(inside[0]) and dkim_valid(outside[0]))
+        check("jeton de soumission retiré des deux copies", b"X-SigMgr-Token" not in inside[0] and b"X-SigMgr-Token" not in outside[0])
+    with open(gateway.log, encoding="utf-8") as f:
+        check("envoi séparé journalisé sans adresse", any('"outcome":"SplitInserted"' in l and "@" not in l for l in f))
+
+    print("Réinjection impossible (écoute fermée) : rien n'est perdu :")
+    gateway.stop()
+    gateway.start(split_port=SPLIT_PORT + 73)  # port fermé
+    try:
+        send_many(mixed_message("splitfail"), "alice.martin@exemple.fr", MIXED)
+        received = SINK.wait_all("X-Test-Case: splitfail\r", 1)
+        check("un seul message, remis à tous les destinataires", len(received) == 1 and sorted(received[0][1]) == sorted(MIXED), str([r for _, r in received]))
+        if received:
+            _, html, _ = parts(received[0][0])
+            check("signature vers l'extérieur pour tous", EXTERNAL_MARK in html and INTERNAL_MARK not in html)
+        with open(gateway.log, encoding="utf-8") as f:
+            check("repli journalisé", any("envoi non séparé" in l for l in f))
+    finally:
+        gateway.stop()
+        gateway.start()
+
+
 def fail_open(gateway):
     print("Panne de la passerelle (arrêtée) :")
     gateway.stop()
@@ -491,6 +597,7 @@ def main():
     configure_postfix(args.work)
     try:
         scenarios(gateway)
+        split_delivery(gateway)
         fail_open(gateway)
         stats = performance(gateway)
     finally:

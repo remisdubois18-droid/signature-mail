@@ -47,6 +47,13 @@ case "${SIGMGR_HANDWRITTEN:-replace}" in
   replace|keep) ARGS+=(--handwritten "${SIGMGR_HANDWRITTEN:-replace}") ;;
   *) fail "SIGMGR_HANDWRITTEN : replace ou keep" ;;
 esac
+# Envoi séparé (défaut : oui) : un message adressé à des collègues et à des personnes extérieures est remis en deux
+# copies, chacune avec sa signature ; la copie extérieure repasse par l'écoute locale sans milter (configure-postfix.sh).
+case "${SIGMGR_SPLIT_ENABLED:-yes}" in
+  yes) ARGS+=(--split-reinject-port "${SIGMGR_SPLIT_REINJECT_PORT:-10026}") ;;
+  no) log info "envoi séparé désactivé : un message mélangeant collègues et extérieurs reçoit la signature vers l'extérieur" ;;
+  *) fail "SIGMGR_SPLIT_ENABLED : yes ou no" ;;
+esac
 
 supervise() {
   while true; do

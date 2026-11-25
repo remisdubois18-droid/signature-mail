@@ -23,6 +23,8 @@ namespace SigMgr.Gateway.Host;
 ///                       [--secret-file FICHIER] [--submission-token-file FICHIER] [--internal-domains a.fr,b.fr]
 ///                       [--budget-ms 2000] [--dkim off] [--smtp-line-length-limit 998]
 ///                       [--asset-base-url https://www.exemple.fr/signatures/] [--handwritten replace|keep]
+///                       [--split-reinject-port 10026] [--split-reinject-host 127.0.0.1] [--split-enabled true|false]
+///                       [--split-timeout-ms 4000]
 /// SigMgr.Gateway import --store DIR --package DIR --trusted-key FICHIER --installation ID
 /// SigMgr.Gateway token  --store DIR [--file FICHIER]                    (affiche le jeton de soumission, le crée au besoin)
 /// SigMgr.Gateway dkim-keygen   --store DIR --domain exemple.fr [--selector S] [--bits 2048] [--rotate] [--if-missing]
@@ -31,6 +33,8 @@ namespace SigMgr.Gateway.Host;
 /// </code>
 /// La signature DKIM est active dès qu'une clé existe pour le domaine de l'expéditeur (désactivable : --dkim off) ;
 /// les clés sont rechargées à chaud. Avec --submission-token-file, tout message sans jeton valide est refusé (T-33).
+/// Avec --split-reinject-port (écoute Postfix locale sans milter), un message adressé à la fois à des collègues et à des
+/// personnes extérieures, dont l'expéditeur a une signature propre aux messages internes, est séparé en deux envois.
 /// </summary>
 public static class Program
 {
@@ -107,12 +111,24 @@ public static class Program
             throw new ArgumentException("--handwritten : replace (remplacer une signature tapée à la main) ou keep (la laisser)");
         }
 
-        var applierOptions = new SignatureApplierOptions { InternalDomains = internalDomains, SubmissionToken = token, ReplaceHandwritten = handwritten == "replace" };
+        SmtpReinjector? reinjector = SplitReinjector(options);
+        var applierOptions = new SignatureApplierOptions
+        {
+            InternalDomains = internalDomains,
+            SubmissionToken = token,
+            ReplaceHandwritten = handwritten == "replace",
+            SplitMixedRecipients = reinjector is not null,
+            SplitGuard = Required(options, "installation"),
+        };
         var processor = new PolicyMessageProcessor(() => provider.Current, new ProcessedStamp(secret), applierOptions, dkim is null ? null : () => dkim.Current);
         var milterOptions = new MilterOptions
         {
             ProcessingBudget = TimeSpan.FromMilliseconds(int.Parse(options.GetValueOrDefault("budget-ms") ?? "2000", CultureInfo.InvariantCulture)),
+            Reinjector = reinjector,
         };
+        Log(reinjector is null
+            ? new GatewayEvent("info", "split", "Off", 0, null, null, "envoi séparé désactivé : un message mélangeant collègues et extérieurs reçoit la signature vers l'extérieur")
+            : new GatewayEvent("info", "split", "On", 0, null, null, "envoi séparé actif : copie extérieure réinjectée sur " + reinjector.Endpoint));
 
         await using var server = new MilterServer(ParseEndpoint(options.GetValueOrDefault("listen") ?? "127.0.0.1:8892"), processor, milterOptions, Log);
         server.Start();
@@ -281,6 +297,44 @@ public static class Program
 
     private static string Required(Dictionary<string, string> options, string name) =>
         options.TryGetValue(name, out string? value) ? value : throw new ArgumentException("Option obligatoire manquante : --" + name);
+
+    /// <summary>
+    /// Envoi séparé (destinataires internes et extérieurs) : actif dès qu'un port de réinjection est donné, sauf
+    /// --split-enabled false ; la réinjection se fait uniquement sur une écoute locale.
+    /// </summary>
+    internal static SmtpReinjector? SplitReinjector(Dictionary<string, string> options)
+    {
+        string? portText = options.GetValueOrDefault("split-reinject-port");
+        string enabled = (options.GetValueOrDefault("split-enabled") ?? "true").Trim().ToLowerInvariant();
+        if (enabled is not ("true" or "false" or "yes" or "no" or "on" or "off"))
+        {
+            throw new ArgumentException("--split-enabled : true ou false");
+        }
+
+        if (string.IsNullOrWhiteSpace(portText) || enabled is "false" or "no" or "off")
+        {
+            return null;
+        }
+
+        if (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out int port) || port is < 1 or > 65535)
+        {
+            throw new ArgumentException("--split-reinject-port : port invalide (" + portText + ")");
+        }
+
+        string host = (options.GetValueOrDefault("split-reinject-host") ?? "127.0.0.1").Trim();
+        if (!IPAddress.TryParse(host, out IPAddress? address) || !IPAddress.IsLoopback(address))
+        {
+            throw new ArgumentException("--split-reinject-host : adresse locale attendue (127.0.0.1 ou ::1), pas « " + host + " »");
+        }
+
+        int timeoutMs = int.Parse(options.GetValueOrDefault("split-timeout-ms") ?? "4000", CultureInfo.InvariantCulture);
+        if (timeoutMs is < 100 or > 30000)
+        {
+            throw new ArgumentException("--split-timeout-ms : entre 100 et 30000");
+        }
+
+        return new SmtpReinjector(host, port, TimeSpan.FromMilliseconds(timeoutMs));
+    }
 
     private static int Usage()
     {
