@@ -35,6 +35,12 @@ public sealed class PublicationInput
 
     /// <summary>Contenu d'une image envoyée depuis le PC (<c>asset:</c>), ou <c>null</c> si elle n'existe pas.</summary>
     public Func<string, byte[]?>? AssetLoader { get; init; }
+
+    /// <summary>
+    /// Domaines de l'organisation (un message dont tous les destinataires y sont est « interne ») ; <c>null</c> : ceux
+    /// des adresses des personnes actives de <see cref="Directory"/>.
+    /// </summary>
+    public IReadOnlyList<string>? InternalDomains { get; init; }
 }
 
 /// <summary>Signature rendue, dédupliquée : plusieurs personnes au rendu identique partagent la même variante.</summary>
@@ -116,6 +122,28 @@ public sealed record PublishedAssignment(
     [JsonPropertyName("alternatives")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Alternatives { get; init; }
+
+    /// <summary>
+    /// Ce que reçoit l'adresse quand tous les destinataires sont dans les domaines de l'organisation
+    /// (<c>internalDomains</c> du fichier) ; absent : comme pour les autres messages (affectation de base).
+    /// </summary>
+    [JsonPropertyName("internal")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PublishedInternalAssignment? Internal { get; init; }
+}
+
+/// <summary>Affectation des messages internes d'une adresse (même format que l'affectation de base).</summary>
+public sealed record PublishedInternalAssignment(
+    [property: JsonPropertyName("ruleId")] string RuleId,
+    [property: JsonPropertyName("action")] RuleAction Action,
+    [property: JsonPropertyName("lock")] LockLevel Lock,
+    [property: JsonPropertyName("templateId")] string? TemplateId,
+    [property: JsonPropertyName("variantId")] string? VariantId)
+{
+    /// <summary>Changements programmés des messages internes (dates, jours de la semaine) ; absent : aucun.</summary>
+    [JsonPropertyName("periods")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PublishedPeriod>? Periods { get; init; }
 }
 
 /// <summary>Affectation valable sur une période (signature temporaire, ou certains jours de la semaine).</summary>
@@ -224,6 +252,18 @@ public sealed class PublicationResult
     /// console. Le paquet signé n'en garde que la traduction (action, modèle, variante).
     /// </summary>
     public IReadOnlyDictionary<string, RuleDecision> Decisions { get; init; } = new Dictionary<string, RuleDecision>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Décision par adresse pour les messages internes (tous les destinataires dans l'organisation), au jour de la
+    /// compilation : pour la console. Identique à <see cref="Decisions"/> sans règle réservée à certains messages.
+    /// </summary>
+    public IReadOnlyDictionary<string, RuleDecision> InternalDecisions { get; init; } = new Dictionary<string, RuleDecision>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Domaines de l'organisation écrits dans le paquet (triés, en minuscules) ; <c>null</c> si aucune règle envoyée
+    /// n'est réservée aux messages internes ou vers l'extérieur (format des paquets antérieurs inchangé).
+    /// </summary>
+    public IReadOnlyList<string>? InternalDomains { get; init; }
 
     /// <summary>Variante de base (jour de la publication) d'une adresse.</summary>
     public PublishedVariant? VariantFor(string address)
@@ -344,7 +384,8 @@ public static class PublicationCompiler
         }
 
         List<SignatureRule> choosable = [.. input.Rules
-            .Where(r => SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.Action == RuleAction.ApplyTemplate && !string.IsNullOrEmpty(r.TemplateId) && !(r.ValidUntil is { } end && end < today))
+            .Where(r => SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.Action == RuleAction.ApplyTemplate && !string.IsNullOrEmpty(r.TemplateId) && !(r.ValidUntil is { } end && end < today)
+                && r.AppliesTo(MessageKind.External))
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id, StringComparer.Ordinal)];
         var alternativesByPerson = new Dictionary<string, IReadOnlyList<string>?>(StringComparer.Ordinal);
@@ -413,44 +454,66 @@ public static class PublicationCompiler
         bool weekdays = input.Rules.Any(r => SignatureRule.IsLive(r) && r.HasDays);
         List<DateOnly> starts = [today, .. RulesEngine.ChangeDates(input.Rules, today)];
 
+        // Messages internes (tous les destinataires dans l'organisation) : compilés à part seulement si une règle envoyée
+        // est réservée à certains messages ; sinon le paquet reste identique à celui d'avant.
+        bool byMessages = input.Rules.Any(r => SignatureRule.IsLive(r) && r.Messages is not null);
+        CompiledAssignments? compiledInternal = byMessages
+            ? RulesEngine.Compile(input.Rules, input.Directory.Select(d => d.Person), templateIds, today, MessageKind.Internal)
+            : null;
+
         // Deux jours où les mêmes règles s'appliquent donnent les mêmes affectations : une seule compilation par ensemble.
-        string ActiveSet(DateOnly date) => string.Join(",", input.Rules.Select((r, index) => SignatureRule.IsLive(r) && r.IsActiveOn(date) ? index : -1).Where(index => index >= 0));
+        string ActiveSet(DateOnly date, MessageKind kind) =>
+            (kind == MessageKind.Internal ? "i:" : "e:")
+            + string.Join(",", input.Rules.Select((r, index) => SignatureRule.IsLive(r) && r.IsActiveOn(date) && r.AppliesTo(kind) ? index : -1).Where(index => index >= 0));
         var byActiveSet = new Dictionary<string, Dictionary<string, AddressAssignment>>(StringComparer.Ordinal)
         {
-            [ActiveSet(today)] = compiled.Assignments.ToDictionary(a => a.Address, StringComparer.Ordinal),
+            [ActiveSet(today, MessageKind.External)] = compiled.Assignments.ToDictionary(a => a.Address, StringComparer.Ordinal),
         };
-        Dictionary<string, AddressAssignment> At(DateOnly date)
+        if (compiledInternal is not null)
         {
-            string key = ActiveSet(date);
+            byActiveSet[ActiveSet(today, MessageKind.Internal)] = compiledInternal.Assignments.ToDictionary(a => a.Address, StringComparer.Ordinal);
+        }
+
+        Dictionary<string, AddressAssignment> At(DateOnly date, MessageKind kind)
+        {
+            string key = ActiveSet(date, kind);
             if (!byActiveSet.TryGetValue(key, out Dictionary<string, AddressAssignment>? byAddress))
             {
-                byAddress = RulesEngine.Compile(input.Rules, input.Directory.Select(e => e.Person), templateIds, date).Assignments.ToDictionary(a => a.Address, StringComparer.Ordinal);
+                byAddress = RulesEngine.Compile(input.Rules, input.Directory.Select(e => e.Person), templateIds, date, kind).Assignments.ToDictionary(a => a.Address, StringComparer.Ordinal);
                 byActiveSet[key] = byAddress;
             }
 
             return byAddress;
         }
 
-        var segments = new List<(DateOnly Start, List<(DayOfWeek Day, Dictionary<string, AddressAssignment> ByAddress)> Days)>();
-        for (int i = 0; i < starts.Count; i++)
+        List<(DateOnly Start, List<(DayOfWeek Day, Dictionary<string, AddressAssignment> ByAddress)> Days)> Segments(MessageKind kind)
         {
-            DateOnly start = starts[i];
-            int length = !weekdays ? 1 : i + 1 < starts.Count ? Math.Min(7, starts[i + 1].DayNumber - start.DayNumber) : 7;
-            segments.Add((start, [.. Enumerable.Range(0, length).Select(d => (start.AddDays(d).DayOfWeek, At(start.AddDays(d))))]));
+            var list = new List<(DateOnly Start, List<(DayOfWeek Day, Dictionary<string, AddressAssignment> ByAddress)> Days)>();
+            for (int i = 0; i < starts.Count; i++)
+            {
+                DateOnly start = starts[i];
+                int length = !weekdays ? 1 : i + 1 < starts.Count ? Math.Min(7, starts[i + 1].DayNumber - start.DayNumber) : 7;
+                list.Add((start, [.. Enumerable.Range(0, length).Select(d => (start.AddDays(d).DayOfWeek, At(start.AddDays(d), kind)))]));
+            }
+
+            return list;
         }
 
+        var segments = Segments(MessageKind.External);
+        var internalSegments = compiledInternal is null ? null : Segments(MessageKind.Internal);
         var scheduled = new SortedSet<DateOnly>();
-        foreach (AddressAssignment assignment in compiled.Assignments)
+
+        // Différences avec la base, tranche par tranche ; les jours de la semaine qui reçoivent la même chose sont regroupés.
+        List<PublishedPeriod> Periods(string address, RuleDecision decision, List<(DateOnly Start, List<(DayOfWeek Day, Dictionary<string, AddressAssignment> ByAddress)> Days)> tranches)
         {
-            RuleDecision decision = assignment.Decision;
             var periods = new List<PublishedPeriod>();
-            for (int i = 0; i < segments.Count; i++)
+            for (int i = 0; i < tranches.Count; i++)
             {
                 // Jours de la tranche qui reçoivent la même chose, dans l'ordre du premier jour (lundi d'abord).
                 var groups = new List<(RuleDecision Decision, string PersonId, List<DayOfWeek> Days)>();
-                foreach ((DayOfWeek day, Dictionary<string, AddressAssignment> byAddress) in segments[i].Days)
+                foreach ((DayOfWeek day, Dictionary<string, AddressAssignment> byAddress) in tranches[i].Days)
                 {
-                    if (!byAddress.TryGetValue(assignment.Address, out AddressAssignment? later))
+                    if (!byAddress.TryGetValue(address, out AddressAssignment? later))
                     {
                         continue;
                     }
@@ -466,7 +529,7 @@ public static class PublicationCompiler
                     }
                 }
 
-                DateTimeOffset? until = i + 1 < segments.Count ? LocalMidnight(segments[i + 1].Start, zone) : null;
+                DateTimeOffset? until = i + 1 < tranches.Count ? LocalMidnight(tranches[i + 1].Start, zone) : null;
                 foreach ((RuleDecision laterDecision, string personId, List<DayOfWeek> days) in groups.OrderBy(g => g.Days.Min(SignatureRule.IsoDay)))
                 {
                     if (laterDecision == decision)
@@ -475,25 +538,33 @@ public static class PublicationCompiler
                     }
 
                     string? laterVariant = Variant(personId, laterDecision);
-                    periods.Add(new PublishedPeriod(LocalMidnight(segments[i].Start, zone), until, laterDecision.RuleId, PackageAction(laterDecision, laterVariant),
+                    periods.Add(new PublishedPeriod(LocalMidnight(tranches[i].Start, zone), until, laterDecision.RuleId, PackageAction(laterDecision, laterVariant),
                         laterDecision.Lock, PackageTemplate(laterDecision, laterVariant), laterVariant)
                     {
-                        Days = days.Count == segments[i].Days.Count ? null : [.. days.Select(SignatureRule.IsoDay).Order()],
+                        Days = days.Count == tranches[i].Days.Count ? null : [.. days.Select(SignatureRule.IsoDay).Order()],
                     });
                     if (i > 0)
                     {
-                        scheduled.Add(segments[i].Start);
+                        scheduled.Add(tranches[i].Start);
                     }
 
-                    if (i + 1 < segments.Count)
+                    if (i + 1 < tranches.Count)
                     {
-                        scheduled.Add(segments[i + 1].Start);
+                        scheduled.Add(tranches[i + 1].Start);
                     }
                 }
             }
 
+            return periods;
+        }
+
+        Dictionary<string, AddressAssignment>? internalByAddress = compiledInternal?.Assignments.ToDictionary(a => a.Address, StringComparer.Ordinal);
+        foreach (AddressAssignment assignment in compiled.Assignments)
+        {
+            RuleDecision decision = assignment.Decision;
+            List<PublishedPeriod> periods = Periods(assignment.Address, decision, segments);
             string? variant = Variant(assignment.PersonId, decision);
-            assignments.Add(new PublishedAssignment(
+            var published = new PublishedAssignment(
                 assignment.Address,
                 assignment.PersonId,
                 decision.RuleId,
@@ -504,7 +575,26 @@ public static class PublicationCompiler
             {
                 Periods = periods.Count > 0 ? periods : null,
                 Alternatives = Alternatives(assignment.PersonId, decision, variant),
-            });
+            };
+
+            // Messages internes : gardés seulement s'ils reçoivent autre chose que la base (signature ou calendrier).
+            if (internalByAddress is not null && internalSegments is not null && internalByAddress.TryGetValue(assignment.Address, out AddressAssignment? inside))
+            {
+                RuleDecision internalDecision = inside.Decision;
+                List<PublishedPeriod> internalPeriods = Periods(assignment.Address, internalDecision, internalSegments);
+                string? internalVariant = Variant(inside.PersonId, internalDecision);
+                var internalAssignment = new PublishedInternalAssignment(internalDecision.RuleId, PackageAction(internalDecision, internalVariant), internalDecision.Lock,
+                    PackageTemplate(internalDecision, internalVariant), internalVariant)
+                {
+                    Periods = internalPeriods.Count > 0 ? internalPeriods : null,
+                };
+                if (!PublicationComparer.SameInternal(published, internalAssignment))
+                {
+                    published = published with { Internal = internalAssignment };
+                }
+            }
+
+            assignments.Add(published);
         }
 
         // Images envoyées depuis le PC : embarquées dans le paquet signé ; une image absente bloque la publication.
@@ -531,6 +621,8 @@ public static class PublicationCompiler
             assets)
         {
             Decisions = compiled.Assignments.ToDictionary(a => a.Address, a => a.Decision, StringComparer.OrdinalIgnoreCase),
+            InternalDecisions = (compiledInternal ?? compiled).Assignments.ToDictionary(a => a.Address, a => a.Decision, StringComparer.OrdinalIgnoreCase),
+            InternalDomains = byMessages ? OrganizationDomains(input) : null,
         };
     }
 
@@ -544,6 +636,26 @@ public static class PublicationCompiler
         : decision.Action == RuleAction.ApplyTemplate ? decision.TemplateId
         : decision.Additions.Count > 0 ? decision.Additions[0].TemplateId : null;
 
+    /// <summary>
+    /// Domaines de l'organisation, en minuscules et triés : ceux donnés, sinon ceux des adresses (principales et alias)
+    /// des personnes actives de l'annuaire.
+    /// </summary>
+    public static IReadOnlyList<string> OrganizationDomains(PublicationInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        IEnumerable<string> domains = input.InternalDomains
+            ?? input.Directory.Where(e => e.Person.Enabled).SelectMany(e => e.Person.Aliases.Prepend(e.Person.PrimaryAddress)).Select(DomainOf).OfType<string>();
+        return [.. domains.Select(d => d.Trim().ToLowerInvariant()).Where(d => d.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Domaine d'une adresse (après le dernier « @ »), en minuscules ; <c>null</c> si l'adresse n'en a pas.</summary>
+    public static string? DomainOf(string? address)
+    {
+        string value = (address ?? string.Empty).Trim().Trim('<', '>');
+        int at = value.LastIndexOf('@');
+        return at > 0 && at < value.Length - 1 ? value[(at + 1)..].ToLowerInvariant() : null;
+    }
+
     private static DateTimeOffset LocalMidnight(DateOnly date, TimeZoneInfo zone)
     {
         DateTime local = date.ToDateTime(TimeOnly.MinValue);
@@ -556,7 +668,9 @@ public static class PublicationCompiler
         ArgumentNullException.ThrowIfNull(result);
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
-            [AssignmentsFile] = JsonSerializer.SerializeToUtf8Bytes(new { version = result.Version, assignments = result.Assignments }, PackageJson),
+            [AssignmentsFile] = result.InternalDomains is { } domains
+                ? JsonSerializer.SerializeToUtf8Bytes(new { version = result.Version, internalDomains = domains, assignments = result.Assignments }, PackageJson)
+                : JsonSerializer.SerializeToUtf8Bytes(new { version = result.Version, assignments = result.Assignments }, PackageJson),
             [VariantsFile] = JsonSerializer.SerializeToUtf8Bytes(new { version = result.Version, variants = result.Variants }, PackageJson),
         };
         foreach ((string name, byte[] content) in result.Assets)

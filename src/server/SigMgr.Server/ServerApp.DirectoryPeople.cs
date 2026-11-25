@@ -28,7 +28,14 @@ public sealed record ExplainedRule(string Id, string Name, int Position, string 
     /// <summary>Jours de la semaine (« Monday »…) ; absent : tous les jours.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<DayOfWeek>? Days { get; init; }
+
+    /// <summary>Messages auxquels l'affectation est réservée (« Internal », « External ») ; absent : tous les messages.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public MessageScope? Messages { get; init; }
 }
+
+/// <summary>Signature des messages internes d'une personne, quand elle diffère de celle des autres messages.</summary>
+public sealed record InternalSignature(string Signature, string? TemplateId, string RuleId, string RuleName);
 
 /// <summary>Pourquoi une personne reçoit cette signature : affectation retenue, prioritaires écartées, moins prioritaires sans effet.</summary>
 public sealed record SignatureExplanation(
@@ -43,6 +50,10 @@ public sealed record SignatureExplanation(
 
     /// <summary>Bannières qui la viseraient mais dont une exception l'exclut.</summary>
     public IReadOnlyList<ExplainedRule> AdditionsExcludedBy { get; init; } = [];
+
+    /// <summary>Messages internes (tous les destinataires dans l'organisation) : seulement s'ils reçoivent autre chose.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public InternalSignature? Internal { get; init; }
 }
 
 /// <summary>Une adresse de la personne : prévu aujourd'hui, dernière version publiée, et ce qui changera à la prochaine publication.</summary>
@@ -156,6 +167,7 @@ public static partial class ServerApp
                 Directory = full.Directory.Where(e => e.Person.Id.Equals(record.Id, StringComparison.Ordinal)).ToList(),
                 Today = full.Today,
                 TimeZone = full.TimeZone,
+                InternalDomains = full.InternalDomains,
                 AssetLoader = full.AssetLoader,
             });
         }
@@ -276,6 +288,7 @@ public static partial class ServerApp
                 rule.Action == RuleAction.ApplyTemplate ? rule.TemplateId : null, rule.Action == RuleAction.ApplyTemplate ? templateName : null, rule.ValidFrom, rule.ValidUntil)
             {
                 Days = rule.HasDays ? [.. rule.Days!] : null,
+                Messages = rule.Messages,
             };
         }
 
@@ -294,7 +307,27 @@ public static partial class ServerApp
             Additions = [.. additions.Where(s => s.Status == RuleTraceStatus.Applied).Select(Describe)],
             AdditionsNotInPeriod = [.. additions.Where(s => s.Status == RuleTraceStatus.OutsidePeriod && s.Targets && s.MatchedExclusion is null).Select(Describe)],
             AdditionsExcludedBy = [.. additions.Where(s => s.Status == RuleTraceStatus.Excluded).Select(Describe)],
+            Internal = InternalSignatureOf(rules, record.ToEntry().Person, on, templates),
         };
+    }
+
+    /// <summary>Signature des messages internes d'une personne, ou <c>null</c> si elle reçoit la même chose que pour les autres messages.</summary>
+    private static InternalSignature? InternalSignatureOf(List<SignatureRule> rules, DirectoryPerson person, DateOnly on, Dictionary<string, SignatureTemplate> templates)
+    {
+        if (!rules.Any(r => SignatureRule.IsLive(r) && r.Messages is not null))
+        {
+            return null;
+        }
+
+        RuleDecision? inside = RulesEngine.Evaluate(rules, person, on, MessageKind.Internal);
+        if (inside is null || SameReceived(inside, RulesEngine.Evaluate(rules, person, on, MessageKind.External)))
+        {
+            return null;
+        }
+
+        SignatureRule? rule = rules.FirstOrDefault(r => r.Id == inside.RuleId);
+        return new InternalSignature(TemplateLabel(inside.Action, inside.TemplateId, templates), inside.Action == RuleAction.ApplyTemplate ? inside.TemplateId : null,
+            inside.RuleId, rule is null ? inside.RuleId : RuleName(rule));
     }
 
     private static string Label(SignatureTemplate template) => string.IsNullOrWhiteSpace(template.Name) ? template.Id : template.Name;

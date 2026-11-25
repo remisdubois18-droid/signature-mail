@@ -121,6 +121,7 @@ public sealed partial class WorkspaceStore
             Directory = current.Directory,
             Today = current.Today,
             TimeZone = current.TimeZone,
+            InternalDomains = current.InternalDomains,
             AssetLoader = name => GetAsset(name) ?? FallbackAsset(fallbackAssets, name),
         });
     }

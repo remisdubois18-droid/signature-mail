@@ -71,6 +71,8 @@ public static partial class ServerApp
                     Population = coverage.Applied.Count + coverage.Shadowed.Count + coverage.Excluded.Count + disabled,
                     // Personnes pour qui ce choix est à égalité avec un autre qui donne une autre signature (« À décider »).
                     Tied = coverage.Tied.Count,
+                    // Sorte de messages pour laquelle l'affectation est regardée (la sienne).
+                    Messages = MessagesName(coverage.Messages),
                 };
             }));
         });
@@ -94,22 +96,29 @@ public static partial class ServerApp
             var old = DraftEvaluation.Of(request.Before!);
             var now = DraftEvaluation.Of(request.After!);
             List<DateOnly> dates = CheckDates(request.Before!.Concat(request.After!), today);
+            // Messages internes comparés aussi dès qu'une affectation leur est réservée (avant ou après).
+            List<MessageKind> kinds = request.Before!.Concat(request.After!).Any(r => r is not null && r.Messages is not null)
+                ? [MessageKind.External, MessageKind.Internal]
+                : [MessageKind.External];
             Dictionary<string, SignatureTemplate> templates = store.GetTemplates();
             var changes = new List<object>();
             int count = 0;
             foreach ((DirectoryRecord record, DirectoryPerson person) in Population(store).Where(p => p.Record.Enabled && !string.IsNullOrWhiteSpace(p.Person.PrimaryAddress))
                 .OrderBy(p => p.Record.DisplayName, StringComparer.CurrentCultureIgnoreCase))
             {
-                (DateOnly Date, SignatureRule? Before, SignatureRule? After)? first = null;
+                (DateOnly Date, SignatureRule? Before, SignatureRule? After, MessageKind Kind)? first = null;
                 int differing = 0;
-                foreach (DateOnly date in dates)
+                foreach (MessageKind kind in kinds)
                 {
-                    SignatureRule? b = old.Decide(person, date).Rule;
-                    SignatureRule? a = now.Decide(person, date).Rule;
-                    if (!string.Equals(DecisionKey(b), DecisionKey(a), StringComparison.Ordinal))
+                    foreach (DateOnly date in dates)
                     {
-                        differing++;
-                        first ??= (date, b, a);
+                        SignatureRule? b = old.Decide(person, date, kind).Rule;
+                        SignatureRule? a = now.Decide(person, date, kind).Rule;
+                        if (!string.Equals(DecisionKey(b), DecisionKey(a), StringComparison.Ordinal))
+                        {
+                            differing++;
+                            first ??= (date, b, a, kind);
+                        }
                     }
                 }
 
@@ -130,6 +139,8 @@ public static partial class ServerApp
                         Before = Decision(change.Before, templates),
                         After = Decision(change.After, templates),
                         OtherDates = differing - 1,
+                        // Sorte de messages du premier changement trouvé (vers l'extérieur d'abord).
+                        Messages = MessagesName(change.Kind),
                     });
                 }
             }
@@ -171,7 +182,8 @@ public static partial class ServerApp
                 .Where(p => !string.IsNullOrWhiteSpace(p.Person.PrimaryAddress) && RulesExplainer.Targets(target, p.Person))
                 .OrderBy(p => p.Record.DisplayName, StringComparer.CurrentCultureIgnoreCase)];
             var enabled = population.Where(p => p.Record.Enabled).ToList();
-            var cells = enabled.Select(p => dates.Select(d => draft.Decide(p.Person, d)).ToList()).ToList();
+            // Chaque affectation est regardée pour sa sorte de messages (internes si elle leur est réservée).
+            var cells = enabled.Select(p => dates.Select(d => draft.Decide(p.Person, d, target.OwnKind)).ToList()).ToList();
 
             return Results.Ok(new
             {
@@ -288,10 +300,10 @@ public static partial class ServerApp
         public static int IndexOf(string internalId) =>
             int.Parse(internalId[(internalId.LastIndexOf('\u0001') + 1)..], CultureInfo.InvariantCulture);
 
-        /// <summary>Affectation qui décide pour la personne à cette date (index dans le brouillon), ou aucune.</summary>
-        public (int Index, SignatureRule? Rule) Decide(DirectoryPerson person, DateOnly on)
+        /// <summary>Affectation qui décide pour la personne à cette date et pour ces messages (index dans le brouillon), ou aucune.</summary>
+        public (int Index, SignatureRule? Rule) Decide(DirectoryPerson person, DateOnly on, MessageKind kind = MessageKind.External)
         {
-            RuleTraceStep? applied = RulesExplainer.Explain(Ordered, person, on).FirstOrDefault(s => s.Status == RuleTraceStatus.Applied);
+            RuleTraceStep? applied = RulesExplainer.Explain(Ordered, person, on, kind).FirstOrDefault(s => s.Status == RuleTraceStatus.Applied);
             if (applied is null)
             {
                 return (-1, null);

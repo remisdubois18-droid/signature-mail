@@ -19,6 +19,9 @@ public sealed record ReviewSignature(string? TemplateId, string? TemplateName, s
 
     /// <summary>Vrai si la signature du dessus est celle que la personne écrit dans Outlook (complément).</summary>
     public bool Personal { get; init; }
+
+    /// <summary>Signature des messages internes (nom), quand elle diffère de celle des autres messages ; <c>null</c> sinon.</summary>
+    public string? InternalName { get; init; }
 }
 
 /// <summary>Adresse dont la signature change avec la prochaine publication, et pourquoi.</summary>
@@ -255,7 +258,8 @@ public static partial class ServerApp
     }
 
     private static bool Signs(PublishedAssignment assignment) =>
-        assignment.Action == RuleAction.ApplyTemplate || (assignment.Periods ?? []).Any(p => p.Action == RuleAction.ApplyTemplate);
+        assignment.Action == RuleAction.ApplyTemplate || (assignment.Periods ?? []).Any(p => p.Action == RuleAction.ApplyTemplate)
+        || assignment.Internal is { } inside && (inside.Action == RuleAction.ApplyTemplate || (inside.Periods ?? []).Any(p => p.Action == RuleAction.ApplyTemplate));
 
     private static (string Kind, string Detail) Describe(PublishedAssignment old, PublishedAssignment now, Names names)
     {
@@ -317,6 +321,16 @@ public static partial class ServerApp
             }
 
             return ("schedule", banners.Count > 0 ? string.Join(" ", banners) : "Signature temporaire programmée ou modifiée (campagne, période).");
+        }
+
+        // Messages internes (tous les destinataires dans l'organisation) : seule leur signature change.
+        if (!PublicationComparer.SameInternalMessages(old, now))
+        {
+            string was = names.InternalLabel(old);
+            string will = names.InternalLabel(now);
+            return ("internal", string.Equals(was, will, StringComparison.Ordinal)
+                ? "Messages internes : signature « " + will + " » mise à jour (contenu, calendrier ou verrouillage)."
+                : "Messages internes : passe de « " + was + " » à « " + will + " ».");
         }
 
         return ("lock", "Verrouillage modifié (imposée / modifiable).");
@@ -408,7 +422,21 @@ public static partial class ServerApp
             {
                 Additions = [.. additions.Select(Template)],
                 Personal = personal,
+                InternalName = a.Internal is null ? null : InternalLabel(a),
             };
+        }
+
+        /// <summary>Nom de la signature des messages internes d'une adresse (la base si elle n'en a pas de propre).</summary>
+        public string InternalLabel(PublishedAssignment a)
+        {
+            PublishedInternalAssignment inside = PublicationComparer.InternalOf(a);
+            if (inside.Action == RuleAction.NoSignature || inside.VariantId is null)
+            {
+                return "aucune signature";
+            }
+
+            PublishedVariant? variant = variants.GetValueOrDefault(inside.VariantId);
+            return variant?.Name ?? Template(inside.TemplateId);
         }
     }
 }

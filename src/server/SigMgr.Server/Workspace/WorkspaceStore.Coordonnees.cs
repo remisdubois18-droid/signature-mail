@@ -344,6 +344,7 @@ public sealed partial class WorkspaceStore
             Directory = [WithDefaults(string.IsNullOrEmpty(record.Id) ? WithId(record) : record, settings).ToEntry()],
             Today = all.Today,
             TimeZone = all.TimeZone,
+            InternalDomains = all.InternalDomains,
             AssetLoader = all.AssetLoader,
         };
         PublicationResult result;

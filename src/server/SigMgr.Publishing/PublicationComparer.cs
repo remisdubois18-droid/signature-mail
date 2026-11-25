@@ -80,18 +80,63 @@ public static class PublicationComparer
         };
     }
 
-    /// <summary>Vrai si l'adresse reçoit la même chose : même action, verrouillage, variante et calendrier temporaire.</summary>
+    /// <summary>
+    /// Vrai si l'adresse reçoit la même chose : même action, verrouillage, variante et calendrier temporaire, pour les
+    /// messages vers l'extérieur comme pour les messages internes.
+    /// </summary>
     public static bool SameSignature(PublishedAssignment a, PublishedAssignment b)
     {
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(b);
-        if (a.Action != b.Action || a.Lock != b.Lock || !string.Equals(a.VariantId, b.VariantId, StringComparison.Ordinal))
-        {
-            return false;
-        }
+        return SameBase(a, b) && SameInternalMessages(a, b);
+    }
 
-        IReadOnlyList<PublishedPeriod> pa = a.Periods ?? [];
-        IReadOnlyList<PublishedPeriod> pb = b.Periods ?? [];
+    /// <summary>Vrai si l'affectation de base (messages vers l'extérieur) est la même : action, verrouillage, variante, calendrier.</summary>
+    public static bool SameBase(PublishedAssignment a, PublishedAssignment b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        return a.Action == b.Action && a.Lock == b.Lock && string.Equals(a.VariantId, b.VariantId, StringComparison.Ordinal) && SamePeriods(a.Periods, b.Periods);
+    }
+
+    /// <summary>Vrai si les deux adresses reçoivent la même chose pour les messages internes (absent : comme la base).</summary>
+    public static bool SameInternalMessages(PublishedAssignment a, PublishedAssignment b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        PublishedInternalAssignment ia = a.Internal ?? InternalOf(a);
+        PublishedInternalAssignment ib = b.Internal ?? InternalOf(b);
+        return ia.Action == ib.Action && ia.Lock == ib.Lock && string.Equals(ia.VariantId, ib.VariantId, StringComparison.Ordinal) && SamePeriods(ia.Periods, ib.Periods);
+    }
+
+    /// <summary>
+    /// Vrai si l'affectation des messages internes ne change rien à la base (même action, verrouillage, signature et
+    /// calendrier) : elle n'est alors pas écrite dans le paquet.
+    /// </summary>
+    public static bool SameInternal(PublishedAssignment assignment, PublishedInternalAssignment internalAssignment)
+    {
+        ArgumentNullException.ThrowIfNull(assignment);
+        ArgumentNullException.ThrowIfNull(internalAssignment);
+        return assignment.Action == internalAssignment.Action && assignment.Lock == internalAssignment.Lock
+            && string.Equals(assignment.TemplateId, internalAssignment.TemplateId, StringComparison.Ordinal)
+            && string.Equals(assignment.VariantId, internalAssignment.VariantId, StringComparison.Ordinal)
+            && SamePeriods(assignment.Periods, internalAssignment.Periods);
+    }
+
+    /// <summary>Affectation des messages internes d'une adresse : la sienne, ou la base si elle n'en a pas.</summary>
+    public static PublishedInternalAssignment InternalOf(PublishedAssignment assignment)
+    {
+        ArgumentNullException.ThrowIfNull(assignment);
+        return assignment.Internal ?? new PublishedInternalAssignment(assignment.RuleId, assignment.Action, assignment.Lock, assignment.TemplateId, assignment.VariantId)
+        {
+            Periods = assignment.Periods,
+        };
+    }
+
+    private static bool SamePeriods(IReadOnlyList<PublishedPeriod>? a, IReadOnlyList<PublishedPeriod>? b)
+    {
+        IReadOnlyList<PublishedPeriod> pa = a ?? [];
+        IReadOnlyList<PublishedPeriod> pb = b ?? [];
         return pa.Count == pb.Count && pa.Zip(pb).All(p => SamePeriod(p.First, p.Second));
     }
 

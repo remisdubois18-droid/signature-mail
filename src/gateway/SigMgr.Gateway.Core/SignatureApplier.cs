@@ -252,7 +252,10 @@ public sealed class SignatureApplier
             return Skip(ApplyOutcome.SkippedNoSender, "expéditeur absent");
         }
 
-        GatewayAssignment? assignment = policy.Find(sender, options.Clock.GetUtcNow());
+        // Message interne (tous les destinataires dans les domaines publiés avec le paquet) : la signature prévue pour les
+        // messages internes, si l'expéditeur en a une ; sinon (un destinataire extérieur ou inconnu) celle de base.
+        bool internalSignature = policy.IsInternalMessage(envelope.Recipients) && policy.HasInternal(sender);
+        GatewayAssignment? assignment = policy.Find(sender, options.Clock.GetUtcNow(), internalSignature);
         if (assignment is null)
         {
             return Skip(ApplyOutcome.SkippedNoAssignment, "expéditeur non géré");
@@ -268,7 +271,9 @@ public sealed class SignatureApplier
             return Skip(ApplyOutcome.SkippedFillOnly, "signature seulement remplie, non imposée");
         }
 
-        if (options.InternalDomains.Count > 0 && envelope.Recipients.Count > 0 && envelope.Recipients.All(IsInternal))
+        // Domaines internes réglés sur la passerelle (H-006) : signature non imposée entre collègues, sauf si l'organisation
+        // a prévu une signature pour les messages internes (elle est alors appliquée).
+        if (!internalSignature && options.InternalDomains.Count > 0 && envelope.Recipients.Count > 0 && envelope.Recipients.All(IsInternal))
         {
             return Skip(ApplyOutcome.SkippedAllRecipientsInternal, "destinataires tous internes");
         }

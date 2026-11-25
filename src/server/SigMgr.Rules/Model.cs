@@ -58,6 +58,26 @@ public enum RuleLayer
     Addition,
 }
 
+/// <summary>Messages auxquels une règle est réservée (<see cref="SignatureRule.Messages"/>).</summary>
+public enum MessageScope
+{
+    /// <summary>Messages internes : tous les destinataires sont dans les domaines de l'organisation.</summary>
+    Internal,
+
+    /// <summary>Messages vers l'extérieur : au moins un destinataire hors de l'organisation (ou inconnu).</summary>
+    External,
+}
+
+/// <summary>Sorte de message pour laquelle on évalue les règles ; <see cref="External"/> par défaut (affectation de base).</summary>
+public enum MessageKind
+{
+    /// <summary>Au moins un destinataire hors de l'organisation (ou inconnu) : la signature habituelle.</summary>
+    External,
+
+    /// <summary>Tous les destinataires sont dans les domaines de l'organisation.</summary>
+    Internal,
+}
+
 /// <summary>Niveau de verrouillage (ADR-013).</summary>
 public enum LockLevel
 {
@@ -69,17 +89,20 @@ public enum LockLevel
 }
 
 /// <summary>
-/// Règle d'affectation. Pour une personne et un jour, les règles de signature actives ce jour-là (dates et jours de la
-/// semaine) dont une cible concerne la personne sans qu'une exclusion l'écarte sont candidates ; <b>le plus précis
-/// l'emporte</b> (<see cref="RulesEngine.Candidates"/>) :
+/// Règle d'affectation. Pour une personne, un jour et une sorte de message (interne ou vers l'extérieur), les règles de
+/// signature actives ce jour-là (dates et jours de la semaine), valables pour ces messages, dont une cible concerne la
+/// personne sans qu'une exclusion l'écarte sont candidates ; <b>le plus précis l'emporte</b>
+/// (<see cref="RulesEngine.Candidates"/>) :
 /// <list type="number">
 /// <item>« aucune signature » visant la personne ou son groupe passe toujours en premier (compte « sans signature ») ;</item>
+/// <item>une règle réservée à cette sorte de messages (<see cref="Messages"/>) passe avant les règles sans réserve ;</item>
 /// <item>une règle limitée dans le temps (dates ou jours de la semaine) passe avant une règle permanente ;</item>
 /// <item>la personne nommée passe avant son groupe, qui passe avant « tout le personnel » ;</item>
 /// <item>à égalité, une règle battue par une autre (<see cref="WinsOver"/>, choix fait dans « À décider ») perd ;
 /// puis la priorité croissante (<b>1 = la première</b>) et l'identifiant départagent.</item>
 /// </list>
-/// Une règle « Tous » active, permanente et valable tous les jours est obligatoire (règle par défaut).
+/// Une règle « Tous » active, permanente, valable tous les jours et pour tous les messages est obligatoire (règle par
+/// défaut).
 /// </summary>
 public sealed class SignatureRule
 {
@@ -141,6 +164,26 @@ public sealed class SignatureRule
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Collection<string>? WinsOver { get; set; }
+
+    /// <summary>
+    /// Messages auxquels la règle est réservée : internes (tous les destinataires dans l'organisation) ou vers
+    /// l'extérieur ; <c>null</c> : tous les messages. Pour ces messages-là, elle passe avant les règles sans réserve.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MessageScope? Messages { get; set; }
+
+    /// <summary>Sorte de messages pour laquelle on regarde cette règle (« pour qui », bilan) : internes si elle leur est réservée.</summary>
+    [JsonIgnore]
+    public MessageKind OwnKind => Messages == MessageScope.Internal ? MessageKind.Internal : MessageKind.External;
+
+    /// <summary>Vrai si la règle vaut pour cette sorte de messages (sans réserve, ou réservée à celle-ci).</summary>
+    public bool AppliesTo(MessageKind kind) => Messages switch
+    {
+        null => true,
+        MessageScope.Internal => kind == MessageKind.Internal,
+        MessageScope.External => kind == MessageKind.External,
+        _ => false,
+    };
 
     /// <summary>Vrai si la règle a une période (salon, congés, campagne…). Les jours de la semaine n'en font pas partie.</summary>
     public bool IsTemporary => ValidFrom is not null || ValidUntil is not null;
@@ -214,8 +257,11 @@ public sealed record RuleCandidate(SignatureRule Rule, MatchLevel Level, bool Ti
     /// <summary>« Aucune signature » visant la personne ou son groupe : passe toujours en premier.</summary>
     public bool AlwaysWithout => Rule.Action == RuleAction.NoSignature && Level != MatchLevel.Everyone;
 
+    /// <summary>Règle réservée à cette sorte de messages (internes ou vers l'extérieur) : passe avant les règles sans réserve.</summary>
+    public bool Scoped => Rule.Messages is not null;
+
     /// <summary>Rang de la candidate (avant départage) : deux candidates du même rang sont à égalité.</summary>
-    public (int Without, int Permanent, MatchLevel Level) Tier => (AlwaysWithout ? 0 : 1, TimeLimited ? 0 : 1, Level);
+    public (int Without, int Unscoped, int Permanent, MatchLevel Level) Tier => (AlwaysWithout ? 0 : 1, Scoped ? 0 : 1, TimeLimited ? 0 : 1, Level);
 }
 
 /// <summary>
@@ -226,7 +272,11 @@ public sealed record RuleCandidate(SignatureRule Rule, MatchLevel Level, bool Ti
 /// <param name="SecondRuleId">L'autre règle.</param>
 /// <param name="WinnerRuleId">Règle appliquée en attendant une décision.</param>
 /// <param name="PersonIds">Personnes concernées, triées.</param>
-public sealed record RuleConflict(string FirstRuleId, string SecondRuleId, string WinnerRuleId, IReadOnlyList<string> PersonIds);
+public sealed record RuleConflict(string FirstRuleId, string SecondRuleId, string WinnerRuleId, IReadOnlyList<string> PersonIds)
+{
+    /// <summary>Sorte de messages pour laquelle l'égalité a été trouvée.</summary>
+    public MessageKind Messages { get; init; }
+}
 
 public enum PersonKind
 {

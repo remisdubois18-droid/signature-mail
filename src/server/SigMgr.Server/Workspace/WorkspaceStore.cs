@@ -151,6 +151,7 @@ public sealed partial class WorkspaceStore : IDisposable
             Today = today ?? TodayIn(zone),
             TimeZone = zone,
             AssetLoader = GetAsset,
+            InternalDomains = InternalDomains(),
         };
     }
 
