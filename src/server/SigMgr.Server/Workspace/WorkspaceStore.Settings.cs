@@ -33,6 +33,12 @@ public sealed class OrganizationSettings
 
     /// <summary>Afficher le rappel « modifications non publiées » en haut de chaque écran.</summary>
     public bool RemindUnpublished { get; set; } = true;
+
+    /// <summary>
+    /// Domaines de l'organisation en plus de ceux des adresses de l'annuaire (minuscules, ex. « mairie.example ») : un
+    /// message dont tous les destinataires y sont est « interne ».
+    /// </summary>
+    public List<string> InternalDomains { get; set; } = [];
 }
 
 /// <summary>Empreinte de la configuration au moment de la dernière publication (par partie).</summary>
@@ -82,6 +88,26 @@ public sealed partial class WorkspaceStore
         }
     }
 
+    /// <summary>
+    /// Domaines trouvés automatiquement : ceux des adresses (principales et alias) des personnes actives de l'annuaire,
+    /// en minuscules, triés.
+    /// </summary>
+    public static List<string> AutoInternalDomains(IEnumerable<DirectoryRecord> directory)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        return [.. directory.Where(p => p is not null && p.Enabled)
+            .SelectMany(p => (p.Aliases ?? []).Prepend(p.Email))
+            .Select(SigMgr.Publishing.PublicationCompiler.DomainOf)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Tous les domaines de l'organisation (messages internes) : ceux de l'annuaire et ceux ajoutés dans Réglages.</summary>
+    public List<string> InternalDomains() =>
+        [.. AutoInternalDomains(GetDirectory()).Concat(GetSettings().InternalDomains ?? []).Select(d => d.Trim().ToLowerInvariant()).Where(d => d.Length > 0)
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
     /// <summary>Fuseau des paramètres ; celui de l'ordinateur si absent ou inconnu sur cette machine.</summary>
     public static TimeZoneInfo ResolveTimeZone(string? id) =>
         !string.IsNullOrWhiteSpace(id) && TimeZoneInfo.TryFindSystemTimeZoneById(id, out TimeZoneInfo? zone) ? zone : TimeZoneInfo.Local;
@@ -128,8 +154,10 @@ public sealed partial class WorkspaceStore
     public Dictionary<string, string> ConfigurationFingerprint(IReadOnlyCollection<string>? ready = null)
     {
         OrganizationSettings settings = GetSettings();
-        string signatureSettings = JsonSerializer.Serialize(
-            new { Defaults = settings.Defaults.OrderBy(d => d.Key, StringComparer.Ordinal).ToList(), settings.TimeZone }, Json);
+        // Domaines ajoutés : comptés seulement s'il y en a (empreinte des installations existantes inchangée).
+        string signatureSettings = settings.InternalDomains is { Count: > 0 } extra
+            ? JsonSerializer.Serialize(new { Defaults = settings.Defaults.OrderBy(d => d.Key, StringComparer.Ordinal).ToList(), settings.TimeZone, InternalDomains = extra }, Json)
+            : JsonSerializer.Serialize(new { Defaults = settings.Defaults.OrderBy(d => d.Key, StringComparer.Ordinal).ToList(), settings.TimeZone }, Json);
         (string templates, string rules) = LiveFingerprint(ready);
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {

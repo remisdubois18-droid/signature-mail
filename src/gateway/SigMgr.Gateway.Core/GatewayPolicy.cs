@@ -104,17 +104,33 @@ public sealed class GatewayPolicy
 
     private readonly Dictionary<string, GatewayAssignment> assignments;
     private readonly Dictionary<string, List<GatewayPeriod>> periods;
+    private readonly Dictionary<string, GatewayAssignment> internalAssignments;
+    private readonly Dictionary<string, List<GatewayPeriod>> internalPeriods;
     private readonly Dictionary<string, GatewayVariant> variants;
+    private readonly HashSet<string> internalDomains;
 
-    private GatewayPolicy(long version, Dictionary<string, GatewayAssignment> assignments, Dictionary<string, List<GatewayPeriod>> periods, Dictionary<string, GatewayVariant> variants)
+    private GatewayPolicy(
+        long version,
+        Dictionary<string, GatewayAssignment> assignments,
+        Dictionary<string, List<GatewayPeriod>> periods,
+        Dictionary<string, GatewayAssignment> internalAssignments,
+        Dictionary<string, List<GatewayPeriod>> internalPeriods,
+        Dictionary<string, GatewayVariant> variants,
+        HashSet<string> internalDomains)
     {
         Version = version;
         this.assignments = assignments;
         this.periods = periods;
+        this.internalAssignments = internalAssignments;
+        this.internalPeriods = internalPeriods;
         this.variants = variants;
+        this.internalDomains = internalDomains;
     }
 
     public long Version { get; }
+
+    /// <summary>Domaines de l'organisation publiés avec le paquet (messages internes) ; vide dans les paquets antérieurs.</summary>
+    public IReadOnlyCollection<string> InternalDomains => internalDomains;
 
     public int AddressCount => assignments.Count;
 
@@ -185,10 +201,11 @@ public sealed class GatewayPolicy
         return Create(
             assignmentsFile.Version,
             assignmentsFile.Assignments,
-            variantsFile.Variants.Select(v => v with { Html = ResolveAssets(v.Html, assetBaseUrl) }));
+            variantsFile.Variants.Select(v => v with { Html = ResolveAssets(v.Html, assetBaseUrl) }),
+            assignmentsFile.InternalDomains);
     }
 
-    internal static GatewayPolicy Create(long version, IEnumerable<AssignmentDto> assignmentDtos, IEnumerable<VariantDto> variantDtos)
+    internal static GatewayPolicy Create(long version, IEnumerable<AssignmentDto> assignmentDtos, IEnumerable<VariantDto> variantDtos, IEnumerable<string>? internalDomainList = null)
     {
         var variants = new Dictionary<string, GatewayVariant>(StringComparer.Ordinal);
         foreach (VariantDto v in variantDtos)
@@ -198,9 +215,15 @@ public sealed class GatewayPolicy
 
         var assignments = new Dictionary<string, GatewayAssignment>(StringComparer.OrdinalIgnoreCase);
         var periods = new Dictionary<string, List<GatewayPeriod>>(StringComparer.OrdinalIgnoreCase);
+        var internalAssignments = new Dictionary<string, GatewayAssignment>(StringComparer.OrdinalIgnoreCase);
+        var internalPeriods = new Dictionary<string, List<GatewayPeriod>>(StringComparer.OrdinalIgnoreCase);
+        static List<GatewayPeriod> Periods(List<PeriodDto> list) =>
+            [.. list.Select(p => new GatewayPeriod(p.From, p.Until, new GatewayAssignment(p.Action, p.Lock, p.VariantId)) { Days = p.Days })];
         foreach (AssignmentDto a in assignmentDtos)
         {
-            foreach (string? id in (a.Periods ?? []).Select(p => p.VariantId).Append(a.VariantId))
+            IEnumerable<string?> referenced = (a.Periods ?? []).Select(p => p.VariantId).Append(a.VariantId)
+                .Concat(a.Internal is null ? [] : (a.Internal.Periods ?? []).Select(p => p.VariantId).Append(a.Internal.VariantId));
+            foreach (string? id in referenced)
             {
                 if (id is not null && !variants.ContainsKey(id))
                 {
@@ -208,15 +231,64 @@ public sealed class GatewayPolicy
                 }
             }
 
-            assignments[a.Address.Trim()] = new GatewayAssignment(a.Action, a.Lock, a.VariantId);
+            string address = a.Address.Trim();
+            assignments[address] = new GatewayAssignment(a.Action, a.Lock, a.VariantId);
             if (a.Periods is { Count: > 0 })
             {
-                periods[a.Address.Trim()] = a.Periods.Select(p => new GatewayPeriod(p.From, p.Until, new GatewayAssignment(p.Action, p.Lock, p.VariantId)) { Days = p.Days }).ToList();
+                periods[address] = Periods(a.Periods);
+            }
+
+            // Messages internes (tous les destinataires dans l'organisation) : affectation propre, avec son calendrier.
+            if (a.Internal is { } inside)
+            {
+                internalAssignments[address] = new GatewayAssignment(inside.Action, inside.Lock, inside.VariantId);
+                internalPeriods[address] = inside.Periods is { Count: > 0 } ? Periods(inside.Periods) : [];
             }
         }
 
-        return new GatewayPolicy(version, assignments, periods, variants);
+        var domains = new HashSet<string>((internalDomainList ?? []).Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d.Trim().TrimStart('@').ToLowerInvariant()), StringComparer.Ordinal);
+        return new GatewayPolicy(version, assignments, periods, internalAssignments, internalPeriods, variants, domains);
     }
+
+    /// <summary>
+    /// Vrai si l'adresse est dans un domaine de l'organisation publié avec le paquet (même domaine ou sous-domaine,
+    /// sans tenir compte des majuscules).
+    /// </summary>
+    public bool IsInternalAddress(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        string value = address.Trim().Trim('<', '>');
+        int at = value.LastIndexOf('@');
+        if (at <= 0 || at == value.Length - 1 || internalDomains.Count == 0)
+        {
+            return false;
+        }
+
+        // Le domaine lui-même, puis chaque domaine parent (service.exemple.fr → exemple.fr → fr).
+        string candidate = value[(at + 1)..].TrimEnd('.').ToLowerInvariant();
+        while (candidate.Length > 0)
+        {
+            if (internalDomains.Contains(candidate))
+            {
+                return true;
+            }
+
+            int dot = candidate.IndexOf('.', StringComparison.Ordinal);
+            candidate = dot < 0 ? string.Empty : candidate[(dot + 1)..];
+        }
+
+        return false;
+    }
+
+    /// <summary>Vrai si le message est interne : au moins un destinataire, et tous dans les domaines de l'organisation.</summary>
+    public bool IsInternalMessage(IReadOnlyCollection<string> recipients)
+    {
+        ArgumentNullException.ThrowIfNull(recipients);
+        return internalDomains.Count > 0 && recipients.Count > 0 && recipients.All(IsInternalAddress);
+    }
+
+    /// <summary>Vrai si l'adresse a une affectation propre aux messages internes.</summary>
+    public bool HasInternal(string address) => internalAssignments.ContainsKey((address ?? string.Empty).Trim());
 
     /// <summary>Affectation en vigueur maintenant.</summary>
     public GatewayAssignment? Find(string address) => Find(address, DateTimeOffset.UtcNow);
@@ -225,10 +297,19 @@ public sealed class GatewayPolicy
     /// Affectation en vigueur à l'instant donné : période programmée en cours (dates et, s'il y en a, jours de la semaine),
     /// sinon affectation de base.
     /// </summary>
-    public GatewayAssignment? Find(string address, DateTimeOffset at)
+    public GatewayAssignment? Find(string address, DateTimeOffset at) => Find(address, at, internalMessage: false);
+
+    /// <summary>
+    /// Affectation en vigueur à l'instant donné, pour un message interne (tous les destinataires dans l'organisation)
+    /// ou non : l'affectation des messages internes de l'adresse si elle en a une, sinon celle de base ; chacune avec
+    /// sa période programmée en cours.
+    /// </summary>
+    public GatewayAssignment? Find(string address, DateTimeOffset at, bool internalMessage)
     {
+        ArgumentNullException.ThrowIfNull(address);
         string key = address.Trim();
-        if (periods.TryGetValue(key, out List<GatewayPeriod>? scheduled))
+        bool inside = internalMessage && internalAssignments.ContainsKey(key);
+        if ((inside ? internalPeriods : periods).TryGetValue(key, out List<GatewayPeriod>? scheduled))
         {
             GatewayPeriod? current = scheduled.FirstOrDefault(p => p.Covers(at));
             if (current is not null)
@@ -237,16 +318,26 @@ public sealed class GatewayPolicy
             }
         }
 
-        return assignments.TryGetValue(key, out GatewayAssignment? assignment) ? assignment : null;
+        return (inside ? internalAssignments : assignments).TryGetValue(key, out GatewayAssignment? assignment) ? assignment : null;
     }
 
     public GatewayVariant Variant(string id) => variants[id];
 
-    internal sealed record AssignmentsFile(long Version, List<AssignmentDto> Assignments);
+    internal sealed record AssignmentsFile(long Version, List<AssignmentDto> Assignments)
+    {
+        /// <summary>Domaines de l'organisation (messages internes) ; absent dans les paquets antérieurs.</summary>
+        public List<string>? InternalDomains { get; init; }
+    }
 
     internal sealed record VariantsFile(long Version, List<VariantDto> Variants);
 
-    internal sealed record AssignmentDto(string Address, GatewayAction Action, GatewayLock Lock, string? VariantId, List<PeriodDto>? Periods);
+    internal sealed record AssignmentDto(string Address, GatewayAction Action, GatewayLock Lock, string? VariantId, List<PeriodDto>? Periods)
+    {
+        /// <summary>Affectation des messages internes ; absente : comme les autres messages.</summary>
+        public InternalDto? Internal { get; init; }
+    }
+
+    internal sealed record InternalDto(GatewayAction Action, GatewayLock Lock, string? VariantId, List<PeriodDto>? Periods);
 
     internal sealed record PeriodDto(DateTimeOffset From, DateTimeOffset? Until, GatewayAction Action, GatewayLock Lock, string? VariantId)
     {

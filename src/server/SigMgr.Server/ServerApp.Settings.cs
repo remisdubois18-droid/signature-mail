@@ -14,6 +14,9 @@ public static partial class ServerApp
 {
     public const int MaxOrganizationNameLength = 100;
 
+    /// <summary>Nombre maximal de domaines ajoutés à la main (messages internes).</summary>
+    public const int MaxInternalDomains = 50;
+
     /// <summary>Fuseaux proposés (identifiants IANA, reconnus par .NET sous Windows comme sous Linux) et leur libellé.</summary>
     public static readonly IReadOnlyList<KeyValuePair<string, string>> TimeZoneChoices =
     [
@@ -51,6 +54,12 @@ public static partial class ServerApp
                 return Results.BadRequest(new { Message = error });
             }
 
+            // Liste des domaines absente de la demande (écran qui ne la montre pas) : celle enregistrée est gardée.
+            if (request.InternalDomains is null)
+            {
+                settings!.InternalDomains = store.GetSettings().InternalDomains ?? [];
+            }
+
             await store.SaveSettingsAsync(settings!).ConfigureAwait(false);
             return Results.Ok(SettingsResponse(store));
         });
@@ -66,6 +75,8 @@ public static partial class ServerApp
             TimeZones = TimeZoneChoices.Select(z => new { Id = z.Key, Label = z.Value }),
             ComputerTimeZone = TimeZoneInfo.Local.DisplayName,
             Today = WorkspaceStore.TodayIn(WorkspaceStore.ResolveTimeZone(settings.TimeZone)),
+            // Domaines de l'organisation trouvés dans l'annuaire (lecture seule) ; ceux ajoutés à la main sont dans « settings ».
+            InternalDomainsAuto = WorkspaceStore.AutoInternalDomains(store.GetDirectory()),
             About = new { store.Info.InstallationId, store.Info.KeyId, Workspace = store.Root, store.Info.CreatedAtUtc },
         };
     }
@@ -123,6 +134,11 @@ public static partial class ServerApp
             return false;
         }
 
+        if (!TryValidateDomains(request.InternalDomains, out List<string> domains, out error))
+        {
+            return false;
+        }
+
         settings = new OrganizationSettings
         {
             OrganizationName = name,
@@ -130,17 +146,64 @@ public static partial class ServerApp
             TimeZone = zone,
             ConfirmBeforePublish = request.ConfirmBeforePublish ?? true,
             RemindUnpublished = request.RemindUnpublished ?? true,
+            InternalDomains = domains,
         };
         error = null;
         return true;
     }
 
+    /// <summary>
+    /// Domaines ajoutés à la main : nom de domaine (lettres, chiffres, tirets, au moins un point), mis en minuscules,
+    /// sans doublon, triés ; « @ » en tête accepté ; 50 au plus.
+    /// </summary>
+    internal static bool TryValidateDomains(IReadOnlyList<string?>? input, out List<string> domains, out string? error)
+    {
+        var set = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (string? raw in input ?? [])
+        {
+            string domain = (raw ?? string.Empty).Trim().TrimStart('@').TrimEnd('.').ToLowerInvariant();
+            if (domain.Length == 0)
+            {
+                continue;
+            }
+
+            if (!IsDomainName(domain))
+            {
+                domains = [];
+                error = "Domaine invalide : « " + (raw ?? string.Empty).Trim() + " » (exemple : mairie.example, sans « http » ni espace).";
+                return false;
+            }
+
+            set.Add(domain);
+        }
+
+        if (set.Count > MaxInternalDomains)
+        {
+            domains = [];
+            error = "Trop de domaines (" + MaxInternalDomains + " au plus).";
+            return false;
+        }
+
+        domains = [.. set];
+        error = null;
+        return true;
+    }
+
+    private static bool IsDomainName(string domain)
+    {
+        string[] labels = domain.Split('.');
+        return domain.Length <= 253 && labels.Length >= 2
+            && labels.All(l => l.Length is > 0 and <= 63 && l[0] != '-' && l[^1] != '-' && l.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-'));
+    }
+
     private static bool HasControlCharacters(string value) => value.Any(char.IsControl);
 
+    /// <param name="InternalDomains">Domaines ajoutés à la main ; absent : la liste enregistrée est gardée.</param>
     public sealed record SettingsRequest(
         string? OrganizationName,
         Dictionary<string, string?>? Defaults,
         string? TimeZone,
         bool? ConfirmBeforePublish,
-        bool? RemindUnpublished);
+        bool? RemindUnpublished,
+        List<string?>? InternalDomains = null);
 }

@@ -19,6 +19,28 @@ words() { echo "${1//,/ }"; }
 PORT="${SIGMGR_MILTER_PORT:-8892}"
 [[ "$PORT" =~ ^[0-9]{2,5}$ ]] || fail "SIGMGR_MILTER_PORT invalide"
 MILTER="inet:127.0.0.1:$PORT"
+# Envoi séparé (collègues et personnes extérieures dans le même message) : écoute locale de réinjection, sans milter.
+SPLIT="${SIGMGR_SPLIT_ENABLED:-yes}"
+[[ "$SPLIT" =~ ^(yes|no)$ ]] || fail "SIGMGR_SPLIT_ENABLED : yes ou no"
+SPLIT_PORT="${SIGMGR_SPLIT_REINJECT_PORT:-10026}"
+[[ "$SPLIT_PORT" =~ ^[0-9]{2,5}$ ]] || fail "SIGMGR_SPLIT_REINJECT_PORT invalide"
+[ "$SPLIT_PORT" != "$PORT" ] || fail "SIGMGR_SPLIT_REINJECT_PORT doit différer de SIGMGR_MILTER_PORT"
+SPLIT_SERVICE="127.0.0.1:$SPLIT_PORT"
+# Réinjection : aucun milter (la copie est déjà signée), aucune autre réécriture, réservée à la machine elle-même.
+SPLIT_OPTIONS=(
+  "smtpd_milters="
+  "non_smtpd_milters="
+  "content_filter="
+  "receive_override_options=no_address_mappings"
+  "mynetworks=127.0.0.0/8"
+  "smtpd_client_restrictions=permit_mynetworks,reject"
+  "smtpd_tls_security_level=none"
+)
+
+split_listener() {
+  postconf -M "$SPLIT_SERVICE/inet=$SPLIT_SERVICE inet n - n - - smtpd"
+  for option in "${SPLIT_OPTIONS[@]}"; do postconf -P "$SPLIT_SERVICE/inet/$option"; done
+}
 CHECKS=/etc/postfix/sigmgr_smtp_header_checks
 [ -f /etc/postfix/main.cf ] || : > /etc/postfix/main.cf  # installation « sans configuration »
 
@@ -44,6 +66,15 @@ if [ "$MODE" = milter ]; then
   case "$checks" in *"$CHECKS"*) ;; *) S+=("smtp_header_checks=regexp:$CHECKS${checks:+, $checks}") ;; esac
   for setting in "${S[@]}"; do postconf -e "$setting"; done
   echo "Module branché sur le Postfix existant ($MILTER). Vérifiez : postconf -n | grep milter"
+  # Postfix existant : l'écoute de réinjection n'est ajoutée que sur demande explicite (master.cf de l'administrateur).
+  if [ "${SIGMGR_SPLIT_ENABLED:-}" = yes ]; then
+    split_listener
+    echo "Écoute de réinjection ajoutée ($SPLIT_SERVICE) : lancez la passerelle avec --split-reinject-port $SPLIT_PORT"
+  else
+    echo "Envoi séparé (collègues et extérieurs dans le même message) : ajoutez dans master.cf"
+    echo "  $SPLIT_SERVICE inet n - n - - smtpd $(printf -- '-o %s ' "${SPLIT_OPTIONS[@]}")"
+    echo "  puis lancez la passerelle avec --split-reinject-port $SPLIT_PORT (ou relancez ce script avec SIGMGR_SPLIT_ENABLED=yes)"
+  fi
   if [ "$LINE_LIMIT" != 998 ]; then
     echo "ATTENTION : smtp_line_length_limit = $LINE_LIMIT : lancez la passerelle avec --smtp-line-length-limit $LINE_LIMIT" >&2
   fi
@@ -151,6 +182,11 @@ S+=(
 )
 
 for setting in "${S[@]}"; do postconf -e "$setting"; done
+if [ "$SPLIT" = yes ]; then
+  split_listener
+else
+  postconf -X -M "$SPLIT_SERVICE/inet" 2>/dev/null || true
+fi
 # Pas de chroot : dans le conteneur, les services n'y trouveraient ni la résolution DNS ni les certificats.
 postconf -F '*/*/chroot = n'
 postfix check

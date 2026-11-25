@@ -65,6 +65,11 @@ public static class RulesEngine
                 issues.Add(Error(rule.Id, "Jour de la semaine inconnu."));
             }
 
+            if (rule.Messages is { } messages && !Enum.IsDefined(messages))
+            {
+                issues.Add(Error(rule.Id, "Type de messages inconnu (internes ou vers l'extérieur)."));
+            }
+
             if (rule.Layer == RuleLayer.Addition && rule.Action != RuleAction.ApplyTemplate)
             {
                 issues.Add(Error(rule.Id, "Un ajout doit indiquer la bannière ou l'image à ajouter."));
@@ -106,17 +111,18 @@ public static class RulesEngine
             }
         }
 
-        // La règle par défaut doit être permanente et valable tous les jours : sinon elle ne couvre pas toutes les dates.
-        List<SignatureRule> defaults = rules.Where(r => IsEveryoneOnly(r) && r.Exclusions.Count == 0 && !r.IsTimeLimited).ToList();
+        // La règle par défaut doit être permanente, valable tous les jours et pour tous les messages : sinon elle ne couvre
+        // pas toutes les dates ni tous les envois.
+        List<SignatureRule> defaults = rules.Where(r => IsEveryoneOnly(r) && r.Exclusions.Count == 0 && !r.IsTimeLimited && r.Messages is null).ToList();
         if (defaults.Count == 0)
         {
-            issues.Add(Error(string.Empty, "Une règle par défaut « Tous les utilisateurs », active, sans exclusion et sans période, valable tous les jours, est obligatoire."));
+            issues.Add(Error(string.Empty, "Une règle par défaut « Tous les utilisateurs », active, sans exclusion et sans période, valable tous les jours et pour tous les messages, est obligatoire."));
         }
         else
         {
-            // « Le plus précis l'emporte » : seule une règle permanente qui vise uniquement tout le personnel, battue à
-            // égalité par une règle par défaut, ne peut jamais s'appliquer.
-            foreach (SignatureRule shadowed in rules.Where(r => IsEveryoneOnly(r) && !r.IsTimeLimited))
+            // « Le plus précis l'emporte » : seule une règle permanente, pour tous les messages, qui vise uniquement tout le
+            // personnel, battue à égalité par une règle par défaut, ne peut jamais s'appliquer.
+            foreach (SignatureRule shadowed in rules.Where(r => IsEveryoneOnly(r) && !r.IsTimeLimited && r.Messages is null))
             {
                 SignatureRule? before = defaults.Where(d => !ReferenceEquals(d, shadowed) && WinsTie(d, shadowed))
                     .OrderBy(d => d.Priority).ThenBy(d => d.Id, StringComparer.Ordinal).FirstOrDefault();
@@ -151,7 +157,7 @@ public static class RulesEngine
 
     /// <summary>
     /// Normalise les règles avant enregistrement : jours distincts, du lundi au dimanche (aucun ou les sept : tous les
-    /// jours) ; « bat » sans elle-même, sans règle inconnue ni doublon (vide : aucune).
+    /// jours) ; « bat » sans elle-même, sans règle inconnue ni doublon (vide : aucune) ; type de messages inconnu : tous.
     /// </summary>
     public static void Normalize(IReadOnlyCollection<SignatureRule> rules)
     {
@@ -160,6 +166,7 @@ public static class RulesEngine
         foreach (SignatureRule rule in rules.Where(r => r is not null))
         {
             rule.Days = SignatureRule.NormalizeDays(rule.Days);
+            rule.Messages = rule.Messages is { } messages && Enum.IsDefined(messages) ? messages : null;
             List<string> beaten = [.. (rule.WinsOver ?? [])
                 .Where(id => !string.IsNullOrEmpty(id) && ids.Contains(id) && !string.Equals(id, rule.Id, StringComparison.Ordinal))
                 .Distinct(StringComparer.Ordinal)];
@@ -168,28 +175,30 @@ public static class RulesEngine
     }
 
     /// <summary>
-    /// Décision pour une personne à une date donnée (aujourd'hui par défaut). Renvoie <c>null</c> si aucune règle ne
-    /// correspond (impossible avec un ensemble valide).
+    /// Décision pour une personne à une date donnée (aujourd'hui par défaut), pour une sorte de messages (vers
+    /// l'extérieur par défaut : l'affectation de base). Renvoie <c>null</c> si aucune règle ne correspond (impossible avec
+    /// un ensemble valide).
     /// </summary>
-    public static RuleDecision? Evaluate(IEnumerable<SignatureRule> rules, DirectoryPerson person, DateOnly? on = null)
+    public static RuleDecision? Evaluate(IEnumerable<SignatureRule> rules, DirectoryPerson person, DateOnly? on = null, MessageKind kind = MessageKind.External)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(person);
-        return Evaluate(Order(rules, on ?? Today()), person);
+        return Evaluate(Order(rules, on ?? Today(), kind), person);
     }
 
     /// <summary>
-    /// Règles de signature candidates pour une personne ce jour-là (envoyées, actives à cette date et ce jour de la
-    /// semaine, une cible concerne la personne, aucune exclusion), de la gagnante à la dernière : « aucune signature »
-    /// visant la personne ou son groupe d'abord ; puis limitée dans le temps (dates ou jours) avant permanente ; puis
+    /// Règles de signature candidates pour une personne ce jour-là et pour cette sorte de messages (envoyées, actives à
+    /// cette date et ce jour de la semaine, valables pour ces messages, une cible concerne la personne, aucune
+    /// exclusion), de la gagnante à la dernière : « aucune signature » visant la personne ou son groupe d'abord ; puis
+    /// réservée à ces messages avant sans réserve ; puis limitée dans le temps (dates ou jours) avant permanente ; puis
     /// personne nommée, groupe, tout le personnel ; à égalité, la règle battue par d'autres (« À décider ») après, puis
     /// priorité croissante et identifiant.
     /// </summary>
-    public static IReadOnlyList<RuleCandidate> Candidates(IEnumerable<SignatureRule> rules, DirectoryPerson person, DateOnly on)
+    public static IReadOnlyList<RuleCandidate> Candidates(IEnumerable<SignatureRule> rules, DirectoryPerson person, DateOnly on, MessageKind kind = MessageKind.External)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(person);
-        return Rank(rules.Where(r => r is not null && SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.IsActiveOn(on)), person);
+        return Rank(rules.Where(r => r is not null && SignatureRule.IsLive(r) && r.Layer == RuleLayer.Signature && r.IsActiveOn(on) && r.AppliesTo(kind)), person);
     }
 
     /// <summary>
@@ -225,7 +234,7 @@ public static class RulesEngine
     /// précision), qui donnent des signatures différentes, sans choix fait. Personnes désactivées ou sans adresse
     /// ignorées. Trié : les paires qui concernent le plus de personnes d'abord.
     /// </summary>
-    public static IReadOnlyList<RuleConflict> Conflicts(IEnumerable<SignatureRule> rules, IEnumerable<DirectoryPerson> persons, IEnumerable<DateOnly> dates)
+    public static IReadOnlyList<RuleConflict> Conflicts(IEnumerable<SignatureRule> rules, IEnumerable<DirectoryPerson> persons, IEnumerable<DateOnly> dates, MessageKind kind = MessageKind.External)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(persons);
@@ -235,7 +244,7 @@ public static class RulesEngine
         var pairs = new Dictionary<(string First, string Second), SortedSet<string>>();
         foreach (DateOnly date in dates.Distinct().Order())
         {
-            List<SignatureRule> active = [.. Order(all, date).Where(r => r.Layer == RuleLayer.Signature)];
+            List<SignatureRule> active = [.. Order(all, date, kind).Where(r => r.Layer == RuleLayer.Signature)];
             foreach (DirectoryPerson person in people)
             {
                 IReadOnlyList<RuleCandidate> tied = Undecided(Rank(active, person));
@@ -261,7 +270,7 @@ public static class RulesEngine
         }
 
         return [.. pairs
-            .Select(p => new RuleConflict(p.Key.First, p.Key.Second, p.Key.First, [.. p.Value]))
+            .Select(p => new RuleConflict(p.Key.First, p.Key.Second, p.Key.First, [.. p.Value]) { Messages = kind })
             .OrderByDescending(c => c.PersonIds.Count)
             .ThenBy(c => c.FirstRuleId, StringComparer.Ordinal)
             .ThenBy(c => c.SecondRuleId, StringComparer.Ordinal)];
@@ -289,10 +298,11 @@ public static class RulesEngine
     }
 
     /// <summary>
-    /// Compile les affectations par adresse d'envoi (adresse principale et alias). Les personnes désactivées
-    /// sont ignorées. Une adresse revendiquée par deux personnes est exclue et signalée.
+    /// Compile les affectations par adresse d'envoi (adresse principale et alias), pour une sorte de messages (vers
+    /// l'extérieur par défaut). Les personnes désactivées sont ignorées. Une adresse revendiquée par deux personnes est
+    /// exclue et signalée.
     /// </summary>
-    public static CompiledAssignments Compile(IReadOnlyCollection<SignatureRule> rules, IEnumerable<DirectoryPerson> persons, IReadOnlySet<string> knownTemplateIds, DateOnly? on = null)
+    public static CompiledAssignments Compile(IReadOnlyCollection<SignatureRule> rules, IEnumerable<DirectoryPerson> persons, IReadOnlySet<string> knownTemplateIds, DateOnly? on = null, MessageKind kind = MessageKind.External)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(persons);
@@ -303,7 +313,7 @@ public static class RulesEngine
             throw new RuleSetValidationException(errors);
         }
 
-        IReadOnlyList<SignatureRule> ordered = Order(rules, on ?? Today());
+        IReadOnlyList<SignatureRule> ordered = Order(rules, on ?? Today(), kind);
         var byAddress = new Dictionary<string, AddressAssignment>(StringComparer.OrdinalIgnoreCase);
         var conflicts = new List<AddressConflict>();
         var conflicted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -349,8 +359,8 @@ public static class RulesEngine
 
     private static DateOnly Today() => DateOnly.FromDateTime(DateTime.Now);
 
-    private static List<SignatureRule> Order(IEnumerable<SignatureRule> rules, DateOnly on) =>
-        rules.Where(r => SignatureRule.IsLive(r) && r.IsActiveOn(on))
+    private static List<SignatureRule> Order(IEnumerable<SignatureRule> rules, DateOnly on, MessageKind kind) =>
+        rules.Where(r => SignatureRule.IsLive(r) && r.IsActiveOn(on) && r.AppliesTo(kind))
             .OrderBy(r => r.Priority)
             .ThenBy(r => r.Id, StringComparer.Ordinal)
             .ToList();
@@ -413,6 +423,7 @@ public static class RulesEngine
 
         return [.. candidates
             .OrderBy(c => c.Tier.Without)
+            .ThenBy(c => c.Tier.Unscoped)
             .ThenBy(c => c.Tier.Permanent)
             .ThenBy(c => c.Tier.Level)
             .ThenBy(c => c.BeatenBy)

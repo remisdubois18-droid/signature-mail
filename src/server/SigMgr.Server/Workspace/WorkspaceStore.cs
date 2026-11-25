@@ -151,6 +151,7 @@ public sealed partial class WorkspaceStore : IDisposable
             Today = today ?? TodayIn(zone),
             TimeZone = zone,
             AssetLoader = GetAsset,
+            InternalDomains = InternalDomains(),
         };
     }
 
@@ -249,6 +250,15 @@ public sealed partial class WorkspaceStore : IDisposable
                 "  2. lancer : docker exec sigmgr-gateway sigmgr import /import/" + v,
                 "  La passerelle vérifie la signature du paquet et l'applique en moins de 10 secondes.",
                 "  Une version plus ancienne ou un paquet modifié est refusé.",
+                "",
+                "Messages adressés à la fois à des collègues et à des personnes extérieures (signature des messages internes) :",
+                "  la passerelle envoie deux copies, chacune avec sa signature ; les destinataires voient le même message",
+                "  (« À » et « Cc » inchangés). Actif par défaut dans le conteneur (SIGMGR_SPLIT_ENABLED=yes,",
+                "  écoute locale 127.0.0.1:10026 sans milter créée automatiquement). Postfix existant : ajoutez dans master.cf",
+                "    127.0.0.1:10026 inet n - n - - smtpd -o smtpd_milters= -o non_smtpd_milters= -o content_filter=",
+                "      -o receive_override_options=no_address_mappings -o mynetworks=127.0.0.0/8",
+                "      -o smtpd_client_restrictions=permit_mynetworks,reject -o smtpd_tls_security_level=none",
+                "  et lancez la passerelle avec --split-reinject-port 10026. Sinon, la signature vers l'extérieur est appliquée à tous.",
                 "",
                 "Guide complet : LISEZMOI.md du paquet d'installation de la passerelle (docs/GUIDE_PASSERELLE.md).",
                 ""));

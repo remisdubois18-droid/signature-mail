@@ -133,7 +133,7 @@ public sealed class PolicyMessageProcessor : IMessageProcessor
             applier = current;
         }
 
-        return current.Apply(headers, body, envelope);
+        return current.ApplyForDelivery(headers, body, envelope);
     }
 
     public HeaderChange? FailureStamp(IReadOnlyList<HeaderField> headers)

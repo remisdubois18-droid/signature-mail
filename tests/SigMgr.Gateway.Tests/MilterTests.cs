@@ -196,7 +196,11 @@ public sealed class MilterTests
         }
     }
 
-    internal sealed record EndOfMessage(byte FinalReply, byte[]? ReplacedBody, int ReplacedBodyChunks, List<(string Name, string Value)> AddedHeaders, List<(int Index, string Name, string Value)> ChangedHeaders, List<(int Index, string Name, string Value)> InsertedHeaders);
+    internal sealed record EndOfMessage(byte FinalReply, byte[]? ReplacedBody, int ReplacedBodyChunks, List<(string Name, string Value)> AddedHeaders, List<(int Index, string Name, string Value)> ChangedHeaders, List<(int Index, string Name, string Value)> InsertedHeaders)
+    {
+        /// <summary>Destinataires retirés par le filtre (SMFIR_DELRCPT), tels qu'envoyés.</summary>
+        public List<string> DeletedRecipients { get; init; } = [];
+    }
 
     /// <summary>Client milter minimal jouant le rôle de Postfix.</summary>
     internal sealed class FakeMta : IDisposable
@@ -231,9 +235,9 @@ public sealed class MilterTests
             client.Dispose();
         }
 
-        public async Task<EndOfMessage> SendMessageAsync(string raw)
+        public async Task<EndOfMessage> SendMessageAsync(string raw, IReadOnlyList<string>? recipients = null)
         {
-            await SendEnvelopeAndHeadersAsync(raw);
+            await SendEnvelopeAndHeadersAsync(raw, recipients);
             byte[] body = Encoding.UTF8.GetBytes(raw[(raw.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4)..]);
             for (int offset = 0; offset < body.Length; offset += 65535)
             {
@@ -245,6 +249,7 @@ public sealed class MilterTests
             var added = new List<(string, string)>();
             var changed = new List<(int, string, string)>();
             var inserted = new List<(int, string, string)>();
+            var deleted = new List<string>();
             using var replaced = new MemoryStream();
             int chunks = 0;
             while (true)
@@ -268,8 +273,11 @@ public sealed class MilterTests
                         replaced.Write(data);
                         chunks++;
                         break;
+                    case '-':
+                        deleted.Add(Encoding.UTF8.GetString(data).TrimEnd('\0'));
+                        break;
                     default:
-                        return new EndOfMessage(command, chunks > 0 ? replaced.ToArray() : null, chunks, added, changed, inserted);
+                        return new EndOfMessage(command, chunks > 0 ? replaced.ToArray() : null, chunks, added, changed, inserted) { DeletedRecipients = deleted };
                 }
             }
         }
@@ -280,13 +288,17 @@ public sealed class MilterTests
             await SendAsync('A', []);
         }
 
-        private async Task SendEnvelopeAndHeadersAsync(string raw)
+        private async Task SendEnvelopeAndHeadersAsync(string raw, IReadOnlyList<string>? recipients = null)
         {
             await SendAsync('D', Encoding.UTF8.GetBytes("Mi\0QUEUE123\0"));
             await SendAsync('M', Encoding.UTF8.GetBytes("<alice@exemple.fr>\0"));
             await ExpectContinueAsync();
-            await SendAsync('R', Encoding.UTF8.GetBytes("<client@externe.example>\0"));
-            await ExpectContinueAsync();
+            foreach (string recipient in recipients ?? ["<client@externe.example>"])
+            {
+                await SendAsync('R', Encoding.UTF8.GetBytes(recipient + "\0"));
+                await ExpectContinueAsync();
+            }
+
             string head = raw[..raw.IndexOf("\r\n\r\n", StringComparison.Ordinal)];
             foreach (string line in head.Split("\r\n"))
             {

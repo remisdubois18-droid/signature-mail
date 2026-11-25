@@ -27,6 +27,9 @@ public enum RuleTraceStatus
 
     /// <summary>Brouillon gardé pour plus tard : ignoré tant qu'il n'est pas marqué prêt.</summary>
     Draft,
+
+    /// <summary>Règle réservée à l'autre sorte de messages (internes ou vers l'extérieur) : ignorée pour ceux-ci.</summary>
+    OtherMessages,
 }
 
 /// <summary>Une étape de l'explication : la règle, son rang dans l'ordre général et son sort.</summary>
@@ -79,6 +82,9 @@ public sealed record TiedPerson(string PersonId, string OtherRuleId, bool WinsNo
 /// <param name="Excluded">Personnes visées mais exclues par une exception de la règle.</param>
 public sealed record RuleCoverage(string RuleId, bool Active, IReadOnlyList<string> Applied, IReadOnlyList<ShadowedPerson> Shadowed, IReadOnlyList<string> Excluded)
 {
+    /// <summary>Sorte de messages pour laquelle la règle est regardée (la sienne : internes si elle leur est réservée).</summary>
+    public MessageKind Messages { get; init; }
+
     /// <summary>Personnes pour qui la règle est à égalité avec une autre qui donne une autre signature (« À décider »).</summary>
     public IReadOnlyList<TiedPerson> Tied { get; init; } = [];
 }
@@ -93,9 +99,10 @@ public static class RulesExplainer
 
     /// <summary>
     /// Ordre général des règles de signature (actives ou non, brouillons compris), indépendant de la personne :
-    /// « aucune signature » pour un groupe ou une personne ; puis limitées dans le temps (dates ou jours) avant
-    /// permanentes ; puis personnes nommées, groupes, tout le personnel ; puis choix faits dans « À décider », priorité
-    /// croissante et identifiant. Les ajouts (bannières) ont leur propre ordre : <see cref="AdditionOrder"/>.
+    /// « aucune signature » pour un groupe ou une personne ; puis réservées à certains messages (internes ou vers
+    /// l'extérieur) avant celles pour tous les messages ; puis limitées dans le temps (dates ou jours) avant permanentes ;
+    /// puis personnes nommées, groupes, tout le personnel ; puis choix faits dans « À décider », priorité croissante et
+    /// identifiant. Les ajouts (bannières) ont leur propre ordre : <see cref="AdditionOrder"/>.
     /// </summary>
     public static IReadOnlyList<SignatureRule> EvaluationOrder(IEnumerable<SignatureRule> rules)
     {
@@ -104,6 +111,7 @@ public static class RulesExplainer
         return list
             .Select(x => (x.Rule, x.Tier, BeatenBy: list.Count(o => !ReferenceEquals(o.Rule, x.Rule) && o.Tier == x.Tier && o.Rule.Beats(x.Rule))))
             .OrderBy(x => x.Tier.Without)
+            .ThenBy(x => x.Tier.Unscoped)
             .ThenBy(x => x.Tier.Permanent)
             .ThenBy(x => x.Tier.Level)
             .ThenBy(x => x.BeatenBy)
@@ -124,10 +132,10 @@ public static class RulesExplainer
     }
 
     /// <summary>
-    /// Ajouts pour une personne : chacun s'applique s'il est actif à cette date, vise la personne sans l'exclure, et si
-    /// la signature décidée n'est pas « aucune signature » (<paramref name="baseAction"/>).
+    /// Ajouts pour une personne : chacun s'applique s'il est actif à cette date, vaut pour cette sorte de messages, vise
+    /// la personne sans l'exclure, et si la signature décidée n'est pas « aucune signature » (<paramref name="baseAction"/>).
     /// </summary>
-    public static IReadOnlyList<RuleTraceStep> ExplainAdditions(IEnumerable<SignatureRule> rules, DirectoryPerson person, DateOnly on, RuleAction? baseAction)
+    public static IReadOnlyList<RuleTraceStep> ExplainAdditions(IEnumerable<SignatureRule> rules, DirectoryPerson person, DateOnly on, RuleAction? baseAction, MessageKind kind = MessageKind.External)
     {
         ArgumentNullException.ThrowIfNull(person);
         var steps = new List<RuleTraceStep>();
@@ -139,6 +147,7 @@ public static class RulesExplainer
             RuleTarget? exclusion = targets ? MatchingExclusion(rule, person) : null;
             RuleTraceStatus status = rule.Draft ? RuleTraceStatus.Draft
                 : !rule.Enabled ? RuleTraceStatus.Disabled
+                : !rule.AppliesTo(kind) ? RuleTraceStatus.OtherMessages
                 : !rule.IsActiveOn(on) ? RuleTraceStatus.OutsidePeriod
                 : !targets ? RuleTraceStatus.NotTargeted
                 : exclusion is not null ? RuleTraceStatus.Excluded
@@ -147,7 +156,7 @@ public static class RulesExplainer
             steps.Add(new RuleTraceStep(rule.Id ?? string.Empty, position, status, targets, exclusion)
             {
                 TimeLimited = rule.IsTimeLimited,
-                Reason = status is RuleTraceStatus.Draft or RuleTraceStatus.Disabled or RuleTraceStatus.OutsidePeriod ? InactiveText(rule, on) : null,
+                Reason = status is RuleTraceStatus.Draft or RuleTraceStatus.Disabled or RuleTraceStatus.OtherMessages or RuleTraceStatus.OutsidePeriod ? InactiveText(rule, on, kind) : null,
             });
         }
 
@@ -156,6 +165,7 @@ public static class RulesExplainer
 
     /// <summary>
     /// Pour chaque ajout : qui le reçoit, qui est visé mais n'a aucune signature (« aucune signature »), qui est exclu.
+    /// Chaque ajout est regardé pour sa sorte de messages (<see cref="SignatureRule.OwnKind"/>).
     /// </summary>
     public static IReadOnlyList<RuleCoverage> AdditionCoverage(IEnumerable<SignatureRule> rules, IEnumerable<DirectoryPerson> persons, DateOnly on)
     {
@@ -168,12 +178,22 @@ public static class RulesExplainer
         var excluded = ordered.Select(_ => new List<string>()).ToArray();
         foreach (DirectoryPerson person in persons.Where(p => p is not null && p.Enabled && !string.IsNullOrWhiteSpace(p.PrimaryAddress)).OrderBy(p => p.Id, StringComparer.Ordinal))
         {
-            IReadOnlyList<RuleCandidate> ranked = RulesEngine.Candidates(all, person, on);
-            RuleCandidate? decided = ranked.Count > 0 ? ranked[0] : null;
-            RuleAction? baseAction = decided?.Rule.Action;
-            IReadOnlyList<RuleTraceStep> trace = ExplainAdditions(ordered, person, on, baseAction);
-            for (int i = 0; i < trace.Count; i++)
+            var traces = new Dictionary<MessageKind, (RuleCandidate? Decided, IReadOnlyList<RuleTraceStep> Steps)>();
+            (RuleCandidate? Decided, IReadOnlyList<RuleTraceStep> Steps) TraceFor(MessageKind kind)
             {
+                if (!traces.TryGetValue(kind, out var found))
+                {
+                    IReadOnlyList<RuleCandidate> ranked = RulesEngine.Candidates(all, person, on, kind);
+                    RuleCandidate? first = ranked.Count > 0 ? ranked[0] : null;
+                    traces[kind] = found = (first, ExplainAdditions(ordered, person, on, first?.Rule.Action, kind));
+                }
+
+                return found;
+            }
+
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                (RuleCandidate? decided, IReadOnlyList<RuleTraceStep> trace) = TraceFor(ordered[i].OwnKind);
                 RuleTraceStep step = trace[i];
                 if (step.Status == RuleTraceStatus.Applied)
                 {
@@ -190,19 +210,26 @@ public static class RulesExplainer
             }
         }
 
-        return ordered.Select((rule, i) => new RuleCoverage(rule.Id ?? string.Empty, SignatureRule.IsLive(rule) && rule.IsActiveOn(on), applied[i], shadowed[i], excluded[i])).ToList();
+        return ordered.Select((rule, i) => new RuleCoverage(rule.Id ?? string.Empty, SignatureRule.IsLive(rule) && rule.IsActiveOn(on), applied[i], shadowed[i], excluded[i])
+        {
+            Messages = rule.OwnKind,
+        }).ToList();
     }
 
-    /// <summary>Parcours des règles pour une personne, dans l'ordre général, avec le sort de chacune et pourquoi.</summary>
-    public static IReadOnlyList<RuleTraceStep> Explain(IEnumerable<SignatureRule> rules, DirectoryPerson person, DateOnly on)
+    /// <summary>
+    /// Parcours des règles pour une personne, dans l'ordre général, avec le sort de chacune et pourquoi, pour une sorte
+    /// de messages (vers l'extérieur par défaut).
+    /// </summary>
+    public static IReadOnlyList<RuleTraceStep> Explain(IEnumerable<SignatureRule> rules, DirectoryPerson person, DateOnly on, MessageKind kind = MessageKind.External)
     {
         ArgumentNullException.ThrowIfNull(person);
-        return Trace(EvaluationOrder(rules), person, on).Steps;
+        return Trace(EvaluationOrder(rules), person, on, kind).Steps;
     }
 
     /// <summary>
     /// Pour chaque règle : qui la reçoit, qui est visé mais servi par une autre règle, qui est exclu, et pour qui elle
-    /// est à égalité avec une autre (« À décider »). Les personnes désactivées ou sans adresse sont ignorées, comme à la
+    /// est à égalité avec une autre (« À décider »). Chaque règle est regardée pour sa sorte de messages (internes si elle
+    /// leur est réservée, sinon vers l'extérieur). Les personnes désactivées ou sans adresse sont ignorées, comme à la
     /// publication.
     /// </summary>
     public static IReadOnlyList<RuleCoverage> Coverage(IEnumerable<SignatureRule> rules, IEnumerable<DirectoryPerson> persons, DateOnly on)
@@ -216,10 +243,17 @@ public static class RulesExplainer
 
         foreach (DirectoryPerson person in persons.Where(p => p is not null && p.Enabled && !string.IsNullOrWhiteSpace(p.PrimaryAddress)).OrderBy(p => p.Id, StringComparer.Ordinal))
         {
-            (IReadOnlyList<RuleTraceStep> trace, IReadOnlyList<RuleCandidate> ranked, IReadOnlyList<RuleCandidate> undecided) = Trace(ordered, person, on);
-            RuleCandidate? winner = ranked.Count > 0 ? ranked[0] : null;
-            for (int i = 0; i < trace.Count; i++)
+            var traces = new Dictionary<MessageKind, (IReadOnlyList<RuleTraceStep> Steps, IReadOnlyList<RuleCandidate> Ranked, IReadOnlyList<RuleCandidate> Undecided)>();
+            for (int i = 0; i < ordered.Count; i++)
             {
+                MessageKind kind = ordered[i].OwnKind;
+                if (!traces.TryGetValue(kind, out var found))
+                {
+                    traces[kind] = found = Trace(ordered, person, on, kind);
+                }
+
+                (IReadOnlyList<RuleTraceStep> trace, IReadOnlyList<RuleCandidate> ranked, IReadOnlyList<RuleCandidate> undecided) = found;
+                RuleCandidate? winner = ranked.Count > 0 ? ranked[0] : null;
                 RuleTraceStep step = trace[i];
                 if (step.Status == RuleTraceStatus.Applied)
                 {
@@ -249,6 +283,7 @@ public static class RulesExplainer
         return ordered.Select((rule, i) => new RuleCoverage(rule.Id ?? string.Empty, SignatureRule.IsLive(rule) && rule.IsActiveOn(on), applied[i], shadowed[i], excluded[i])
         {
             Tied = tied[i],
+            Messages = rule.OwnKind,
         }).ToList();
     }
 
@@ -305,6 +340,11 @@ public static class RulesExplainer
             return "« sans signature » passe toujours avant";
         }
 
+        if (winner.Scoped && !loser.Scoped)
+        {
+            return MessagesText(winner.Rule.Messages!.Value) + " : la signature prévue pour eux passe avant le reste";
+        }
+
         if (winner.TimeLimited && !loser.TimeLimited)
         {
             return winner.Rule.IsTemporary
@@ -333,8 +373,17 @@ public static class RulesExplainer
             : "à égalité : à choisir dans « À décider »";
     }
 
-    /// <summary>Pourquoi une règle est ignorée ce jour-là : brouillon, arrêtée, hors de ses dates, pas ce jour de la semaine.</summary>
-    public static string? InactiveText(SignatureRule rule, DateOnly on)
+    /// <summary>Messages auxquels une règle est réservée, en français : « messages internes », « messages vers l'extérieur ».</summary>
+    public static string MessagesText(MessageScope scope) => scope == MessageScope.Internal ? "messages internes" : "messages vers l'extérieur";
+
+    /// <summary>Sorte de messages en français : « messages internes », « messages vers l'extérieur ».</summary>
+    public static string MessagesText(MessageKind kind) => kind == MessageKind.Internal ? "messages internes" : "messages vers l'extérieur";
+
+    /// <summary>
+    /// Pourquoi une règle est ignorée ce jour-là, pour cette sorte de messages : brouillon, arrêtée, réservée à l'autre
+    /// sorte de messages, hors de ses dates, pas ce jour de la semaine.
+    /// </summary>
+    public static string? InactiveText(SignatureRule rule, DateOnly on, MessageKind kind = MessageKind.External)
     {
         ArgumentNullException.ThrowIfNull(rule);
         if (rule.Draft)
@@ -347,6 +396,11 @@ public static class RulesExplainer
             return "arrêté";
         }
 
+        if (!rule.AppliesTo(kind) && rule.Messages is { } scope)
+        {
+            return "seulement pour les " + MessagesText(scope);
+        }
+
         if ((rule.ValidFrom is { } from && on < from) || (rule.ValidUntil is { } until && on > until))
         {
             return "hors de ses dates";
@@ -355,7 +409,7 @@ public static class RulesExplainer
         return rule.IsActiveOn(on) ? null : "pas ce jour-là (seulement " + DaysText(rule.Days ?? []) + ")";
     }
 
-    private static (int Without, int Permanent, MatchLevel Level) StaticTier(SignatureRule rule)
+    private static (int Without, int Unscoped, int Permanent, MatchLevel Level) StaticTier(SignatureRule rule)
     {
         MatchLevel level = MatchLevel.Everyone;
         foreach (RuleTarget? target in (rule.AlsoTargets ?? []).Prepend(rule.Target))
@@ -369,13 +423,13 @@ public static class RulesExplainer
             level = current < level ? current : level;
         }
 
-        return (rule.Action == RuleAction.NoSignature && level != MatchLevel.Everyone ? 0 : 1, rule.IsTimeLimited ? 0 : 1, level);
+        return (rule.Action == RuleAction.NoSignature && level != MatchLevel.Everyone ? 0 : 1, rule.Messages is null ? 1 : 0, rule.IsTimeLimited ? 0 : 1, level);
     }
 
     private static (IReadOnlyList<RuleTraceStep> Steps, IReadOnlyList<RuleCandidate> Ranked, IReadOnlyList<RuleCandidate> Undecided) Trace(
-        IReadOnlyList<SignatureRule> ordered, DirectoryPerson person, DateOnly on)
+        IReadOnlyList<SignatureRule> ordered, DirectoryPerson person, DateOnly on, MessageKind kind)
     {
-        IReadOnlyList<RuleCandidate> ranked = RulesEngine.Candidates(ordered, person, on);
+        IReadOnlyList<RuleCandidate> ranked = RulesEngine.Candidates(ordered, person, on, kind);
         IReadOnlyList<RuleCandidate> undecided = RulesEngine.Undecided(ranked);
         RuleCandidate? winner = ranked.Count > 0 ? ranked[0] : null;
         var steps = new List<RuleTraceStep>(ordered.Count);
@@ -388,6 +442,7 @@ public static class RulesExplainer
             RuleCandidate? candidate = ranked.FirstOrDefault(c => ReferenceEquals(c.Rule, rule));
             RuleTraceStatus status = rule.Draft ? RuleTraceStatus.Draft
                 : !rule.Enabled ? RuleTraceStatus.Disabled
+                : !rule.AppliesTo(kind) ? RuleTraceStatus.OtherMessages
                 : !rule.IsActiveOn(on) ? RuleTraceStatus.OutsidePeriod
                 : !targets ? RuleTraceStatus.NotTargeted
                 : exclusion is not null ? RuleTraceStatus.Excluded
@@ -398,7 +453,7 @@ public static class RulesExplainer
             {
                 RuleTraceStatus.Applied => ranked.Count > 1 ? WhyWins(winner!, ranked[1]) : ReachText(winner!),
                 RuleTraceStatus.NotReached when candidate is not null && winner is not null => WhyWins(winner, candidate),
-                RuleTraceStatus.Draft or RuleTraceStatus.Disabled or RuleTraceStatus.OutsidePeriod => InactiveText(rule, on),
+                RuleTraceStatus.Draft or RuleTraceStatus.Disabled or RuleTraceStatus.OtherMessages or RuleTraceStatus.OutsidePeriod => InactiveText(rule, on, kind),
                 _ => null,
             };
             steps.Add(new RuleTraceStep(rule.Id ?? string.Empty, position, status, targets, exclusion)

@@ -43,10 +43,12 @@ internal static class MilterProtocol
     public const byte ReplyChangeHeader = (byte)'m';
     public const byte ReplyInsertHeader = (byte)'i';
     public const byte ReplyReplyCode = (byte)'y';
+    public const byte ReplyDeleteRecipient = (byte)'-';
 
     // Actions demandées.
     public const uint ActionAddHeaders = 0x01;
     public const uint ActionChangeBody = 0x02;
+    public const uint ActionDeleteRecipients = 0x08;
     public const uint ActionChangeHeaders = 0x10;
 
     // Étapes que nous demandons au MTA de ne pas envoyer (moins d'allers-retours, moins de surface).
@@ -93,6 +95,9 @@ internal static class MilterProtocol
         string text = Encoding.UTF8.GetString(data);
         return text.TrimEnd('\0').Split('\0');
     }
+
+    /// <summary>Données de SMFIR_DELRCPT : le destinataire tel que le MTA l'a transmis (« &lt;adresse&gt; »), terminé par NUL.</summary>
+    public static byte[] DeleteRecipient(string recipient) => JoinNul(recipient);
 
     public static byte[] JoinNul(params string[] values)
     {

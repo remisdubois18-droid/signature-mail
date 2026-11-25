@@ -406,7 +406,7 @@ public static partial class ServerApp
         var decisions = new Dictionary<string, RuleDecision>(StringComparer.Ordinal);
         foreach (string id in coverage.Applied)
         {
-            RuleDecision? decision = RulesEngine.Evaluate(rules, entries[id].Person, reference);
+            RuleDecision? decision = RulesEngine.Evaluate(rules, entries[id].Person, reference, rule.OwnKind);
             if (decision is null)
             {
                 continue;
