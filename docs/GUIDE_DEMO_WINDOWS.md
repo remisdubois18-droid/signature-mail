@@ -155,6 +155,15 @@ Ce que vous allez voir : votre nom, avec le modèle « Signature classique » (e
 4. **Boîte partagée choisie dans « De »** sur votre compte : écrivez un message, choisissez la boîte dans **De**, envoyez-le-vous. Le message reçu porte la **signature de la boîte**, pas la vôtre (le remplacement se fait à l'envoi : à l'écran, avant l'envoi, vous voyez encore la vôtre).
 - À vérifier sur votre PC : que chaque compte garde bien sa signature par défaut dans Fichier › Options › Courrier › Signatures (liste « Compte de messagerie ») ; et, après « Retirer la signature Outlook », que chaque compte retrouve sa signature d'avant.
 
+**Étape 8 quater — Une signature pour les collègues, une autre pour l'extérieur** (agent installé, nouveau paquet)
+1. **Réglages → Messages internes** : les domaines de l'organisation repris de Personnes et services sont affichés (par exemple « exemple.fr ») ; ajoutez-en si besoin (une annexe, un ancien domaine). Enregistrez.
+2. **Signatures et bannières** : créez une signature courte (par exemple « Courte » : nom, service, téléphone interne).
+3. **Destinataires et périodes → Donner une signature à des personnes** : « Courte », « Tout le personnel », puis à l'étape « Quand ? » → **« Pour quels messages ? » → « Messages internes seulement »**. La carte affiche « Messages : internes seulement ». **Envoyer aux PC**.
+4. Dans Outlook, écrivez à **un collègue seulement** (adresse de l'organisation) et envoyez-le-vous en copie : le message reçu porte la signature **courte**. Pendant que vous écriviez, Outlook montrait votre signature habituelle : le changement se fait **à l'envoi**.
+5. Écrivez à **une adresse extérieure** (par exemple votre adresse personnelle) : la signature **habituelle** part. **Un collègue et une adresse extérieure ensemble** : sans la passerelle, la signature habituelle part pour tous (l'extérieur ne reçoit jamais la version courte) ; avec la passerelle, chacun reçoit la sienne (voir étape 9).
+6. Insérer › Signature propose aussi « Signature Manager (messages internes) » pour la mettre à la main.
+- À vérifier sur votre PC : aucune fenêtre « Un programme tente d'accéder… » à l'envoi (si elle apparaît, choisissez « Autoriser » et dites-le-moi) ; un collègue choisi dans le carnet d'adresses de l'organisation compte bien comme interne ; dans une réponse, l'historique cité n'est pas modifié.
+
 **Étape 9 (facultatif) — Tester la passerelle** (menu **Paramètres** → Outils → **Tester la passerelle de messagerie**, pour le lot 2) : c'est le vrai moteur de la passerelle sur votre PC. À gauche, le message tel que l'utilisateur l'écrit ; à droite, ce que reçoit le destinataire. Essayez les situations « Signature modifiée à la main » (rétablie), « Ancienne signature choisie dans Outlook » et « Signature tapée à la main » (remplacées), « Réponse à un client » (signature au-dessus de l'historique), « Message signé numériquement » (jamais modifié).
 
 ## 4. Ce qui n'est pas testable sur le PC
