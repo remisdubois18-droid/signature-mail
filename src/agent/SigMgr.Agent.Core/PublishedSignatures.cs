@@ -25,6 +25,18 @@ public sealed class PublishedSignatures
         /// comprise : identifiants de variantes. Présent seulement à partir de deux ; absent des paquets plus anciens.
         /// </summary>
         public List<string>? Alternatives { get; init; }
+
+        /// <summary>
+        /// Ce que reçoit l'adresse quand <b>tous</b> les destinataires du message sont internes (domaines internes ou
+        /// annuaire de l'organisation). Absent : même signature que pour l'extérieur.
+        /// </summary>
+        public InternalRule? Internal { get; init; }
+    }
+
+    /// <summary>Signature des messages internes d'une adresse : règle de base et périodes (jours de la semaine compris).</summary>
+    public sealed record InternalRule(string Action, string? VariantId)
+    {
+        public List<Period>? Periods { get; init; }
     }
 
     public sealed record Period(DateTimeOffset From, DateTimeOffset? Until, string Action, string? VariantId)
@@ -59,11 +71,23 @@ public sealed class PublishedSignatures
         public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Id : Name.Trim();
     }
 
-    private sealed record AssignmentsFile(long Version, List<Assignment> Assignments);
+    private sealed record AssignmentsFile(long Version, List<Assignment> Assignments)
+    {
+        public List<string>? InternalDomains { get; init; }
+    }
 
     private sealed record VariantsFile(long Version, List<Variant> Variants);
 
     public long Version { get; private set; }
+
+    /// <summary>
+    /// Domaines internes de l'organisation (minuscules, sans « @ ») : un destinataire de ces domaines (ou d'un
+    /// sous-domaine) est interne. Vide dans les paquets plus anciens.
+    /// </summary>
+    public IReadOnlyList<string> InternalDomains { get; private set; } = [];
+
+    /// <summary>Vrai si au moins une adresse a une signature propre aux messages internes.</summary>
+    public bool HasInternalSignatures => assignments.Values.Any(a => a.Internal is not null);
 
     public static PublishedSignatures Load(string packageDirectory)
     {
@@ -74,6 +98,10 @@ public sealed class PublishedSignatures
         VariantsFile v = JsonSerializer.Deserialize<VariantsFile>(File.ReadAllBytes(Path.Combine(packageDirectory, "data", "variants.json")), HttpAgentServer.Json)
             ?? throw new InvalidDataException("variants.json vide");
         result.Version = a.Version;
+        result.InternalDomains = [.. (a.InternalDomains ?? [])
+            .Select(MessageAudience.NormalizeDomain)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)];
         foreach (Variant variant in v.Variants)
         {
             result.variants[variant.Id] = variant;
@@ -109,11 +137,70 @@ public sealed class PublishedSignatures
         ArgumentNullException.ThrowIfNull(address);
         string key = address.Trim();
         Assignment? assignment = assignments.GetValueOrDefault(key);
-        int day = IsoDay(at, zone ?? TimeZoneInfo.Local);
-        Period? current = periods.GetValueOrDefault(key)?.FirstOrDefault(p => p.From <= at && (p.Until is null || at < p.Until) && p.AppliesOn(day));
+        Period? current = Current(periods.GetValueOrDefault(key), at, zone);
         return assignment is null || current is null
             ? assignment
-            : new Assignment(assignment.Address, current.Action, current.VariantId) { Alternatives = assignment.Alternatives };
+            : new Assignment(assignment.Address, current.Action, current.VariantId) { Alternatives = assignment.Alternatives, Internal = assignment.Internal };
+    }
+
+    /// <summary>
+    /// Signature des messages internes en vigueur à l'instant donné (période du jour, sinon règle interne de base), ou
+    /// <c>null</c> si l'adresse n'a pas de signature propre aux messages internes (même signature que pour l'extérieur).
+    /// Le choix « Aujourd'hui je travaille pour… » ne s'y applique pas.
+    /// </summary>
+    public Assignment? FindInternal(string address, DateTimeOffset at, TimeZoneInfo? zone = null)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        Assignment? assignment = assignments.GetValueOrDefault(address.Trim());
+        if (assignment?.Internal is not { } rule)
+        {
+            return null;
+        }
+
+        Period? current = Current(rule.Periods, at, zone);
+        return current is null
+            ? new Assignment(assignment.Address, rule.Action, rule.VariantId)
+            : new Assignment(assignment.Address, current.Action, current.VariantId);
+    }
+
+    /// <summary>Vrai si l'adresse a une signature propre aux messages internes.</summary>
+    public bool HasInternal(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return assignments.GetValueOrDefault(address.Trim())?.Internal is not null;
+    }
+
+    /// <summary>Première période en cours et valable ce jour de la semaine (heure du PC), ou <c>null</c>.</summary>
+    private static Period? Current(List<Period>? candidates, DateTimeOffset at, TimeZoneInfo? zone)
+    {
+        if (candidates is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        int day = IsoDay(at, zone ?? TimeZoneInfo.Local);
+        return candidates.FirstOrDefault(p => p.From <= at && (p.Until is null || at < p.Until) && p.AppliesOn(day));
+    }
+
+    /// <summary>
+    /// Toutes les signatures qu'une adresse peut recevoir dans ce paquet (de base, périodes, au choix, messages internes) :
+    /// pour reconnaître dans un message une de nos signatures de cette adresse.
+    /// </summary>
+    public IReadOnlyList<string> VariantIdsOf(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        if (assignments.GetValueOrDefault(address.Trim()) is not { } a)
+        {
+            return [];
+        }
+
+        return [.. new[] { a.VariantId, a.Internal?.VariantId }
+            .Concat((a.Periods ?? []).Select(p => p.VariantId))
+            .Concat(a.Alternatives ?? [])
+            .Concat((a.Internal?.Periods ?? []).Select(p => p.VariantId))
+            .OfType<string>()
+            .Where(variants.ContainsKey)
+            .Distinct(StringComparer.Ordinal)];
     }
 
     /// <summary>
@@ -129,12 +216,17 @@ public sealed class PublishedSignatures
         return found.Count >= 2 ? found : [];
     }
 
-    /// <summary>Prochain début ou fin de période programmée de cette adresse après l'instant donné, ou <c>null</c>.</summary>
+    /// <summary>
+    /// Prochain début ou fin de période programmée de cette adresse (signature des messages internes comprise) après
+    /// l'instant donné, ou <c>null</c>.
+    /// </summary>
     public DateTimeOffset? NextBoundary(string address, DateTimeOffset after)
     {
         ArgumentNullException.ThrowIfNull(address);
         DateTimeOffset? next = null;
-        foreach (Period period in periods.GetValueOrDefault(address.Trim()) ?? [])
+        IEnumerable<Period> all = (periods.GetValueOrDefault(address.Trim()) ?? [])
+            .Concat(assignments.GetValueOrDefault(address.Trim())?.Internal?.Periods ?? []);
+        foreach (Period period in all)
         {
             foreach (DateTimeOffset? boundary in new[] { period.From, period.Until })
             {

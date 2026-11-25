@@ -663,14 +663,31 @@ public static partial class Program
         return 0;
     }
 
-    /// <summary>Diagnostic : signatures au choix pour aujourd'hui (« Aujourd'hui je travaille pour… »), compte par compte.</summary>
+    /// <summary>Diagnostic : messages internes (domaines, signature interne de chaque compte) et signatures au choix du jour.</summary>
     [SupportedOSPlatform("windows")]
     private static void DiagnosticDayChoices(WindowsOutlookHost host, string state, Uri serverUri, AgentState saved)
     {
         try
         {
             using HttpAgentServer server = Connect(serverUri, state);
-            IReadOnlyList<DayChoice> choices = new AgentRunner(host, server, state, _ => { }).ChoicesForToday();
+            var runner = new AgentRunner(host, server, state, _ => { });
+            InternalOverview internals = runner.DescribeInternal();
+            Console.WriteLine("  Messages internes        : " + (internals.Domains.Count == 0
+                ? "aucun domaine interne publié (seul l'annuaire Exchange de l'organisation compte)"
+                : internals.Domains.Count + " domaine(s) interne(s) : " + string.Join(", ", internals.Domains.Take(8)) + (internals.Domains.Count > 8 ? ", …" : string.Empty)));
+            foreach (InternalSignatureInfo info in internals.Accounts)
+            {
+                Console.WriteLine("  Signature interne        : " + info.Account + " → " + (info.SignatureName is null
+                    ? "aucune signature (règle) quand tous les destinataires sont internes"
+                    : "« " + info.SignatureName + " »" + (info.VariantName is null ? string.Empty : " (" + info.VariantName + ")")));
+            }
+
+            if (internals.Accounts.Count == 0)
+            {
+                Console.WriteLine("  Signature interne        : aucune (même signature pour les messages internes et externes)");
+            }
+
+            IReadOnlyList<DayChoice> choices = runner.ChoicesForToday();
             if (choices.Count == 0)
             {
                 Console.WriteLine("  Signature du jour        : pas de choix (une seule signature possible par compte)");

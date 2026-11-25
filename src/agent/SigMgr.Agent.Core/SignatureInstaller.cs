@@ -33,6 +33,14 @@ public sealed class SignatureInstaller
 
     public static string NameFor(string account, bool several) => several ? BaseName + " (" + account + ")" : BaseName;
 
+    /// <summary>
+    /// Nom de la signature des messages internes dans la liste d'Outlook (« Signature Manager (messages internes) ») ;
+    /// avec l'adresse du compte quand plusieurs comptes ont des signatures internes différentes. Jamais par défaut :
+    /// l'agent la met à l'envoi quand tous les destinataires sont internes ; elle peut aussi être choisie à la main.
+    /// </summary>
+    public static string InternalName(string? account = null) =>
+        BaseName + (account is null ? " (messages internes)" : " (messages internes, " + account + ")");
+
     /// <summary>Longueur maximale du nom d'une signature au choix (après « Signature Manager - »).</summary>
     public const int MaxAlternativeNameLength = 60;
 

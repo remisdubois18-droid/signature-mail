@@ -28,6 +28,9 @@ internal sealed partial class OutlookSendGuard : IDisposable
 
     // Propriété MAPI publique : adresse SMTP de l'adresse représentée (« De » changé pour une boîte partagée).
     private const string SentRepresentingSmtpProperty = "http://schemas.microsoft.com/mapi/proptag/0x5D02001F";
+
+    // Propriété MAPI publique : adresse SMTP d'un destinataire (quand Outlook donne une adresse Exchange).
+    private const string SmtpAddressProperty = "http://schemas.microsoft.com/mapi/proptag/0x39FE001F";
     private const int MailItemClass = 43;
     private const int FormatPlain = 1;
     private const int FormatHtml = 2;
@@ -138,7 +141,8 @@ internal sealed partial class OutlookSendGuard : IDisposable
             itemSendId = dispid;
             Notice(StrictMode()
                 ? "Contrôle à l'envoi actif : si la signature est effacée dans un message, elle est remise au moment de l'envoi."
-                : "Outlook rejoint : un message envoyé au nom d'une boîte partagée (champ « De ») prend la signature de cette boîte.");
+                : "Outlook rejoint : un message envoyé au nom d'une boîte partagée (champ « De ») prend la signature de cette boîte ; "
+                    + "un message dont tous les destinataires sont internes prend la signature des messages internes, s'il y en a une.");
             Status = new AgentSendCheck(AgentSendCheckState.Active, "Outlook rejoint : signature contrôlée à chaque envoi");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -225,34 +229,33 @@ internal sealed partial class OutlookSendGuard : IDisposable
                 () => Read(() => (string?)mail.PropertyAccessor.GetProperty(SentRepresentingSmtpProperty)));
             bool otherSender = sender is not null && !string.Equals(sender, account, StringComparison.OrdinalIgnoreCase);
             AgentRunner current = runner();
-            if (!otherSender && !current.SendCheckEnabled)
+            bool byKind = otherSender ? current.InternalSignaturesPublished : current.InternalSignaturesForAccounts;
+            if (!otherSender && !current.SendCheckEnabled && !byKind)
             {
-                return; // ni boîte partagée ni mode strict : le corps du message n'est même pas lu
+                return; // ni boîte partagée, ni mode strict, ni signature des messages internes : le corps n'est même pas lu
             }
 
+            // Tous les destinataires internes ? Au moindre doute : message externe (signature habituelle).
+            MessageKind kind = byKind ? MessageAudience.Decide(Recipients(mail, current.InternalDomains), current.InternalDomains) : MessageKind.External;
             bool html = format == FormatHtml;
             string body = (html ? (string)mail.HTMLBody : (string)mail.Body) ?? string.Empty;
             string newBody = body;
             var images = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
             string? message = null;
-            if (otherSender)
+            if (otherSender || byKind)
             {
-                // Signature de la boîte partagée à la place de celle du compte (avec ou sans mode strict).
-                SenderSwap? swap = current.ForSender(account, sender!, body, html);
+                // Signature de l'adresse d'envoi et du type de message à la place de celle mise par Outlook (avec ou sans mode strict).
+                SenderSwap? swap = current.ForMessage(account, otherSender ? sender : null, body, html, kind);
                 if (swap?.NewBody is not null)
                 {
                     newBody = swap.NewBody;
                     Merge(images, swap.Images);
-                    message = swap.Outcome switch
-                    {
-                        SwapOutcome.Removed => "envoyé au nom de " + swap.Sender + " (règle « aucune signature ») : signature retirée.",
-                        _ => "envoyé au nom de " + swap.Sender + " : sa signature a été mise à la place de celle du compte.",
-                    };
+                    message = Describe(swap, otherSender, kind);
                 }
             }
 
-            // Mode strict : contrôle de la signature de l'adresse d'envoi réelle.
-            OutgoingCheck? check = current.CheckOutgoing(otherSender ? sender : account, newBody, html);
+            // Mode strict : contrôle de la signature de l'adresse d'envoi réelle, pour ce type de message.
+            OutgoingCheck? check = current.CheckOutgoing(otherSender ? sender : account, newBody, html, kind);
             if (check?.NewBody is not null)
             {
                 newBody = check.NewBody;
@@ -300,6 +303,94 @@ internal sealed partial class OutlookSendGuard : IDisposable
         {
             // Appelé par Outlook : aucune exception ne doit remonter (le message part tel quel).
             log("Contrôle à l'envoi : vérification impossible (" + ex.GetType().Name + ") — message envoyé tel quel.");
+        }
+    }
+
+    /// <summary>Ligne du journal après un changement de signature à l'envoi (sans contenu du message ni destinataire).</summary>
+    private static string Describe(SenderSwap swap, bool otherSender, MessageKind kind)
+    {
+        string who = otherSender ? "envoyé au nom de " + swap.Sender : kind == MessageKind.Internal ? "message interne" : "destinataire extérieur";
+        return swap.Outcome switch
+        {
+            SwapOutcome.Removed => who + " (règle « aucune signature ») : signature retirée.",
+            _ when otherSender => who + (kind == MessageKind.Internal ? " (message interne)" : string.Empty) + " : sa signature a été mise à la place de celle du compte.",
+            _ when kind == MessageKind.Internal => who + " : la signature des messages internes a été mise.",
+            _ => who + " : la signature habituelle a été remise à la place de celle des messages internes.",
+        };
+    }
+
+    /// <summary>
+    /// Destinataires du message (À, Cc, Cci), lus un par un tant qu'ils sont internes (<see cref="MessageAudience.Decide"/>
+    /// s'arrête au premier externe). Adresse e-mail d'un domaine interne : rien d'autre n'est lu ; sinon l'annuaire
+    /// Exchange (utilisateur ou liste de l'organisation) est consulté. Toute erreur : destinataire inconnu (externe).
+    /// </summary>
+    private static System.Collections.Generic.IEnumerable<MessageRecipient> Recipients(dynamic mail, System.Collections.Generic.IReadOnlyList<string> domains)
+    {
+        int count = ReadCount(mail);
+        if (count <= 0)
+        {
+            yield return new MessageRecipient(null, false); // destinataires illisibles : message externe
+            yield break;
+        }
+
+        for (int i = 1; i <= count; i++)
+        {
+            yield return ReadRecipient(mail, i, domains);
+        }
+    }
+
+    private static int ReadCount(dynamic mail)
+    {
+        try
+        {
+            return (int)mail.Recipients.Count;
+        }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException or InvalidComObjectException)
+        {
+            return -1;
+        }
+    }
+
+    private static MessageRecipient ReadRecipient(dynamic mail, int index, System.Collections.Generic.IReadOnlyList<string> domains)
+    {
+        try
+        {
+            dynamic recipient = mail.Recipients.Item(index);
+            string? address = Read(() => (string?)recipient.Address);
+            if (address is not null && address.Contains('@', StringComparison.Ordinal))
+            {
+                return new MessageRecipient(address, false); // adresse e-mail : le domaine suffit
+            }
+
+            string? smtp = Read(() => (string?)recipient.PropertyAccessor.GetProperty(SmtpAddressProperty));
+            if (smtp is not null && MessageAudience.IsInternalDomain(smtp, domains))
+            {
+                return new MessageRecipient(smtp, false);
+            }
+
+            // Adresse Exchange : utilisateur ou liste de distribution de l'organisation ?
+            dynamic? entry = recipient.AddressEntry;
+            if (entry is not null)
+            {
+                dynamic? user = entry.GetExchangeUser();
+                if (user is not null)
+                {
+                    return new MessageRecipient(Read(() => (string?)user.PrimarySmtpAddress) ?? smtp, true);
+                }
+
+                dynamic? list = entry.GetExchangeDistributionList();
+                if (list is not null)
+                {
+                    return new MessageRecipient(Read(() => (string?)list.PrimarySmtpAddress) ?? smtp, true);
+                }
+            }
+
+            return new MessageRecipient(smtp ?? address, false);
+        }
+        catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException
+            or ArgumentException or NotSupportedException or UnauthorizedAccessException or InvalidComObjectException)
+        {
+            return new MessageRecipient(null, false); // au moindre doute : externe
         }
     }
 

@@ -34,6 +34,16 @@ public sealed record OutgoingCheck(SigMgr.Gateway.ApplyOutcome Outcome, string? 
 /// </summary>
 public sealed record SenderSwap(SwapOutcome Outcome, string? NewBody, IReadOnlyDictionary<string, string> Images, string Sender);
 
+/// <summary>Signature des messages internes d'un compte Outlook.</summary>
+/// <param name="Account">Compte Outlook.</param>
+/// <param name="Address">Adresse de l'annuaire du compte.</param>
+/// <param name="SignatureName">Nom dans Outlook (« Signature Manager (messages internes) ») ; <c>null</c> : règle « aucune signature ».</param>
+/// <param name="VariantName">Nom de la signature donné par la console.</param>
+public sealed record InternalSignatureInfo(string Account, string Address, string? SignatureName, string? VariantName);
+
+/// <summary>Messages internes : domaines internes publiés et signature des messages internes de chaque compte qui en a une.</summary>
+public sealed record InternalOverview(IReadOnlyList<string> Domains, IReadOnlyList<InternalSignatureInfo> Accounts);
+
 /// <summary>
 /// Un cycle de l'agent (CR-001) : se présenter à la console, récupérer et vérifier la dernière publication signée,
 /// installer la signature de chaque compte Outlook, remettre en place ce qui a été modifié, rendre compte.
@@ -111,7 +121,10 @@ public sealed class AgentRunner
         bool installedAny = statuses.Any(s => s.Status == AgentAccountState.Installed);
         ApplyStrictMode(state, installedAny, personalInUse);
         SendCheckEnabled = state.HideOtherSignatures && installedAny;
-        SendGuardWanted = installedAny;
+        SendGuardWanted = installedAny || state.Installed.Count > 0;
+        InternalSignaturesPublished = published?.HasInternalSignatures == true;
+        InternalSignaturesForAccounts = published is not null && accounts.Any(a => published.HasInternal(state.Mappings.GetValueOrDefault(a) ?? a));
+        InternalDomains = published?.InternalDomains ?? [];
         AgentSendCheck? sendCheck = SendCheckStatus(state, installedAny);
         long applied = published?.Version ?? 0;
         state.CorrectionsTotal += corrections;
@@ -349,6 +362,21 @@ public sealed class AgentRunner
     public bool SendGuardWanted { get; private set; }
 
     /// <summary>
+    /// Vrai quand la dernière publication prévoit une signature propre aux messages internes (pour au moins une adresse) :
+    /// l'hôte regarde alors les destinataires de chaque message à l'envoi (<see cref="ForMessage"/>).
+    /// </summary>
+    public bool InternalSignaturesPublished { get; private set; }
+
+    /// <summary>
+    /// Vrai quand un compte Outlook de ce PC a une signature propre aux messages internes (sinon, pour un message envoyé par
+    /// le compte lui-même, les destinataires ne sont même pas lus).
+    /// </summary>
+    public bool InternalSignaturesForAccounts { get; private set; }
+
+    /// <summary>Domaines internes de la dernière publication (minuscules) : voir <see cref="MessageAudience"/>.</summary>
+    public IReadOnlyList<string> InternalDomains { get; private set; } = [];
+
+    /// <summary>
     /// Console dont la clé de signature a changé (réinstallée, données effacées) : peut-elle être reconnue ? En mode poste,
     /// oui si c'est bien la console de ce PC et de cet utilisateur (<see cref="AgentLayout.IsLocalConsole"/>). Null (console
     /// partagée) : jamais ; ses publications sont refusées par sécurité et le poste le signale (écran « Postes »).
@@ -395,7 +423,12 @@ public sealed class AgentRunner
     /// signature », expéditeur inconnu, publication indisponible).
     /// </summary>
     /// <param name="sender">Adresse du compte d'envoi (null : premier compte d'Outlook).</param>
-    public OutgoingCheck? CheckOutgoing(string? sender, string body, bool html)
+    /// <param name="kind">
+    /// Message interne (tous les destinataires internes) : la signature attendue est celle des messages internes, si
+    /// l'adresse en a une ; elle seule est correcte (la signature habituelle n'y est jamais remise). Message externe : la
+    /// signature habituelle (ou une signature au choix du jour) ; une signature des messages internes y est remplacée.
+    /// </param>
+    public OutgoingCheck? CheckOutgoing(string? sender, string body, bool html, MessageKind kind = MessageKind.External)
     {
         ArgumentNullException.ThrowIfNull(body);
         AgentState state = AgentState.Load(stateDirectory);
@@ -411,10 +444,11 @@ public sealed class AgentRunner
             return null;
         }
 
-        // Signature du jour (jours de la semaine, choix de la personne) : même règle que l'installation.
+        // Signature du jour (jours de la semaine, choix de la personne, type de message) : même règle que l'installation.
         string address = state.Mappings.GetValueOrDefault(account) ?? account;
-        Resolved resolved = Resolve(state, PublishedSignatures.Load(directory), address);
-        if (resolved.Effective is null)
+        PublishedSignatures published = PublishedSignatures.Load(directory);
+        (bool known, PublishedSignatures.Variant? expected, IReadOnlyList<string> accepted) = Expected(state, published, address, kind);
+        if (!known || expected is null)
         {
             return null;
         }
@@ -422,7 +456,7 @@ public sealed class AgentRunner
         SigMgr.Gateway.GatewayPolicy policy = SigMgr.Gateway.GatewayPolicy.Load(directory, SigMgr.Gateway.GatewayPolicy.KeepAssetReferences);
 
         // Toute signature au choix de la personne pour aujourd'hui (Insérer > Signature) est correcte : jamais remplacée.
-        foreach (string id in resolved.Alternatives.Prepend(resolved.Effective.Id).Distinct(StringComparer.Ordinal))
+        foreach (string id in accepted)
         {
             if (SigMgr.Gateway.SignatureApplier.CheckOutgoing(body, html, policy.Variant(id), replacePersonal: false).Outcome == SigMgr.Gateway.ApplyOutcome.AlreadyValid)
             {
@@ -430,8 +464,41 @@ public sealed class AgentRunner
             }
         }
 
-        (SigMgr.Gateway.ApplyOutcome outcome, string? newBody) = SigMgr.Gateway.SignatureApplier.CheckOutgoing(body, html, policy.Variant(resolved.Effective.Id), replacePersonal: true);
+        (SigMgr.Gateway.ApplyOutcome outcome, string? newBody) = SigMgr.Gateway.SignatureApplier.CheckOutgoing(body, html, policy.Variant(expected.Id), replacePersonal: true);
         return new OutgoingCheck(outcome, newBody, html && newBody is not null ? ImagesIn(newBody, directory) : new Dictionary<string, string>(StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// Signature attendue pour une adresse et un type de message, et signatures acceptées comme correctes : message
+    /// interne avec une signature propre aux messages internes → celle-ci seule (ou aucune : règle « aucune signature ») ;
+    /// sinon la signature du jour et les signatures au choix. <c>Known</c> faux : adresse absente de la publication.
+    /// </summary>
+    private (bool Known, PublishedSignatures.Variant? Expected, IReadOnlyList<string> Accepted) Expected(AgentState state, PublishedSignatures published, string address, MessageKind kind)
+    {
+        Resolved resolved = Resolve(state, published, address);
+        if (resolved.Assignment is null)
+        {
+            return (false, null, []);
+        }
+
+        if (kind == MessageKind.Internal && InternalVariant(published, address) is (true, var internalVariant))
+        {
+            return (true, internalVariant, internalVariant is null ? [] : [internalVariant.Id]);
+        }
+
+        return resolved.Effective is null
+            ? (true, null, [])
+            : (true, resolved.Effective, [.. resolved.Alternatives.Prepend(resolved.Effective.Id).Distinct(StringComparer.Ordinal)]);
+    }
+
+    /// <summary>
+    /// Signature des messages internes d'une adresse maintenant (périodes et jours de la semaine compris ; le choix du jour
+    /// ne s'y applique pas) : <c>Has</c> faux si l'adresse n'en a pas ; <c>Variant</c> null pour « aucune signature ».
+    /// </summary>
+    private (bool Has, PublishedSignatures.Variant? Variant) InternalVariant(PublishedSignatures published, string address)
+    {
+        PublishedSignatures.Assignment? rule = published.FindInternal(address, clock.GetUtcNow(), clock.LocalTimeZone);
+        return rule is null ? (false, null) : (true, rule.Action == "NoSignature" ? null : published.VariantFor(rule));
     }
 
     /// <summary>
@@ -446,6 +513,23 @@ public sealed class AgentRunner
     public SenderSwap? ForSender(string? account, string sender, string body, bool html)
     {
         ArgumentNullException.ThrowIfNull(sender);
+        return ForMessage(account, sender, body, html, MessageKind.External);
+    }
+
+    /// <summary>
+    /// Signature d'un message au moment de l'envoi, avec ou sans mode strict : celle de l'adresse d'envoi réelle (boîte
+    /// partagée choisie dans « De ») et du type de message — tous les destinataires internes : signature des messages
+    /// internes de cette adresse ; un destinataire extérieur : signature habituelle (une signature des messages internes
+    /// restée dans le message est remplacée). Notre signature qu'Outlook a mise dans le message est remplacée, retirée
+    /// (« aucune signature ») ou, à défaut, la bonne est ajoutée — voir <see cref="SignatureSwap"/>. Lecture seule de
+    /// l'état, sans contacter la console. <c>null</c> : rien à faire (même adresse et pas de signature propre aux messages
+    /// internes, adresse inconnue de la publication, publication indisponible) — le message part tel quel.
+    /// </summary>
+    /// <param name="account">Adresse du compte d'envoi (null : premier compte d'Outlook).</param>
+    /// <param name="sender">Adresse d'envoi réelle (« De ») ; null : le compte lui-même.</param>
+    /// <param name="kind">Message interne (tous les destinataires internes) ou externe.</param>
+    public SenderSwap? ForMessage(string? account, string? sender, string body, bool html, MessageKind kind)
+    {
         ArgumentNullException.ThrowIfNull(body);
         AgentState state = AgentState.Load(stateDirectory);
         if (state.PublicKey is null || store.ReadActiveVersion() is null || !store.LoadActive(Policy(state), out string? directory).IsValid || directory is null)
@@ -456,32 +540,43 @@ public sealed class AgentRunner
         IReadOnlyList<string> accounts = string.IsNullOrWhiteSpace(account) ? host.AccountAddresses() : [];
         string? from = !string.IsNullOrWhiteSpace(account) ? account.Trim() : accounts.Count > 0 ? accounts[0] : null;
         string fromAddress = from is null ? string.Empty : state.Mappings.GetValueOrDefault(from) ?? from;
-        string senderAddress = state.Mappings.GetValueOrDefault(sender.Trim()) ?? sender.Trim();
-        if (SameAddress(from, sender) || SameAddress(fromAddress, senderAddress))
+        string senderAddress = string.IsNullOrWhiteSpace(sender) ? fromAddress : state.Mappings.GetValueOrDefault(sender.Trim()) ?? sender.Trim();
+        bool sameSender = string.IsNullOrWhiteSpace(sender) || SameAddress(from, sender) || SameAddress(fromAddress, senderAddress);
+        PublishedSignatures published = PublishedSignatures.Load(directory);
+        if (senderAddress.Length == 0 || (sameSender && !published.HasInternal(senderAddress)))
         {
-            return null;
+            return null; // même signature quel que soit le message : Outlook a déjà mis la bonne
         }
 
-        PublishedSignatures published = PublishedSignatures.Load(directory);
-        Resolved target = Resolve(state, published, senderAddress);
-        if (target.Assignment is null)
+        (bool known, PublishedSignatures.Variant? wanted, IReadOnlyList<string> acceptedIds) = Expected(state, published, senderAddress, kind);
+        if (!known)
         {
             return null; // adresse inconnue de la publication : message inchangé
         }
 
-        PublishedSignatures.Variant? wanted = target.Effective;
         SwapSignature? signature = wanted is null ? null : new SwapSignature(wanted.Id, wanted.Html, wanted.Text);
+        List<PublishedSignatures.Variant> correct = [.. acceptedIds.Select(published.VariantById).OfType<PublishedSignatures.Variant>()];
 
-        // Nos signatures qu'Outlook a pu mettre dans le message : celles du compte d'envoi (du jour, automatique, au choix) et
-        // les fichiers installés par l'agent sur ce PC — jamais celle de l'expéditeur.
-        Resolved own = Resolve(state, published, fromAddress);
-        HashSet<string> ids = [.. new[] { own.Effective?.Id, own.Automatic?.Id }.Concat(own.Alternatives).OfType<string>().Where(id => id != wanted?.Id)];
-        string senderText = wanted is null ? string.Empty : CanonicalText(wanted.Text);
+        // Nos signatures qu'Outlook a pu mettre dans le message : toutes celles du compte d'envoi et de l'adresse d'envoi
+        // (habituelle, du jour, au choix, messages internes) et les fichiers installés par l'agent sur ce PC — jamais une
+        // signature correcte pour ce message (la voulue, ou une signature au choix du jour insérée à la main).
+        HashSet<string> ids = [.. published.VariantIdsOf(fromAddress).Concat(published.VariantIdsOf(senderAddress))
+            .Where(id => id != wanted?.Id && !acceptedIds.Contains(id, StringComparer.Ordinal))];
+        // Fichier installé d'une signature correcte : même texte ; pour un complément, la signature personnelle puis lui.
+        List<PublishedSignatures.Variant> good = [.. correct.Concat(wanted is null ? [] : [wanted])];
+        List<string> goodTexts = [.. good.Select(v => CanonicalText(v.Text)).Where(t => t.Length > 0)];
+        List<string> goodComplements = [.. good.Where(v => v.IsComplement).Select(v => CanonicalText(v.Text)).Where(t => t.Length > 0)];
         List<string> texts = [.. ids.Select(id => published.VariantById(id)?.Text).OfType<string>()
             .Concat(state.Installed.Select(i => InstalledText(i.Name)).OfType<string>())
-            .Where(t => CanonicalText(t) is { Length: > 0 } canonical && canonical != senderText)];
+            .Where(t => CanonicalText(t) is { Length: > 0 } canonical
+                && !goodTexts.Contains(canonical) && !goodComplements.Any(c => canonical.EndsWith(" " + c, StringComparison.Ordinal)))];
 
-        SwapResult result = SignatureSwap.Apply(body, html, signature, ids, texts);
+        SwapResult result = SignatureSwap.Apply(body, html, signature, ids, texts, [.. correct.Select(v => new SwapSignature(v.Id, v.Html, v.Text))]);
+        if (sameSender && result.Outcome == SwapOutcome.Inserted)
+        {
+            // Envoi par le compte lui-même sans aucune de nos signatures (effacée par la personne) : seul le mode strict la remet.
+            result = new SwapResult(SwapOutcome.Unchanged, null);
+        }
         return new SenderSwap(result.Outcome, result.Body, html && result.Body is not null ? ImagesIn(result.Body, directory) : new Dictionary<string, string>(StringComparer.Ordinal), senderAddress);
     }
 
@@ -907,6 +1002,26 @@ public sealed class AgentRunner
             }
         }
 
+        // Signature des messages internes : mise par l'agent à l'envoi quand tous les destinataires sont internes ; aussi
+        // installée dans Outlook (« Signature Manager (messages internes) ») pour être choisie à la main ; jamais par défaut.
+        foreach ((InternalSignatureInfo info, PublishedSignatures.Variant? variant) in InternalSignatures(state, accounts, published))
+        {
+            if (variant is null || info.SignatureName is not { } name || !used.Add(name))
+            {
+                continue; // « aucune signature » pour les messages internes, ou déjà installée pour un autre compte
+            }
+
+            switch (Put(state, name, ContentFor(state, published, variant, name), keep))
+            {
+                case Placed.Corrected:
+                    corrections++;
+                    break;
+                case Placed.Installed:
+                    log("Signature « " + name + " » installée : mise à l'envoi quand tous les destinataires sont internes (aussi au choix dans Outlook).");
+                    break;
+            }
+        }
+
         foreach (InstalledSignature obsolete in state.Installed.Where(i => keep.All(k => k.Name != i.Name)))
         {
             installer.Remove(obsolete.Name);
@@ -917,6 +1032,53 @@ public sealed class AgentRunner
         ordered.AddRange(accounts.Select(a => statuses.First(s => s.Account == a)));
         corrections += ApplyDefaults(state, ordered);
         return corrections;
+    }
+
+    /// <summary>
+    /// Signature des messages internes de chaque compte qui en a une : nom dans Outlook (« Signature Manager (messages
+    /// internes) », avec l'adresse si plusieurs comptes en ont de différentes ; <c>null</c> pour « aucune signature »).
+    /// </summary>
+    private List<(InternalSignatureInfo Info, PublishedSignatures.Variant? Variant)> InternalSignatures(AgentState state, IReadOnlyList<string> accounts, PublishedSignatures published)
+    {
+        var found = new List<(string Account, string Address, PublishedSignatures.Variant? Variant)>();
+        foreach (string account in accounts)
+        {
+            string address = state.Mappings.GetValueOrDefault(account) ?? account;
+            if (InternalVariant(published, address) is (true, var variant))
+            {
+                found.Add((account, address, variant));
+            }
+        }
+
+        bool several = found.Select(f => f.Variant?.Id).OfType<string>().Distinct(StringComparer.Ordinal).Count() > 1;
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var result = new List<(InternalSignatureInfo, PublishedSignatures.Variant?)>();
+        foreach ((string account, string address, PublishedSignatures.Variant? variant) in found)
+        {
+            string? name = null;
+            if (variant is not null && !names.TryGetValue(variant.Id, out name))
+            {
+                name = SignatureInstaller.InternalName(several ? account : null);
+                names[variant.Id] = name;
+            }
+
+            result.Add((new InternalSignatureInfo(account, address, name, variant?.DisplayName), variant));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Messages internes, pour le diagnostic : domaines internes publiés et signature des messages internes de chaque
+    /// compte qui en a une. Lecture seule, sans contacter la console.
+    /// </summary>
+    public InternalOverview DescribeInternal()
+    {
+        AgentState state = AgentState.Load(stateDirectory);
+        PublishedSignatures? published = host.OfficeVersion is null ? null : LoadPublished(state);
+        return published is null
+            ? new InternalOverview([], [])
+            : new InternalOverview(published.InternalDomains, [.. InternalSignatures(state, host.AccountAddresses(), published).Select(i => i.Info)]);
     }
 
     private enum Placed
