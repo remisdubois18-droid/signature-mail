@@ -49,13 +49,17 @@ internal sealed class FakeAgentConsole : IAgentServer, IDisposable
     public void Report(AgentReport report) => Reports.Add(report);
 
     /// <summary>Publie une nouvelle version : affectations et variantes (objets sérialisés en JSON, noms en camelCase).</summary>
-    public long Publish(IEnumerable<object> assignments, IEnumerable<object> variants, IReadOnlyDictionary<string, byte[]>? assets = null)
+    /// <param name="internalDomains">Domaines internes de l'organisation (messages internes) ; absent des anciens paquets.</param>
+    public long Publish(IEnumerable<object> assignments, IEnumerable<object> variants, IReadOnlyDictionary<string, byte[]>? assets = null, IReadOnlyList<string>? internalDomains = null)
     {
         long version = ++Latest;
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        byte[] assignmentsJson = internalDomains is null
+            ? JsonSerializer.SerializeToUtf8Bytes(new { version, assignments }, options)
+            : JsonSerializer.SerializeToUtf8Bytes(new { version, internalDomains, assignments }, options);
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
-            ["data/assignments.json"] = JsonSerializer.SerializeToUtf8Bytes(new { version, assignments }, options),
+            ["data/assignments.json"] = assignmentsJson,
             ["data/variants.json"] = JsonSerializer.SerializeToUtf8Bytes(new { version, variants }, options),
         };
         foreach ((string name, byte[] content) in assets ?? new Dictionary<string, byte[]>())
@@ -89,8 +93,11 @@ internal sealed class FakeAgentConsole : IAgentServer, IDisposable
             SignatureFingerprint.FromHtml(inner), SignatureFingerprint.FromPlainText(string.Join("\n", lines)), placement);
     }
 
-    /// <summary>Affectation d'une adresse (règle de base), avec ses périodes et ses signatures au choix.</summary>
-    public static object Assignment(string address, string? variantId, IReadOnlyList<object>? periods = null, IReadOnlyList<string>? alternatives = null) => new
+    /// <summary>
+    /// Affectation d'une adresse (règle de base), avec ses périodes, ses signatures au choix et sa signature des messages
+    /// internes (<see cref="Internal"/>).
+    /// </summary>
+    public static object Assignment(string address, string? variantId, IReadOnlyList<object>? periods = null, IReadOnlyList<string>? alternatives = null, object? internalRule = null) => new
     {
         address,
         personId = "p-" + address,
@@ -101,6 +108,18 @@ internal sealed class FakeAgentConsole : IAgentServer, IDisposable
         variantId,
         periods,
         alternatives,
+        @internal = internalRule,
+    };
+
+    /// <summary>Signature des messages internes d'une adresse (null : « aucune signature »), avec ses périodes.</summary>
+    public static object Internal(string? variantId, IReadOnlyList<object>? periods = null) => new
+    {
+        ruleId = "regle-interne",
+        action = variantId is null ? "NoSignature" : "ApplyTemplate",
+        @lock = "FillOnly",
+        templateId = "modele",
+        variantId,
+        periods,
     };
 
     /// <summary>Période programmée, éventuellement limitée à certains jours de la semaine (ISO : 1 = lundi).</summary>

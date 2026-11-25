@@ -30,8 +30,10 @@ public sealed record SwapSignature(string VariantId, string Html, string Text);
 public sealed record SwapResult(SwapOutcome Outcome, string? Body);
 
 /// <summary>
-/// Message envoyé au nom d'une autre adresse que celle du compte Outlook (boîte partagée choisie dans « De ») : Outlook y a
-/// mis la signature du compte ; elle est remplacée par celle de l'adresse d'envoi. Fonction pure (testée hors Windows).
+/// Remplace dans un message, au moment de l'envoi, la signature qu'Outlook y a mise par celle qui convient : celle de
+/// l'adresse d'envoi quand une boîte partagée est choisie dans « De », celle des messages internes quand tous les
+/// destinataires sont internes (et inversement, la signature habituelle quand un destinataire extérieur s'ajoute).
+/// Fonction pure (testée hors Windows).
 /// <list type="bullet">
 /// <item>Notre bloc de signature est repéré dans la nouvelle rédaction (avant l'historique cité) : par ses marqueurs (et,
 /// s'il est précédé du repère « _MailAutoSig » posé par Outlook, depuis ce repère : signature personnelle d'un complément
@@ -64,12 +66,25 @@ public static partial class SignatureSwap
     /// Version texte de nos signatures qu'Outlook a pu insérer (variantes du compte, fichiers installés par l'agent) : sert à
     /// reconnaître notre bloc quand les marqueurs ont été perdus. Jamais celle de l'expéditeur.
     /// </param>
-    public static SwapResult Apply(string body, bool html, SwapSignature? sender, IReadOnlyCollection<string> ownVariantIds, IReadOnlyList<string> ownTexts)
+    /// <param name="accepted">
+    /// Autres signatures correctes pour ce message (signatures au choix du jour, insérées à la main) : jamais remplacées ; si
+    /// l'une d'elles est déjà dans le message, rien n'est ajouté.
+    /// </param>
+    public static SwapResult Apply(string body, bool html, SwapSignature? sender, IReadOnlyCollection<string> ownVariantIds, IReadOnlyList<string> ownTexts,
+        IReadOnlyCollection<SwapSignature>? accepted = null)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentNullException.ThrowIfNull(ownVariantIds);
         ArgumentNullException.ThrowIfNull(ownTexts);
-        return html ? ApplyHtml(body, sender, ownVariantIds, ownTexts) : ApplyText(body, sender, ownTexts);
+        List<SwapSignature> also = [.. (accepted ?? []).Where(a => a.VariantId != sender?.VariantId)];
+        return html ? ApplyHtml(body, sender, ownVariantIds, ownTexts, also) : ApplyText(body, sender, ownTexts, also);
+    }
+
+    /// <summary>Texte visible du HTML d'une signature (entre ses marqueurs s'il en a).</summary>
+    private static string VisibleHtmlText(string signatureHtml)
+    {
+        MarkerSearchResult inner = SignatureMarkers.Find(signatureHtml);
+        return SignatureFingerprint.CanonicalizeHtml(inner.Status == MarkerSearchStatus.Found ? inner.InnerHtml! : signatureHtml).Text;
     }
 
     /// <summary>
@@ -123,30 +138,32 @@ public static partial class SignatureSwap
         return EmailPattern().IsMatch(text) ? text : null;
     }
 
-    private static SwapResult ApplyHtml(string body, SwapSignature? sender, IReadOnlyCollection<string> ids, IReadOnlyList<string> texts)
+    private static SwapResult ApplyHtml(string body, SwapSignature? sender, IReadOnlyCollection<string> ids, IReadOnlyList<string> texts, List<SwapSignature> accepted)
     {
         int quote = QuoteStartHtml(body);
         int zoneEnd = quote >= 0 ? quote : EndOfHtmlContent(body);
         string zone = body[..zoneEnd];
         MarkerSearchResult marker = SignatureMarkers.Find(zone);
-        if (sender is not null && marker.Status == MarkerSearchStatus.Found && string.Equals(marker.VariantId, sender.VariantId, StringComparison.Ordinal))
+        if (sender is not null && marker.Status == MarkerSearchStatus.Found
+            && (string.Equals(marker.VariantId, sender.VariantId, StringComparison.Ordinal) || accepted.Any(a => a.VariantId == marker.VariantId)))
         {
             return new SwapResult(SwapOutcome.Unchanged, null);
         }
 
-        string expected = string.Empty;
-        if (sender is not null)
-        {
-            MarkerSearchResult inner = SignatureMarkers.Find(sender.Html);
-            expected = SignatureFingerprint.CanonicalizeHtml(inner.Status == MarkerSearchStatus.Found ? inner.InnerHtml! : sender.Html).Text;
-        }
+        string expected = sender is null ? string.Empty : VisibleHtmlText(sender.Html);
+        List<string> correct = [.. accepted.Select(a => VisibleHtmlText(a.Html)).Prepend(expected).Where(t => t.Length > 0)];
 
         // Notre bloc d'abord : la signature d'une boîte partagée reprend souvent des lignes de celle de la personne.
         if (OwnBlock(body, zone, marker, ids, texts) is (int start, int end, int textEnd))
         {
-            // Signature de l'expéditeur déjà ailleurs dans la rédaction (insérée à la main) : notre bloc est seulement retiré.
-            bool elsewhere = expected.Length > 0
-                && SignatureFingerprint.CanonicalizeHtml(zone[..start] + zone[end..]).Text.Contains(expected, StringComparison.Ordinal);
+            if (correct.Contains(SignatureFingerprint.CanonicalizeHtml(zone[start..end]).Text))
+            {
+                return new SwapResult(SwapOutcome.Unchanged, null); // c'est déjà une signature correcte (marqueurs perdus)
+            }
+
+            // Bonne signature déjà ailleurs dans la rédaction (insérée à la main) : notre bloc est seulement retiré.
+            string rest = SignatureFingerprint.CanonicalizeHtml(zone[..start] + zone[end..]).Text;
+            bool elsewhere = correct.Any(t => rest.Contains(t, StringComparison.Ordinal));
             return new SwapResult(sender is null ? SwapOutcome.Removed : SwapOutcome.Replaced,
                 ReplaceBalanced(body, start, end, sender is null || elsewhere ? string.Empty : sender.Html, textEnd));
         }
@@ -156,7 +173,8 @@ public static partial class SignatureSwap
             return new SwapResult(SwapOutcome.Unchanged, null);
         }
 
-        if (expected.Length > 0 && SignatureFingerprint.CanonicalizeHtml(zone).Text.Contains(expected, StringComparison.Ordinal))
+        string visible = SignatureFingerprint.CanonicalizeHtml(zone).Text;
+        if (correct.Any(t => visible.Contains(t, StringComparison.Ordinal)))
         {
             return new SwapResult(SwapOutcome.Unchanged, null); // déjà là, marqueurs perdus par l'éditeur
         }
@@ -305,7 +323,7 @@ public static partial class SignatureSwap
         return html[..start] + closers + replacement + trailingClosers + string.Concat(open.Select(o => o.Tag)) + html[end..];
     }
 
-    private static SwapResult ApplyText(string body, SwapSignature? sender, IReadOnlyList<string> texts)
+    private static SwapResult ApplyText(string body, SwapSignature? sender, IReadOnlyList<string> texts, List<SwapSignature> accepted)
     {
         bool crlf = body.Contains("\r\n", StringComparison.Ordinal);
         string normalized = body.Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -314,6 +332,7 @@ public static partial class SignatureSwap
         string zone = normalized[..zoneEnd];
         string plain = sender is null ? string.Empty : StripSeparator(sender.Text).Trim('\n');
         string expected = SignatureFingerprint.CanonicalizeText(plain);
+        List<string> correct = [.. accepted.Select(a => SignatureFingerprint.CanonicalizeText(StripSeparator(a.Text))).Prepend(expected).Where(t => t.Length > 0)];
 
         // Notre bloc d'abord (la plus longue de nos signatures retrouvée : composée plutôt que le complément seul).
         (int Start, int End)? block = null;
@@ -327,8 +346,13 @@ public static partial class SignatureSwap
 
         if (block is { } b)
         {
-            bool elsewhere = expected.Length > 0
-                && SignatureFingerprint.CanonicalizeText(zone[..b.Start] + zone[b.End..]).Contains(expected, StringComparison.Ordinal);
+            if (correct.Contains(SignatureFingerprint.CanonicalizeText(zone[b.Start..b.End])))
+            {
+                return new SwapResult(SwapOutcome.Unchanged, null); // c'est déjà une signature correcte
+            }
+
+            string rest = SignatureFingerprint.CanonicalizeText(zone[..b.Start] + zone[b.End..]);
+            bool elsewhere = correct.Any(t => rest.Contains(t, StringComparison.Ordinal));
             int start = b.Start;
             if ((sender is null || elsewhere) && SeparatorAbove(normalized, start) is int separator)
             {
@@ -339,8 +363,8 @@ public static partial class SignatureSwap
             return new SwapResult(sender is null ? SwapOutcome.Removed : SwapOutcome.Replaced, crlf ? result.Replace("\n", "\r\n", StringComparison.Ordinal) : result);
         }
 
-        if (sender is null || plain.Length == 0
-            || SignatureFingerprint.CanonicalizeText(zone).Contains(expected, StringComparison.Ordinal))
+        string visible = SignatureFingerprint.CanonicalizeText(zone);
+        if (sender is null || plain.Length == 0 || correct.Any(t => visible.Contains(t, StringComparison.Ordinal)))
         {
             return new SwapResult(SwapOutcome.Unchanged, null);
         }
