@@ -236,7 +236,7 @@ internal sealed partial class OutlookSendGuard : IDisposable
             }
 
             // Tous les destinataires internes ? Au moindre doute : message externe (signature habituelle).
-            MessageKind kind = byKind ? MessageAudience.Decide(Recipients(mail, current.InternalDomains), current.InternalDomains) : MessageKind.External;
+            AudienceKind kind = byKind ? MessageAudience.Decide(Recipients(mail, current.InternalDomains), current.InternalDomains) : AudienceKind.External;
             bool html = format == FormatHtml;
             string body = (html ? (string)mail.HTMLBody : (string)mail.Body) ?? string.Empty;
             string newBody = body;
@@ -307,14 +307,14 @@ internal sealed partial class OutlookSendGuard : IDisposable
     }
 
     /// <summary>Ligne du journal après un changement de signature à l'envoi (sans contenu du message ni destinataire).</summary>
-    private static string Describe(SenderSwap swap, bool otherSender, MessageKind kind)
+    private static string Describe(SenderSwap swap, bool otherSender, AudienceKind kind)
     {
-        string who = otherSender ? "envoyé au nom de " + swap.Sender : kind == MessageKind.Internal ? "message interne" : "destinataire extérieur";
+        string who = otherSender ? "envoyé au nom de " + swap.Sender : kind == AudienceKind.Internal ? "message interne" : "destinataire extérieur";
         return swap.Outcome switch
         {
             SwapOutcome.Removed => who + " (règle « aucune signature ») : signature retirée.",
-            _ when otherSender => who + (kind == MessageKind.Internal ? " (message interne)" : string.Empty) + " : sa signature a été mise à la place de celle du compte.",
-            _ when kind == MessageKind.Internal => who + " : la signature des messages internes a été mise.",
+            _ when otherSender => who + (kind == AudienceKind.Internal ? " (message interne)" : string.Empty) + " : sa signature a été mise à la place de celle du compte.",
+            _ when kind == AudienceKind.Internal => who + " : la signature des messages internes a été mise.",
             _ => who + " : la signature habituelle a été remise à la place de celle des messages internes.",
         };
     }

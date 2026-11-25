@@ -561,6 +561,12 @@ function explanation(e, p) {
     else sentence.append(': c\'est celle de tout le personnel, et aucune signature plus précise ne concerne ', who, '.');
   }
   box.append(sentence);
+  // Messages internes (tous les destinataires dans l'organisation) : une autre signature quand c'est le cas.
+  if (e.internal && (e.internal.signature || e.internal.templateId)) {
+    box.append(h('p', { class: 'dir-explain-internal', id: 'dir-explain-internal' }, h('strong', { text: 'Messages internes : ' }),
+      e.internal.templateId ? ['la signature « ', ficheLink({ href: '#/templates/' + encodeURIComponent(e.internal.templateId), text: e.internal.signature || e.internal.templateId, className: 'dir-explain-link' }), ' »'] : '« ' + e.internal.signature + ' »',
+      e.internal.ruleName ? ' (« ' + e.internal.ruleName + ' »)' : '', ' quand tous les destinataires sont dans l\'organisation.'));
+  }
   if (e.rule && ['applied', 'personal', 'nosignature'].includes(e.status)) {
     order.append('Dans Destinataires et périodes, « ', rLink(e.rule), ' » est la plus précise pour ', who,
       ...(e.overridden && e.overridden.length ? [' : elle passe avant ', ...names(e.overridden)] : []), '.');

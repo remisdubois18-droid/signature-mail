@@ -132,28 +132,28 @@ public sealed class MessagesInternesTests : IDisposable
     public void Message_interne_seulement_si_tous_les_destinataires_le_sont()
     {
         static MessageRecipient R(string? address, bool organization) => new(address, organization);
-        MessageKind Kind(params MessageRecipient[] recipients) => MessageAudience.Decide(recipients, Domains);
+        AudienceKind Kind(params MessageRecipient[] recipients) => MessageAudience.Decide(recipients, Domains);
 
-        Assert.Equal(MessageKind.Internal, Kind(R("bob@exemple.fr", false), R("CHLOE@Service.Exemple.FR", false), R("prof@conservatoire.example", false)));
-        Assert.Equal(MessageKind.Internal, Kind(R("Bob Durand <bob@exemple.fr>", false)));
+        Assert.Equal(AudienceKind.Internal, Kind(R("bob@exemple.fr", false), R("CHLOE@Service.Exemple.FR", false), R("prof@conservatoire.example", false)));
+        Assert.Equal(AudienceKind.Internal, Kind(R("Bob Durand <bob@exemple.fr>", false)));
         // Un seul destinataire extérieur : message externe.
-        Assert.Equal(MessageKind.External, Kind(R("bob@exemple.fr", false), R("client@ailleurs.example", false)));
+        Assert.Equal(AudienceKind.External, Kind(R("bob@exemple.fr", false), R("client@ailleurs.example", false)));
         // Domaines voisins, pas des sous-domaines.
-        Assert.Equal(MessageKind.External, Kind(R("x@evil-exemple.fr", false)));
-        Assert.Equal(MessageKind.External, Kind(R("x@exemple.fr.ailleurs.example", false)));
+        Assert.Equal(AudienceKind.External, Kind(R("x@evil-exemple.fr", false)));
+        Assert.Equal(AudienceKind.External, Kind(R("x@exemple.fr.ailleurs.example", false)));
         // Adresse Exchange (sans adresse e-mail lisible) reconnue dans l'annuaire de l'organisation : interne.
-        Assert.Equal(MessageKind.Internal, Kind(R("/o=Mairie/ou=Exchange/cn=Recipients/cn=bob", true)));
+        Assert.Equal(AudienceKind.Internal, Kind(R("/o=Mairie/ou=Exchange/cn=Recipients/cn=bob", true)));
         // Inconnu, illisible : externe.
-        Assert.Equal(MessageKind.External, Kind(R("/o=Mairie/ou=Exchange/cn=Recipients/cn=bob", false)));
-        Assert.Equal(MessageKind.External, Kind(R(null, false)));
-        Assert.Equal(MessageKind.External, Kind());
+        Assert.Equal(AudienceKind.External, Kind(R("/o=Mairie/ou=Exchange/cn=Recipients/cn=bob", false)));
+        Assert.Equal(AudienceKind.External, Kind(R(null, false)));
+        Assert.Equal(AudienceKind.External, Kind());
         // Dans l'annuaire mais adresse principale hors des domaines internes (contact extérieur) : externe.
-        Assert.Equal(MessageKind.External, Kind(R("partenaire@ailleurs.example", true)));
+        Assert.Equal(AudienceKind.External, Kind(R("partenaire@ailleurs.example", true)));
         // Aucun domaine publié : seul l'annuaire Exchange compte.
-        Assert.Equal(MessageKind.Internal, MessageAudience.Decide([R("bob@exemple.fr", true)], []));
-        Assert.Equal(MessageKind.External, MessageAudience.Decide([R("bob@exemple.fr", false)], []));
+        Assert.Equal(AudienceKind.Internal, MessageAudience.Decide([R("bob@exemple.fr", true)], []));
+        Assert.Equal(AudienceKind.External, MessageAudience.Decide([R("bob@exemple.fr", false)], []));
         // Trop de destinataires pour les regarder un par un : externe.
-        Assert.Equal(MessageKind.External, MessageAudience.Decide(Enumerable.Repeat(new MessageRecipient("a@exemple.fr", false), MessageAudience.MaxRecipients + 1), Domains));
+        Assert.Equal(AudienceKind.External, MessageAudience.Decide(Enumerable.Repeat(new MessageRecipient("a@exemple.fr", false), MessageAudience.MaxRecipients + 1), Domains));
 
         // La lecture s'arrête au premier destinataire extérieur (les suivants ne sont pas lus dans Outlook).
         static IEnumerable<MessageRecipient> StopsEarly()
@@ -162,7 +162,7 @@ public sealed class MessagesInternesTests : IDisposable
             throw new InvalidOperationException("ne doit pas être lu");
         }
 
-        Assert.Equal(MessageKind.External, MessageAudience.Decide(StopsEarly(), Domains));
+        Assert.Equal(AudienceKind.External, MessageAudience.Decide(StopsEarly(), Domains));
         Assert.Equal("exemple.fr", MessageAudience.NormalizeDomain(" @Exemple.FR. "));
         Assert.Null(MessageAudience.NormalizeDomain("pas un domaine"));
     }
@@ -179,42 +179,42 @@ public sealed class MessagesInternesTests : IDisposable
         string external = Start + External.Html + End;
 
         // Tous les destinataires internes : la signature des messages internes à la place de la signature habituelle.
-        SenderSwap toInternal = runner.ForMessage(Alice, null, external, html: true, MessageKind.Internal)!;
+        SenderSwap toInternal = runner.ForMessage(Alice, null, external, html: true, AudienceKind.Internal)!;
         Assert.Equal(SwapOutcome.Replaced, toInternal.Outcome);
         Assert.Contains("sm1-b.v-interne.", toInternal.NewBody, StringComparison.Ordinal);
         Assert.Contains("Poste 4589", toInternal.NewBody, StringComparison.Ordinal);
         Assert.DoesNotContain("confidentiels", toInternal.NewBody, StringComparison.Ordinal);
 
         // Signature effacée par la personne : rien n'est ajouté sans mode strict (seul un échange est fait).
-        Assert.Null(runner.ForMessage(Alice, null, Start + End, html: true, MessageKind.Internal)!.NewBody);
+        Assert.Null(runner.ForMessage(Alice, null, Start + End, html: true, AudienceKind.Internal)!.NewBody);
 
         // Un destinataire extérieur ajouté ensuite (brouillon repris) : la signature habituelle revient.
-        SenderSwap back = runner.ForMessage(Alice, null, toInternal.NewBody!, html: true, MessageKind.External)!;
+        SenderSwap back = runner.ForMessage(Alice, null, toInternal.NewBody!, html: true, AudienceKind.External)!;
         Assert.Equal(SwapOutcome.Replaced, back.Outcome);
         Assert.Contains("confidentiels", back.NewBody, StringComparison.Ordinal);
         Assert.DoesNotContain("Poste 4589", back.NewBody, StringComparison.Ordinal);
 
         // Message externe avec la signature habituelle : rien à changer.
-        Assert.Null(runner.ForMessage(Alice, null, external, html: true, MessageKind.External)!.NewBody);
+        Assert.Null(runner.ForMessage(Alice, null, external, html: true, AudienceKind.External)!.NewBody);
         // Déjà la signature des messages internes : rien à changer (jamais deux fois).
-        Assert.Null(runner.ForMessage(Alice, null, toInternal.NewBody!, html: true, MessageKind.Internal)!.NewBody);
+        Assert.Null(runner.ForMessage(Alice, null, toInternal.NewBody!, html: true, AudienceKind.Internal)!.NewBody);
 
         // Insérée par Outlook (marqueurs perdus, repère « _MailAutoSig ») : remplacée aussi.
         string outlookInserted = Start + "<p class=MsoNormal><a name=\"_MailAutoSig\">Alice Martin</a><br>Chargée de mission<br>Pôle Culture<br>01 23 45 67 89"
             + "<br>Ce message et ses pièces jointes sont confidentiels.</p>" + End;
-        Assert.Null(runner.ForMessage(Alice, null, outlookInserted, html: true, MessageKind.External)!.NewBody);
-        SenderSwap fromOutlook = runner.ForMessage(Alice, null, outlookInserted, html: true, MessageKind.Internal)!;
+        Assert.Null(runner.ForMessage(Alice, null, outlookInserted, html: true, AudienceKind.External)!.NewBody);
+        SenderSwap fromOutlook = runner.ForMessage(Alice, null, outlookInserted, html: true, AudienceKind.Internal)!;
         Assert.Equal(SwapOutcome.Replaced, fromOutlook.Outcome);
         Assert.DoesNotContain("confidentiels", fromOutlook.NewBody, StringComparison.Ordinal);
 
         // Le lundi : signature interne du lundi (jours de la semaine, heure du PC).
         clock.Now = Monday;
-        Assert.Contains("permanence du lundi", runner.ForMessage(Alice, null, external, html: true, MessageKind.Internal)!.NewBody, StringComparison.Ordinal);
+        Assert.Contains("permanence du lundi", runner.ForMessage(Alice, null, external, html: true, AudienceKind.Internal)!.NewBody, StringComparison.Ordinal);
 
         // Texte brut : tel qu'Outlook insère le fichier .txt.
         clock.Now = Monday.AddDays(1);
         runner.RunCycle();
-        SenderSwap text = runner.ForMessage(Alice, null, "Bonjour,\r\n\r\n" + outlook.Text(), html: false, MessageKind.Internal)!;
+        SenderSwap text = runner.ForMessage(Alice, null, "Bonjour,\r\n\r\n" + outlook.Text(), html: false, AudienceKind.Internal)!;
         Assert.Equal("Bonjour,\r\n\r\nAlice Martin\r\nPôle Culture\r\nPoste 4589", text.NewBody);
     }
 
@@ -228,19 +228,19 @@ public sealed class MessagesInternesTests : IDisposable
         // « Aujourd'hui je travaille pour… Pôle Sport » : vaut pour l'extérieur ; les messages internes gardent la leur.
         runner.ChooseForToday(Alice, Sport.Id);
         string sport = Start + Sport.Html + End;
-        Assert.Null(runner.ForMessage(Alice, null, sport, html: true, MessageKind.External)!.NewBody);
-        Assert.Contains("Poste 4589", runner.ForMessage(Alice, null, sport, html: true, MessageKind.Internal)!.NewBody, StringComparison.Ordinal);
+        Assert.Null(runner.ForMessage(Alice, null, sport, html: true, AudienceKind.External)!.NewBody);
+        Assert.Contains("Poste 4589", runner.ForMessage(Alice, null, sport, html: true, AudienceKind.Internal)!.NewBody, StringComparison.Ordinal);
 
         // Signature au choix insérée à la main dans un message externe : jamais remplacée ni doublée.
         runner.ChooseForToday(Alice, null);
-        Assert.Null(runner.ForMessage(Alice, null, sport, html: true, MessageKind.External)!.NewBody);
+        Assert.Null(runner.ForMessage(Alice, null, sport, html: true, AudienceKind.External)!.NewBody);
         string sportByHand = Start + "<p class=MsoNormal><a name=\"_MailAutoSig\">Alice Martin</a><br>Éducatrice sportive<br>Pôle Sport<br>01 98 76 54 32</p>" + End;
-        Assert.Null(runner.ForMessage(Alice, null, sportByHand, html: true, MessageKind.External)!.NewBody);
+        Assert.Null(runner.ForMessage(Alice, null, sportByHand, html: true, AudienceKind.External)!.NewBody);
 
         // Bruno : « aucune signature » pour les messages internes → la sienne est retirée ; aucune signature interne installée.
         (FakeOutlookProfile brunoOutlook, AgentRunner bruno) = Pc(Bruno);
         bruno.RunCycle();
-        SenderSwap removed = bruno.ForMessage(Bruno, null, Start + BrunoExternal.Html + End, html: true, MessageKind.Internal)!;
+        SenderSwap removed = bruno.ForMessage(Bruno, null, Start + BrunoExternal.Html + End, html: true, AudienceKind.Internal)!;
         Assert.Equal(SwapOutcome.Removed, removed.Outcome);
         Assert.Equal(Start + End, removed.NewBody);
         Assert.DoesNotContain(brunoOutlook.Signatures(), s => s.Contains("messages internes", StringComparison.Ordinal));
@@ -258,27 +258,27 @@ public sealed class MessagesInternesTests : IDisposable
         string erased = Start + End;
 
         // Signature effacée : celle du type de message est remise.
-        OutgoingCheck internalErased = runner.CheckOutgoing(Alice, erased, html: true, MessageKind.Internal)!;
+        OutgoingCheck internalErased = runner.CheckOutgoing(Alice, erased, html: true, AudienceKind.Internal)!;
         Assert.Equal(SigMgr.Gateway.ApplyOutcome.Inserted, internalErased.Outcome);
         Assert.Contains("Poste 4589", internalErased.NewBody, StringComparison.Ordinal);
         Assert.DoesNotContain("confidentiels", internalErased.NewBody, StringComparison.Ordinal);
-        Assert.Contains("confidentiels", runner.CheckOutgoing(Alice, erased, html: true, MessageKind.External)!.NewBody, StringComparison.Ordinal);
+        Assert.Contains("confidentiels", runner.CheckOutgoing(Alice, erased, html: true, AudienceKind.External)!.NewBody, StringComparison.Ordinal);
 
         // Signature interne dans un message interne : correcte. Dans un message avec un destinataire extérieur : remplacée.
         string withInternal = Start + InternalSig.Html + End;
-        Assert.Null(runner.CheckOutgoing(Alice, withInternal, html: true, MessageKind.Internal)!.NewBody);
-        OutgoingCheck mixed = runner.CheckOutgoing(Alice, withInternal, html: true, MessageKind.External)!;
+        Assert.Null(runner.CheckOutgoing(Alice, withInternal, html: true, AudienceKind.Internal)!.NewBody);
+        OutgoingCheck mixed = runner.CheckOutgoing(Alice, withInternal, html: true, AudienceKind.External)!;
         Assert.Equal(SigMgr.Gateway.ApplyOutcome.Replaced, mixed.Outcome);
         Assert.Contains("confidentiels", mixed.NewBody, StringComparison.Ordinal);
 
         // Signature habituelle dans un message interne : remplacée, jamais remise.
-        OutgoingCheck internalMessage = runner.CheckOutgoing(Alice, Start + External.Html + End, html: true, MessageKind.Internal)!;
+        OutgoingCheck internalMessage = runner.CheckOutgoing(Alice, Start + External.Html + End, html: true, AudienceKind.Internal)!;
         Assert.Contains("Poste 4589", internalMessage.NewBody, StringComparison.Ordinal);
         Assert.DoesNotContain("confidentiels", internalMessage.NewBody, StringComparison.Ordinal);
 
         // Comme à l'envoi : échange d'abord, puis contrôle → rien de plus à faire.
-        SenderSwap swapped = runner.ForMessage(Alice, null, Start + External.Html + End, html: true, MessageKind.Internal)!;
-        Assert.Null(runner.CheckOutgoing(Alice, swapped.NewBody!, html: true, MessageKind.Internal)!.NewBody);
+        SenderSwap swapped = runner.ForMessage(Alice, null, Start + External.Html + End, html: true, AudienceKind.Internal)!;
+        Assert.Null(runner.CheckOutgoing(Alice, swapped.NewBody!, html: true, AudienceKind.Internal)!.NewBody);
     }
 
     [Fact]
@@ -345,23 +345,23 @@ public sealed class MessagesInternesTests : IDisposable
         string body = Start + External.Html + End;
 
         // Au nom de la boîte partagée, tous destinataires internes : la signature interne de la boîte.
-        SenderSwap internalBox = runner.ForMessage(Alice, CultureBox, body, html: true, MessageKind.Internal)!;
+        SenderSwap internalBox = runner.ForMessage(Alice, CultureBox, body, html: true, AudienceKind.Internal)!;
         Assert.Equal(SwapOutcome.Replaced, internalBox.Outcome);
         Assert.Contains("Boîte du Pôle Culture", internalBox.NewBody, StringComparison.Ordinal);
         Assert.DoesNotContain("Alice Martin", internalBox.NewBody, StringComparison.Ordinal);
 
         // Un destinataire extérieur : la signature habituelle de la boîte.
-        SenderSwap externalBox = runner.ForMessage(Alice, CultureBox, body, html: true, MessageKind.External)!;
+        SenderSwap externalBox = runner.ForMessage(Alice, CultureBox, body, html: true, AudienceKind.External)!;
         Assert.Contains("Mairie de Villeneuve", externalBox.NewBody, StringComparison.Ordinal);
         Assert.DoesNotContain("Alice Martin", externalBox.NewBody, StringComparison.Ordinal);
 
         // Message préparé en interne puis un destinataire extérieur ajouté : la signature interne de la boîte est remplacée.
-        Assert.Contains("Mairie de Villeneuve", runner.ForMessage(Alice, CultureBox, internalBox.NewBody!, html: true, MessageKind.External)!.NewBody, StringComparison.Ordinal);
+        Assert.Contains("Mairie de Villeneuve", runner.ForMessage(Alice, CultureBox, internalBox.NewBody!, html: true, AudienceKind.External)!.NewBody, StringComparison.Ordinal);
 
         // Mode strict : contrôle pour la boîte et le type de message, rien de plus à faire après l'échange.
         console.Strict = true;
         runner.RunCycle();
-        Assert.Null(runner.CheckOutgoing(CultureBox, internalBox.NewBody!, html: true, MessageKind.Internal)!.NewBody);
+        Assert.Null(runner.CheckOutgoing(CultureBox, internalBox.NewBody!, html: true, AudienceKind.Internal)!.NewBody);
     }
 
     [Fact]

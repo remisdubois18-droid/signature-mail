@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace SigMgr.Agent;
 
 /// <summary>Type de message d'après ses destinataires : la signature des messages internes ne vaut que pour <see cref="Internal"/>.</summary>
-public enum MessageKind
+public enum AudienceKind
 {
     /// <summary>Au moins un destinataire extérieur, ou dont on ne sait pas dire s'il est interne : signature habituelle.</summary>
     External,
@@ -32,7 +32,7 @@ public static class MessageAudience
 
     /// <param name="recipients">Destinataires, lus au fur et à mesure (la lecture s'arrête au premier destinataire externe).</param>
     /// <param name="internalDomains">Domaines internes publiés par la console.</param>
-    public static MessageKind Decide(IEnumerable<MessageRecipient> recipients, IReadOnlyCollection<string> internalDomains)
+    public static AudienceKind Decide(IEnumerable<MessageRecipient> recipients, IReadOnlyCollection<string> internalDomains)
     {
         ArgumentNullException.ThrowIfNull(recipients);
         ArgumentNullException.ThrowIfNull(internalDomains);
@@ -41,11 +41,11 @@ public static class MessageAudience
         {
             if (++count > MaxRecipients || !IsInternal(recipient, internalDomains))
             {
-                return MessageKind.External;
+                return AudienceKind.External;
             }
         }
 
-        return count > 0 ? MessageKind.Internal : MessageKind.External;
+        return count > 0 ? AudienceKind.Internal : AudienceKind.External;
     }
 
     /// <summary>Destinataire interne (voir <see cref="MessageAudience"/>).</summary>

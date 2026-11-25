@@ -428,7 +428,7 @@ public sealed class AgentRunner
     /// l'adresse en a une ; elle seule est correcte (la signature habituelle n'y est jamais remise). Message externe : la
     /// signature habituelle (ou une signature au choix du jour) ; une signature des messages internes y est remplacée.
     /// </param>
-    public OutgoingCheck? CheckOutgoing(string? sender, string body, bool html, MessageKind kind = MessageKind.External)
+    public OutgoingCheck? CheckOutgoing(string? sender, string body, bool html, AudienceKind kind = AudienceKind.External)
     {
         ArgumentNullException.ThrowIfNull(body);
         AgentState state = AgentState.Load(stateDirectory);
@@ -473,7 +473,7 @@ public sealed class AgentRunner
     /// interne avec une signature propre aux messages internes → celle-ci seule (ou aucune : règle « aucune signature ») ;
     /// sinon la signature du jour et les signatures au choix. <c>Known</c> faux : adresse absente de la publication.
     /// </summary>
-    private (bool Known, PublishedSignatures.Variant? Expected, IReadOnlyList<string> Accepted) Expected(AgentState state, PublishedSignatures published, string address, MessageKind kind)
+    private (bool Known, PublishedSignatures.Variant? Expected, IReadOnlyList<string> Accepted) Expected(AgentState state, PublishedSignatures published, string address, AudienceKind kind)
     {
         Resolved resolved = Resolve(state, published, address);
         if (resolved.Assignment is null)
@@ -481,7 +481,7 @@ public sealed class AgentRunner
             return (false, null, []);
         }
 
-        if (kind == MessageKind.Internal && InternalVariant(published, address) is (true, var internalVariant))
+        if (kind == AudienceKind.Internal && InternalVariant(published, address) is (true, var internalVariant))
         {
             return (true, internalVariant, internalVariant is null ? [] : [internalVariant.Id]);
         }
@@ -513,7 +513,7 @@ public sealed class AgentRunner
     public SenderSwap? ForSender(string? account, string sender, string body, bool html)
     {
         ArgumentNullException.ThrowIfNull(sender);
-        return ForMessage(account, sender, body, html, MessageKind.External);
+        return ForMessage(account, sender, body, html, AudienceKind.External);
     }
 
     /// <summary>
@@ -528,7 +528,7 @@ public sealed class AgentRunner
     /// <param name="account">Adresse du compte d'envoi (null : premier compte d'Outlook).</param>
     /// <param name="sender">Adresse d'envoi réelle (« De ») ; null : le compte lui-même.</param>
     /// <param name="kind">Message interne (tous les destinataires internes) ou externe.</param>
-    public SenderSwap? ForMessage(string? account, string? sender, string body, bool html, MessageKind kind)
+    public SenderSwap? ForMessage(string? account, string? sender, string body, bool html, AudienceKind kind)
     {
         ArgumentNullException.ThrowIfNull(body);
         AgentState state = AgentState.Load(stateDirectory);

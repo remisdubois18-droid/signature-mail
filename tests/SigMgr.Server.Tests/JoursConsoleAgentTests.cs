@@ -97,4 +97,49 @@ public sealed class JoursConsoleAgentTests
             }
         }
     }
+    [Fact]
+    public async Task Signature_des_messages_internes_publiee_par_la_console_mise_par_l_agent_a_l_envoi()
+    {
+        await using var server = new ServerFixture();
+        await server.InitializeAsync();
+        using HttpClient client = server.Client();
+        string courte = await CreateTemplate(client, "Courte", "Signature courte entre collègues");
+        await SaveRule(client, new { name = "Entre collègues", enabled = true, priority = 0, target = new { kind = "All" }, exclusions = Array.Empty<object>(), action = "ApplyTemplate", templateId = courte, @lock = "FillOnly", messages = "Internal" });
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/publish", null)).StatusCode);
+
+        var outlook = new FakeOutlookProfile(Alice);
+        string state = Path.Combine(Path.GetTempPath(), "sigmgr-agent-interne-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10));
+            var runner = new AgentRunner(outlook, http, state, _ => { }, new TestClock(DateTimeOffset.Now, TestClock.Paris));
+            runner.RunCycle();
+
+            // Par défaut, la signature habituelle ; la signature des messages internes est aussi proposée dans Outlook.
+            Assert.DoesNotContain("Signature courte entre collègues", outlook.Text(), StringComparison.Ordinal);
+            string internalName = SignatureInstaller.BaseName + " (messages internes)";
+            Assert.Contains(internalName, outlook.Signatures());
+            Assert.Contains("Signature courte entre collègues", outlook.Text(internalName), StringComparison.Ordinal);
+            InternalOverview overview = runner.DescribeInternal();
+            Assert.Contains("exemple.fr", overview.Domains);
+            Assert.Equal(AudienceKind.Internal, MessageAudience.Decide([new MessageRecipient("bruno.leroy@exemple.fr", false)], overview.Domains));
+            Assert.Equal(AudienceKind.External, MessageAudience.Decide([new MessageRecipient("bruno.leroy@exemple.fr", false), new MessageRecipient("client@ailleurs.example", false)], overview.Domains));
+
+            // À l'envoi, tous les destinataires internes : la signature courte remplace la signature habituelle.
+            string body = "<html><body><p>Bonjour,</p>" + outlook.Html() + "</body></html>";
+            SenderSwap swap = runner.ForMessage(Alice, null, body, html: true, AudienceKind.Internal)!;
+            Assert.Equal(SwapOutcome.Replaced, swap.Outcome);
+            Assert.Contains("Signature courte entre coll", swap.NewBody, StringComparison.Ordinal); // « è » écrit en entité dans le HTML
+            // Un destinataire extérieur : rien ne change.
+            Assert.Null(runner.ForMessage(Alice, null, body, html: true, AudienceKind.External)!.NewBody);
+        }
+        finally
+        {
+            outlook.Delete();
+            if (Directory.Exists(state))
+            {
+                Directory.Delete(state, recursive: true);
+            }
+        }
+    }
 }

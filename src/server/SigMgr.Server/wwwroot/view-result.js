@@ -273,6 +273,7 @@ const STEP_TEXT = {
   NotReached: (s) => 'Sans effet : une signature plus précise passe avant' + (s.reason ? ' (' + s.reason + ')' : '') + '.',
   Disabled: () => 'Arrêtée : ignorée.',
   OutsidePeriod: () => 'Pas à cette date (hors de ses dates ou de ses jours).',
+  OtherMessages: (s) => (String(s.messages).toLowerCase() === 'internal' ? 'Seulement pour les messages internes.' : String(s.messages).toLowerCase() === 'external' ? 'Seulement pour les messages vers l\'extérieur.' : 'Pour un autre type de message.'),
   Draft: () => 'Brouillon : pas pris en compte.',
 };
 const ADDITION_TEXT = {
@@ -288,7 +289,7 @@ const ADDITION_TEXT = {
 // « Pourquoi cette personne reçoit cette signature » (replié) : résumé, liens, puis la liste lue de haut en bas, et les
 // bannières avec leur sort.
 function explanation(data) {
-  const statusClass = { Applied: 'applied', Excluded: 'excluded', NotReached: 'skipped', NotTargeted: 'skipped', Disabled: 'skipped', OutsidePeriod: 'skipped', Draft: 'skipped' };
+  const statusClass = { Applied: 'applied', Excluded: 'excluded', NotReached: 'skipped', NotTargeted: 'skipped', Disabled: 'skipped', OutsidePeriod: 'skipped', OtherMessages: 'skipped', Draft: 'skipped' };
   const name = (data.person && data.person.name) || '';
   // Rang dans la liste telle que l'écran la montre (les brouillons, jamais pris en compte, ne sont pas comptés).
   const steps = (data.steps || []).filter((s) => s.status !== 'Draft');
@@ -312,6 +313,7 @@ function explanation(data) {
   const why = h('details', { class: 'why', id: 'result-why', open: whyOpen || undefined },
     h('summary', { text: 'Pourquoi cette signature ?' }),
     h('p', { class: 'why-summary', text: capital(summary) }),
+    data.internal && data.internal.summary ? h('p', { class: 'why-summary why-internal', text: data.internal.summary }) : null,
     links.length ? h('p', { class: 'why-links small-text' }, links.map((l, i) => [i ? ' · ' : '', l]).flat()) : null,
     h('p', { class: 'small-text muted', text: 'Les signatures qui la concernent, de la plus précise à la moins précise :' }),
     h('ol', { class: 'why-steps' }, steps.map((s, i) => h('li', { class: 'why-step ' + (statusClass[s.status] || 'skipped') },
