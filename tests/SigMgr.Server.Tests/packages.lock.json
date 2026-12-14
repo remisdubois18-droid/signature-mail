@@ -71,8 +71,8 @@
       },
       "System.Diagnostics.EventLog": {
         "type": "Transitive",
-        "resolved": "10.0.15",
-        "contentHash": "d1ynyO/BvCyi8SI1m6/xASazxrZm20V/mTDJay4qmL947RsA5MEiMk1JWvafw6JX005VVBAHvjWQP1dRRBvYKw=="
+        "resolved": "10.0.16",
+        "contentHash": "GXiV+e8OfUV0IKyZc103jnnL4UR3t8c1iTopRLO5/vrtI7SvtsdLhLwz94GU7fDT1Z+t9slpfqmj8PDunjUTeA=="
       },
       "System.Security.AccessControl": {
         "type": "Transitive",
@@ -152,7 +152,7 @@
         "dependencies": {
           "SigMgr.Gateway.Core": "[0.1.0, )",
           "SigMgr.Signature.Core": "[0.1.0, )",
-          "System.Security.Cryptography.ProtectedData": "[10.0.15, )"
+          "System.Security.Cryptography.ProtectedData": "[10.0.16, )"
         }
       },
       "sigmgr.gateway.core": {
@@ -192,9 +192,9 @@
           "SigMgr.Agent.Core": "[0.1.0, )",
           "SigMgr.Gateway.Core": "[0.1.0, )",
           "SigMgr.Publishing": "[0.1.0, )",
-          "System.DirectoryServices.Protocols": "[10.0.15, )",
-          "System.Security.Cryptography.ProtectedData": "[10.0.15, )",
-          "System.ServiceProcess.ServiceController": "[10.0.15, )"
+          "System.DirectoryServices.Protocols": "[10.0.16, )",
+          "System.Security.Cryptography.ProtectedData": "[10.0.16, )",
+          "System.ServiceProcess.ServiceController": "[10.0.16, )"
         }
       },
       "HtmlSanitizer": {
@@ -215,23 +215,23 @@
       },
       "System.DirectoryServices.Protocols": {
         "type": "CentralTransitive",
-        "requested": "[10.0.15, )",
-        "resolved": "10.0.15",
-        "contentHash": "VEiti20nQKFx5SjmlxaLJ3mPpDInxH6D2J2jislLF1pmp3aKyrh87E/pqczt1P9f0Pdc5QbpySnEJcniDKjmCg=="
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "W/0fvj3BmSsMCFvh/0nCxqDqNP95Kj1QBlRdBg1nncUziFM5RLCFqoMKMc7ETKhPTdyq82LleXWSI1nwusDztA=="
       },
       "System.Security.Cryptography.ProtectedData": {
         "type": "CentralTransitive",
-        "requested": "[10.0.15, )",
-        "resolved": "10.0.15",
-        "contentHash": "AG49oTxB0R4YQJzeIIHRgqyaI3SOT8Q8vEfGUcju2WxOvsBkDJU4FKTQ8gYQAYCxmHOHqyJL0UDGcCf8nzRoiw=="
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "OQ//5KAkMYVd4qboo5sUKfYZW+BDprAgx7wzLNBkNXB1+hmh8u0GIglDwakZ2rEDUHpczbIipqlIfNscAPV2tw=="
       },
       "System.ServiceProcess.ServiceController": {
         "type": "CentralTransitive",
-        "requested": "[10.0.15, )",
-        "resolved": "10.0.15",
-        "contentHash": "F76lv6rSZM/tooJREAFeq9RUPEyW48ubG4co8oPN1RBG/h/Ob7dUjQfLRhaApCWqwhAeIPxzAHIPrUkE2eatzg==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "EWa8OLhEQfLMfAfPlGvZZeahZCmNB4FMbXf75gpsZO1QX9w3V2v0sNujKkFB4Kh20qmhGCU0OeY4Vt4BqeMcMA==",
         "dependencies": {
-          "System.Diagnostics.EventLog": "10.0.15"
+          "System.Diagnostics.EventLog": "10.0.16"
         }
       }
     }

@@ -4,6 +4,16 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Sécurité (2026-12-14) — CI de nouveau verte
+- **System.Text.Json 10.0.15 → 10.0.16** (et les autres paquets Microsoft 10.0.x alignés) : deux failles de gravité
+  haute publiées début décembre (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) faisaient échouer la restauration verrouillée,
+  donc toute la CI depuis le 25/11. Fichiers de verrouillage régénérés ; plus aucun paquet vulnérable connu.
+
+### Corrigé (2026-12-14)
+- Tests de la bannière de Noël (`BrouillonsEnvoiTests`, parcours `refonte-parcours`) : dates fixes en décembre 2026, faux
+  depuis le 1er décembre (le bilan part d'aujourd'hui une fois la période commencée). La campagne est désormais placée
+  l'année suivante, jours de la semaine calculés.
+
 ### Ajouté (2026-11-25) — une signature pour les collègues, une autre pour l'extérieur
 - **« Pour quels messages ? »** (Destinataires et périodes, étape « Quand ? ») : tous les messages, **messages internes
   seulement** (tous les destinataires dans l'organisation) ou **messages vers l'extérieur seulement**. Pour ces messages, la
