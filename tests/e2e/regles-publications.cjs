@@ -135,7 +135,7 @@ const fail = (message) => { throw new Error(message); };
   const rules = (await call('GET', '/api/rules')).json().rules;
   rules.find((r) => r.id === 'ventes').templateId = 'classique';
   if ((await call('PUT', '/api/rules', rules)).status !== 200) fail('Destinataires non enregistrés');
-  const draft = await call('POST', '/api/ajouts', { rule: { id: '', name: 'Vœux', target: { kind: 'All' }, validFrom: '2027-01-02', validUntil: '2027-01-31', draft: true }, template: { name: 'Vœux', blocks: [{ type: 'text', text: 'Meilleurs vœux' }] } });
+  const draft = await call('POST', '/api/ajouts', { rule: { id: '', name: 'Vœux', target: { kind: 'All' }, validFrom: (new Date().getFullYear() + 2) + '-01-02', validUntil: (new Date().getFullYear() + 2) + '-01-31', draft: true }, template: { name: 'Vœux', blocks: [{ type: 'text', text: 'Meilleurs vœux' }] } });
   if (draft.status !== 200) fail('Brouillon de bannière non enregistré');
   const draftId = draft.json().rule.id;
   await page.reload();
