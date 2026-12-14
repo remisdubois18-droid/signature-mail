@@ -183,8 +183,13 @@ const fail = (message) => { throw new Error(message); };
   const banner = page.locator('.block-card[data-type="banner"]');
   await banner.locator('.block-toggle').click();
   if ((await page.locator('.block-card.selected').count()) !== 1 || (await page.locator('.block-body').count()) !== 1) fail('Plusieurs blocs ouverts');
+  // La bannière de démonstration a déjà une miniature : attendre celle de la nouvelle image (envoi terminé).
+  const thumbBefore = await banner.locator('img.thumb').getAttribute('src').catch(() => null);
   await banner.locator('input[type="file"]').setInputFiles({ name: 'portes-ouvertes.png', mimeType: 'image/png', buffer: png(1200, 240, [128, 30, 90]) });
-  await banner.locator('img.thumb').waitFor();
+  await page.waitForFunction((before) => {
+    const img = document.querySelector('.block-card[data-type="banner"] img.thumb');
+    return Boolean(img && img.getAttribute('src') !== before);
+  }, thumbBefore, { timeout: 15000 });
   await banner.locator('input[placeholder^="Ex. : Portes ouvertes"]').fill('Portes ouvertes du Conservatoire — 1er au 15 mars');
   await banner.locator('input[placeholder="https://www.votre-site.fr/evenement"]').fill('https://www.exemple.fr/portes-ouvertes');
   await waitPreview([['+', 'Alice Martin']]);
@@ -195,7 +200,13 @@ const fail = (message) => { throw new Error(message); };
     // Diagnostic en CI (captures non consultables) : texte de remplacement réellement présent dans l'aperçu.
     const seen = await page.evaluate(() => {
       const frames = [...document.querySelectorAll('#tpl-preview-box iframe')];
-      return frames.map((f) => [...((f.contentDocument && f.contentDocument.querySelectorAll('img')) || [])].map((i) => i.getAttribute('alt')));
+      return {
+        frames: frames.map((f) => [...((f.contentDocument && f.contentDocument.querySelectorAll('img')) || [])].map((i) => i.getAttribute('alt'))),
+        champ: (document.querySelector('.block-card[data-type="banner"] input[placeholder^="Ex. : Portes ouvertes"]') || {}).value,
+        rapide: (document.querySelector('#tpl-quick-banner [data-quick="banner:alt"]') || {}).value,
+        miniature: (document.querySelector('.block-card[data-type="banner"] img.thumb') || {}).src,
+        dialogue: ((document.querySelector('dialog[open], [role="dialog"]') || {}).textContent || '').slice(0, 200),
+      };
     });
     throw new Error('Texte de la bannière absent de l\'aperçu ; images vues : ' + JSON.stringify(seen) + ' (' + e.message.split('\n')[0] + ')');
   });
