@@ -39,7 +39,7 @@ const fail = (message) => { throw new Error(message); };
     await page.fill('#settings-internal-domains', 'Mairie-Annexe.fr, @ancien-domaine.fr');
     await page.waitForSelector('#settings-internal-domains-error', { state: 'hidden' });
     await page.click('#settings-save');
-    await page.waitForSelector('#settings-save[disabled]');
+    await page.waitForSelector('text=Réglages enregistrés');
     const settings = await call('GET', '/api/settings');
     const saved = (settings.settings || {}).internalDomains || [];
     if (saved.join(',') !== 'mairie-annexe.fr,ancien-domaine.fr' && [...saved].sort().join(',') !== 'ancien-domaine.fr,mairie-annexe.fr') fail('Domaines non enregistrés : ' + JSON.stringify(saved));
