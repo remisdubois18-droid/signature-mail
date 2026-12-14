@@ -136,18 +136,30 @@ public sealed partial class WorkspaceStore : IDisposable
 
     /// <param name="today">Jour de référence (aperçu « à la date du ») ; aujourd'hui par défaut.</param>
     /// <param name="ready">Brouillons à compter comme prêts (bilan d'un envoi qui les nomme) ; les autres sont ignorés.</param>
-    public PublicationInput BuildInput(long version, DateOnly? today = null, IReadOnlyCollection<string>? ready = null)
+    /// <param name="onlyAddress">
+    /// Aperçu d'une seule adresse : l'annuaire est réduit aux fiches qui portent cette adresse (principale ou alias), pour
+    /// ne pas rendre la signature de toute l'organisation (plusieurs secondes avec quelques milliers de personnes). Les
+    /// domaines de l'organisation restent calculés sur l'annuaire complet.
+    /// </param>
+    public PublicationInput BuildInput(long version, DateOnly? today = null, IReadOnlyCollection<string>? ready = null, string? onlyAddress = null)
     {
         // Paramètres de l'organisation (WorkspaceStore.Settings.cs) : informations par défaut et fuseau horaire.
         OrganizationSettings settings = GetSettings();
         TimeZoneInfo zone = ResolveTimeZone(settings.TimeZone);
+        IEnumerable<DirectoryRecord> records = GetDirectory();
+        if (onlyAddress is not null)
+        {
+            records = records.Where(r => string.Equals(r.Email, onlyAddress, StringComparison.OrdinalIgnoreCase)
+                || r.Aliases.Any(a => string.Equals(a, onlyAddress, StringComparison.OrdinalIgnoreCase)));
+        }
+
         return new()
         {
             InstallationId = Info.InstallationId,
             Version = version,
             Templates = GetTemplates(),
             Rules = GetRules(ready),
-            Directory = GetDirectory().Select(r => WithDefaults(r, settings).ToEntry()).ToList(),
+            Directory = records.Select(r => WithDefaults(r, settings).ToEntry()).ToList(),
             Today = today ?? TodayIn(zone),
             TimeZone = zone,
             AssetLoader = GetAsset,

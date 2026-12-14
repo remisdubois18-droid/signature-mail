@@ -104,8 +104,13 @@ function check(condition, message) {
   check(status.persons === 7, 'Aucune modification avant validation');
   await page.click('button:has-text("Valider ces changements")');
   await page.waitForSelector('.dir-panel tbody tr:has-text("Hugo Lambert")');
-  status = await (await page.request.get(base + 'api/status')).json();
-  check(status.persons === 8, '8 personnes après validation');
+  // La ligne peut apparaître avant la fin de l'enregistrement : on attend que la console compte la nouvelle personne.
+  for (let i = 0; i < 50; i++) {
+    status = await (await page.request.get(base + 'api/status')).json();
+    if (status.persons === 8) break;
+    await page.waitForTimeout(200);
+  }
+  check(status.persons === 8, '8 personnes après validation : ' + status.persons);
 
   // 6. Active Directory : réglage invalide refusé, serveur injoignable expliqué, mot de passe jamais renvoyé.
   await menu('#dir-actions', '#dir-menu-ad');

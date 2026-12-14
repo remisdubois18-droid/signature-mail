@@ -126,7 +126,8 @@ public static partial class ServerApp
 
         api.MapGet("/signature", (string address, string? date, WorkspaceStore store) =>
         {
-            if (!TryCompileDraft(store, ParseDate(date), out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues))
+            // Une seule adresse : seules les fiches qui la portent sont compilées.
+            if (!TryCompileDraft(store, ParseDate(date), out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues, onlyAddress: address))
             {
                 return Results.Ok(new { Ok = false, Issues = issues });
             }

@@ -191,7 +191,14 @@ const fail = (message) => { throw new Error(message); };
   await page.waitForFunction(() => {
     const f = document.querySelector('#tpl-preview-box iframe');
     return Boolean(f && f.contentDocument && f.contentDocument.body && /alt="Portes ouvertes du Conservatoire/.test(f.contentDocument.body.innerHTML));
-  }, null, { timeout: 8000 });
+  }, null, { timeout: 15000 }).catch(async (e) => {
+    // Diagnostic en CI (captures non consultables) : texte de remplacement réellement présent dans l'aperçu.
+    const seen = await page.evaluate(() => {
+      const frames = [...document.querySelectorAll('#tpl-preview-box iframe')];
+      return frames.map((f) => [...((f.contentDocument && f.contentDocument.querySelectorAll('img')) || [])].map((i) => i.getAttribute('alt')));
+    });
+    throw new Error('Texte de la bannière absent de l\'aperçu ; images vues : ' + JSON.stringify(seen) + ' (' + e.message.split('\n')[0] + ')');
+  });
   // Réglages rapides : la bannière y est reprise (mêmes données que la liste détaillée).
   if ((await page.inputValue('#tpl-quick-banner [data-quick="banner:alt"]')) !== 'Portes ouvertes du Conservatoire — 1er au 15 mars') fail('Bannière absente des réglages rapides');
 

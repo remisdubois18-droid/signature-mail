@@ -246,11 +246,11 @@ public static partial class ServerApp
         return Math.Max(count, 1);
     }
 
-    private static bool TryCompileDraft(WorkspaceStore store, DateOnly? on, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues, IReadOnlyCollection<string>? ready = null)
+    private static bool TryCompileDraft(WorkspaceStore store, DateOnly? on, out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues, IReadOnlyCollection<string>? ready = null, string? onlyAddress = null)
     {
         try
         {
-            result = PublicationCompiler.Compile(store.BuildInput(store.Info.LastPublishedVersion + 1, on, ready));
+            result = PublicationCompiler.Compile(store.BuildInput(store.Info.LastPublishedVersion + 1, on, ready, onlyAddress));
             issues = result.Warnings;
             return true;
         }

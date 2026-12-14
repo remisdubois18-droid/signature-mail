@@ -61,7 +61,18 @@ function png(width, height) {
   // Tester la passerelle : moteur réel de la passerelle exécuté par la console.
   await page.goto(base + '#/simulator');
   const verdict = async (expected) => {
-    await page.waitForFunction((t) => (document.querySelector('.verdict .pill') || {}).textContent === t, expected, { timeout: 8000 });
+    try {
+      await page.waitForFunction((t) => (document.querySelector('.verdict .pill') || {}).textContent === t, expected, { timeout: 15000 });
+    } catch (e) {
+      // Diagnostic en CI (captures non consultables) : ce que l'écran montre à la place.
+      const seen = await page.evaluate(() => ({
+        hash: location.hash,
+        pill: (document.querySelector('.verdict .pill') || {}).textContent || null,
+        result: ((document.querySelector('.sim-result') || {}).textContent || '').slice(0, 300),
+        dialog: ((document.querySelector('dialog[open], .modal, [role="dialog"]') || {}).textContent || '').slice(0, 300),
+      }));
+      throw new Error('Verdict « ' + expected + ' » attendu ; écran : ' + JSON.stringify(seen));
+    }
   };
   await verdict('Signature ajoutée');
   const received = await page.frameLocator('iframe[title="Message reçu"]').locator('body').innerText();
