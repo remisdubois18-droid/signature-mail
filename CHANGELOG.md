@@ -9,7 +9,13 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
   haute publiées début décembre (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) faisaient échouer la restauration verrouillée,
   donc toute la CI depuis le 25/11. Fichiers de verrouillage régénérés ; plus aucun paquet vulnérable connu.
 
+### Amélioré (2026-12-14)
+- **Fiche d'une campagne 20 fois plus rapide** (3 000 personnes : 4,3 s → 0,2 s) : la signature d'une adresse ne
+  compile plus toute l'organisation, seulement les fiches qui portent cette adresse.
+
 ### Corrigé (2026-12-14)
+- CI : test de fumée Windows (publication envoyée en JSON) ; parcours Chromium « messages internes » et « annuaire »
+  qui n'attendaient pas la fin de l'enregistrement.
 - Tests de la bannière de Noël (`BrouillonsEnvoiTests`, parcours `refonte-parcours`) : dates fixes en décembre 2026, faux
   depuis le 1er décembre (le bilan part d'aujourd'hui une fois la période commencée). La campagne est désormais placée
   l'année suivante, jours de la semaine calculés.

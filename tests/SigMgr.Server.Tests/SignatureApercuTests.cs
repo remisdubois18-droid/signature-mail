@@ -52,6 +52,9 @@ public sealed class SignatureApercuTests
             PublishedVariant? expected = full.VariantFor(address);
             Assert.Equal(expected?.Html, signature["html"]?.GetValue<string>());
             Assert.Equal(expected?.Text, signature["text"]?.GetValue<string>());
+            Assert.Equal(expected is not null && expected.Placement == PublishedVariant.AppendToPersonal, signature["complement"]!.GetValue<bool>());
+            Assert.Equal(expected?.RemoveAllImages == true, signature["removeAllImages"]!.GetValue<bool>());
+            Assert.Equal(expected?.RemoveImages?.Count ?? 0, signature["removeImages"]?.AsArray().Count ?? 0);
         }
     }
 }

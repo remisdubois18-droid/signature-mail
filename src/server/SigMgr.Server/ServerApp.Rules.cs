@@ -126,7 +126,9 @@ public static partial class ServerApp
 
         api.MapGet("/signature", (string address, string? date, WorkspaceStore store) =>
         {
-            // Une seule adresse : seules les fiches qui la portent sont compilées.
+            // Une seule adresse : seules les fiches qui la portent sont compilées. Conséquence voulue : une erreur propre à
+            // la signature d'une autre personne (image introuvable dans sa variante) n'empêche pas cet aperçu ; elle reste
+            // signalée par la revue avant l'envoi aux PC, qui compile toute l'organisation.
             if (!TryCompileDraft(store, ParseDate(date), out PublicationResult? result, out IReadOnlyList<PublicationIssue> issues, onlyAddress: address))
             {
                 return Results.Ok(new { Ok = false, Issues = issues });
