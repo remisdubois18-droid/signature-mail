@@ -199,6 +199,22 @@ public sealed class SecurityUnitTests
         Assert.Equal("restaure", File.ReadAllText(Path.Combine(staging, "workspace.json")));
         Assert.False(Directory.Exists(data + "-avant-restauration-t"));
 
+        // Remise en place impossible elle aussi : le message dit où sont les données d'origine.
+        int calls2 = 0;
+        void BothFail(string from, string to)
+        {
+            if (++calls2 >= 2)
+            {
+                throw new IOException("échec simulé " + calls2);
+            }
+
+            Directory.Move(from, to);
+        }
+
+        IOException stuck = Assert.Throws<IOException>(() => BackupManager.Swap(staging, data, "v", BothFail));
+        Assert.Contains(data + "-avant-restauration-v", stuck.Message, StringComparison.Ordinal);
+        Directory.Move(data + "-avant-restauration-v", data);
+
         // Bascule normale : données d'origine mises de côté, copie restaurée en place.
         Assert.Equal(data + "-avant-restauration-u", BackupManager.Swap(staging, data, "u", Directory.Move));
         Assert.Equal("restaure", File.ReadAllText(Path.Combine(data, "workspace.json")));

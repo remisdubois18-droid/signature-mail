@@ -85,6 +85,15 @@ public sealed class AgentCredentials
         return AgentState.Load(stateDirectory).AgentId;
     }
 
+    /// <summary>Nouvel identifiant de poste (le reste de l'état est gardé) : nouvel enregistrement auprès de la console.</summary>
+    public static string RenewAgentId(string stateDirectory)
+    {
+        AgentState state = AgentState.Load(stateDirectory);
+        state.AgentId = Guid.NewGuid().ToString("N");
+        state.Save(stateDirectory);
+        return state.AgentId;
+    }
+
     /// <summary>Empreinte SHA-256 normalisée (64 caractères hexadécimaux majuscules), ou <c>null</c> si le texte n'en est pas une.</summary>
     public static string? NormalizePin(string? value)
     {

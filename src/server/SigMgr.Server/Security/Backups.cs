@@ -162,9 +162,17 @@ public sealed class BackupManager : IDisposable
         }
         catch (Exception ex) when (previous is not null && ex is IOException or UnauthorizedAccessException)
         {
-            if (!System.IO.Directory.Exists(target))
+            try
             {
-                move(previous, target);
+                if (!System.IO.Directory.Exists(target))
+                {
+                    move(previous, target);
+                }
+            }
+            catch (Exception rollback) when (rollback is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException("Restauration interrompue et données d'origine non remises en place : déplacez " + previous
+                    + " vers " + target + " (copie restaurée : " + staging + ").", new AggregateException(ex, rollback));
             }
 
             throw new IOException("Restauration interrompue : les données d'origine ont été remises en place ; la copie restaurée est dans " + staging + ".", ex);

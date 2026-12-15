@@ -451,7 +451,8 @@ public static partial class ServerApp
             catch (AgentAlreadyEnrolledException ex)
             {
                 // Clé correcte mais identifiant déjà enrôlé sans son secret : prise de place refusée, notée au journal.
-                store.Audit("enrolement-refuse", (request.Machine ?? "?") + " / " + (request.User ?? "?"), "poste déjà enrôlé, secret actuel absent ou incorrect", Address(context));
+                string target = request.AgentId is { Length: >= 8 } id ? id[..8] : "?";
+                store.Audit("enrolement-refuse", (request.Machine ?? "?") + " / " + (request.User ?? "?"), "poste " + target + "… déjà enrôlé, secret actuel absent ou incorrect", Address(context));
                 return Problem(StatusCodes.Status409Conflict, ex.Message);
             }
             catch (ArgumentException ex)

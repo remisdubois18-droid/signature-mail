@@ -37,12 +37,6 @@ public enum EnrollmentOutcome
 
     /// <summary>Console injoignable pour l'instant : nouvel essai au prochain cycle.</summary>
     Unreachable,
-
-    /// <summary>
-    /// La console connaît déjà ce poste et le secret qu'il présente n'est pas (ou plus) le bon : le poste doit être retiré
-    /// de la liste « Postes » pour être enregistré à nouveau (la clé est gardée : enregistrement au cycle suivant).
-    /// </summary>
-    AlreadyEnrolled,
 }
 
 /// <summary>
@@ -79,7 +73,6 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
     private readonly string? stateDirectory;
     private readonly Action<string>? log;
     private bool refusedLogged;
-    private bool alreadyEnrolled;
     private bool certificateMismatch;
 
     public HttpAgentServer(Uri baseAddress, TimeSpan timeout)
@@ -149,44 +142,49 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
             return EnrollmentOutcome.NotNeeded;
         }
 
-        if (alreadyEnrolled)
-        {
-            return EnrollmentOutcome.AlreadyEnrolled; // un seul essai par session : pas de demande répétée à chaque échange
-        }
-
         string agentId = AgentCredentials.EnsureAgentId(stateDirectory);
+        // Réinstallation : le secret actuel prouve que c'est bien ce poste (la clé seule ne suffit pas à reprendre un
+        // identifiant déjà enrôlé).
+        string? previous = string.IsNullOrEmpty(credentials.Secret) ? null : credentials.Secret;
         try
         {
-            // Réinstallation : le secret actuel prouve que c'est bien ce poste (la clé seule ne suffit plus).
-            string? previous = string.IsNullOrEmpty(credentials.Secret) ? null : credentials.Secret;
-            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/agent/enroll")
+            for (int attempt = 0; ; attempt++)
             {
-                Content = JsonContent.Create(new { AgentId = agentId, Machine = Environment.MachineName, User = Environment.UserName, Key = credentials.EnrollmentKey, PreviousSecret = previous }, options: Json),
-            };
-            using HttpResponseMessage response = client.Send(request);
-            if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-            {
-                return EnrollmentOutcome.KeyRefused;
-            }
+                using var request = new HttpRequestMessage(HttpMethod.Post, "/api/agent/enroll")
+                {
+                    Content = JsonContent.Create(new { AgentId = agentId, Machine = Environment.MachineName, User = Environment.UserName, Key = credentials.EnrollmentKey, PreviousSecret = previous }, options: Json),
+                };
+                using HttpResponseMessage response = client.Send(request);
+                if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+                {
+                    return EnrollmentOutcome.KeyRefused;
+                }
 
-            if (response.StatusCode == HttpStatusCode.Conflict)
-            {
-                alreadyEnrolled = true;
-                return EnrollmentOutcome.AlreadyEnrolled;
-            }
+                if (response.StatusCode == HttpStatusCode.Conflict && attempt == 0)
+                {
+                    // La console connaît cet identifiant sous un autre secret (secret perdu ou illisible : mot de passe
+                    // Windows réinitialisé, profil restauré ; autre console à la même adresse ; console restaurée) : le
+                    // poste prend une nouvelle identité et s'enregistre comme nouveau poste. L'ancienne ligne de « Postes »
+                    // restera sans nouvelles (alerte habituelle) jusqu'à son retrait.
+                    agentId = AgentCredentials.RenewAgentId(stateDirectory);
+                    previous = null;
+                    log?.Invoke("La console connaissait déjà ce poste sous une autre identité : nouvel enregistrement.");
+                    continue;
+                }
 
-            response.EnsureSuccessStatusCode();
-            EnrollResponse? body = response.Content.ReadFromJsonAsync<EnrollResponse>(Json).GetAwaiter().GetResult();
-            if (body is null || string.IsNullOrEmpty(body.Secret) || body.AgentId != agentId)
-            {
-                return EnrollmentOutcome.Unreachable;
-            }
+                response.EnsureSuccessStatusCode();
+                EnrollResponse? body = response.Content.ReadFromJsonAsync<EnrollResponse>(Json).GetAwaiter().GetResult();
+                if (body is null || string.IsNullOrEmpty(body.Secret) || body.AgentId != agentId)
+                {
+                    return EnrollmentOutcome.Unreachable;
+                }
 
-            credentials.Secret = body.Secret;
-            credentials.EnrollmentKey = null;
-            credentials.Save(stateDirectory);
-            log?.Invoke("Poste enregistré auprès de la console.");
-            return EnrollmentOutcome.Enrolled;
+                credentials.Secret = body.Secret;
+                credentials.EnrollmentKey = null;
+                credentials.Save(stateDirectory);
+                log?.Invoke("Poste enregistré auprès de la console.");
+                return EnrollmentOutcome.Enrolled;
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Threading.Tasks.TaskCanceledException or JsonException)
         {
@@ -353,14 +351,9 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
             return;
         }
 
-        switch (Enroll())
+        if (Enroll() == EnrollmentOutcome.KeyRefused)
         {
-            case EnrollmentOutcome.KeyRefused:
-                Refused("La console refuse la clé d'enrôlement de ce poste : réinstallez l'agent avec la commande affichée dans la console.");
-                break;
-            case EnrollmentOutcome.AlreadyEnrolled:
-                Refused(AlreadyEnrolledMessage);
-                break;
+            Refused("La console refuse la clé d'enrôlement de ce poste : réinstallez l'agent avec la commande affichée dans la console.");
         }
 
         AgentCredentials credentials = AgentCredentials.Load(stateDirectory);
@@ -369,10 +362,6 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AgentState.Load(stateDirectory).AgentId + "." + credentials.Secret);
         }
     }
-
-    /// <summary>Message pour l'utilisateur quand la console connaît déjà ce poste sous un autre secret.</summary>
-    public const string AlreadyEnrolledMessage =
-        "La console connaît déjà ce poste : demandez au service informatique de le retirer de la liste « Postes » ; il sera enregistré à nouveau automatiquement.";
 
     private void Refused(string message)
     {

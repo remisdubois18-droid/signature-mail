@@ -215,7 +215,7 @@ public sealed class AgentEnrollmentTests
     }
 
     [Fact]
-    public async Task Agent_reinstalle_garde_son_secret_et_signale_un_conflit()
+    public async Task Agent_reinstalle_garde_son_secret_ou_prend_une_nouvelle_identite()
     {
         (ServerModeFixture server, HttpClient admin, string key) = await Start();
         await using (server)
@@ -239,25 +239,30 @@ public sealed class AgentEnrollmentTests
 
             Assert.Equal(secret, AgentCredentials.Load(state).Secret);
 
-            // Secret perdu mais identifiant gardé : conflit signalé une seule fois par session, la clé reste en attente.
+            // Secret perdu ou illisible (mot de passe Windows réinitialisé, profil restauré) mais identifiant gardé : la console
+            // refuse de réenregistrer cet identifiant ; le poste prend une nouvelle identité et s'enregistre seul.
+            string oldId = AgentState.Load(state).AgentId;
             new AgentCredentials { EnrollmentKey = key }.Save(state);
             var log = new List<string>();
             using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, log.Add))
             {
-                Assert.Equal(EnrollmentOutcome.AlreadyEnrolled, http.Enroll());
-                Assert.Equal(EnrollmentOutcome.AlreadyEnrolled, http.Enroll());
-                var runner = new AgentRunner(new FakeOutlook(), http, state, log.Add);
-                Assert.False(runner.RunCycle().ConsoleReached);
+                Assert.Equal(EnrollmentOutcome.Enrolled, http.Enroll());
+                Assert.True(new AgentRunner(new FakeOutlook(), http, state, log.Add).RunCycle().ConsoleReached, string.Join(Environment.NewLine, log));
             }
 
-            Assert.Contains(log, l => l.Contains("connaît déjà ce poste", StringComparison.Ordinal));
-            Assert.Equal(key, AgentCredentials.Load(state).EnrollmentKey);
+            string newId = AgentState.Load(state).AgentId;
+            Assert.NotEqual(oldId, newId);
+            Assert.Contains(log, l => l.Contains("autre identité", StringComparison.Ordinal));
+            AgentCredentials renewed = AgentCredentials.Load(state);
+            Assert.Null(renewed.EnrollmentKey);
+            Assert.NotEqual(secret, renewed.Secret);
 
-            // Retiré dans la console : enregistré à nouveau automatiquement au cycle suivant.
-            Assert.Equal(HttpStatusCode.OK, (await admin.DeleteAsync("/api/agents/" + AgentState.Load(state).AgentId)).StatusCode);
-            using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, null))
+            // L'ancien poste garde son secret : personne n'a pris sa place.
+            using (HttpClient raw = server.Browser())
             {
-                Assert.Equal(EnrollmentOutcome.Enrolled, http.Enroll());
+                raw.DefaultRequestHeaders.Add("X-SigMgr-Csrf", "1");
+                raw.DefaultRequestHeaders.Add("Authorization", "Bearer " + oldId + "." + secret);
+                Assert.Equal(HttpStatusCode.OK, (await raw.GetAsync("/api/agent/bootstrap")).StatusCode);
             }
         }
     }

@@ -218,8 +218,10 @@ Mesures ajoutées à la fusion : retrait d'un poste = retrait de son autorisatio
 
 - **T-48 (complément) — Prise de place d'un poste enrôlé** : la clé d'enrôlement permettait de réenrôler un identifiant
   existant et d'en remplacer le secret. Désormais un identifiant déjà enrôlé n'est accepté qu'avec son secret actuel
-  (comparaison en temps constant), qu'il garde ; sinon `409` et entrée `enrolement-refuse` au journal. Retrait du poste par un
-  administrateur = enrôlement à nouveau libre. **Reste** : clé commune et durable (enrôlement par vague à venir), comptes
+  (comparaison en temps constant), qu'il garde ; sinon `409` et entrée `enrolement-refuse` au journal (8 premiers caractères
+  de l'identifiant visé). L'agent qui reçoit `409` (secret perdu) prend une nouvelle identité : la clé permet toujours de
+  créer un poste, jamais de reprendre celui d'un autre. Le secret actuel n'est présenté qu'à la même console (adresse et
+  empreinte). **Reste** : clé commune et durable (enrôlement par vague à venir), comptes
   déclarés par le poste (T-89) et paquet complet servi à chaque poste (paquet par poste à venir, décidé avant le pilote).
 - **T-94 (complément)** : l'envoi séparé est désactivé par défaut tant que la reprise après une coupure entre les deux
   remises n'est pas éprouvée (doublon possible).

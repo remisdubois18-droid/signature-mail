@@ -155,6 +155,8 @@ Autres protections : compte de service sans privilèges pour le module, clés DK
 
 Dès qu'elle modifie un message, la passerelle **invalide** la signature DKIM éventuelle de la plateforme ; elle signe donc le message final avec la clé du domaine (rsa-sha256, relaxed/relaxed, en-tête inséré avant toute autre signature).
 
+**Chaque domaine expéditeur doit avoir sa clé** (`SIGMGR_DKIM_DOMAINS`, ou celle d'un domaine parent) : si DKIM est activé et qu'aucune clé ne convient, ou si la clé est inutilisable, la passerelle **n'ajoute pas** la signature et laisse le message intact (journal : « signature DKIM impossible »), plutôt que de le remettre modifié sans DKIM valide.
+
 - **Publier la clé** : `sigmgr dkim-records` affiche le nom (`<sélecteur>._domainkey.exemple.fr`) et la valeur TXT. Vérifier la publication :
   ```bash
   dig +short TXT sigmgr-202611-ab12._domainkey.exemple.fr

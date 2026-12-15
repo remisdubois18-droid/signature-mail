@@ -7,8 +7,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 ### Sécurité (2026-12-15) — correctifs issus de l'audit du 14 décembre
 - **Enrôlement** : la clé d'enrôlement seule ne permet plus de prendre la place d'un poste déjà enrôlé (même
   identifiant). Une réinstallation présente le secret actuel du poste, qui le garde (pas de rotation à chaque ouverture
-  de session) ; sinon refus `409`, noté au journal de sécurité, et l'agent l'indique à l'utilisateur. « Retirer le poste »
-  dans la console rend l'enrôlement à nouveau possible (automatique au cycle suivant).
+  de session) ; sinon refus `409`, noté au journal de sécurité. Un vrai poste dont le secret est perdu ou illisible (mot
+  de passe Windows réinitialisé, profil restauré) prend alors une nouvelle identité et s'enregistre seul ; l'ancienne
+  ligne de « Postes » reste sans nouvelles jusqu'à son retrait.
 - **Agent Outlook** : si le contrôle à l'envoi échoue après avoir joint les images de la signature, ces pièces jointes
   cachées sont retirées (le message part tel qu'il était, sans images orphelines).
 - **Restauration d'une sauvegarde** : si la bascule échoue après la mise de côté des données actuelles, celles-ci sont

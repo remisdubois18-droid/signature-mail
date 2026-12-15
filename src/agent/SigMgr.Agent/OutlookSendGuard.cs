@@ -209,6 +209,7 @@ internal sealed partial class OutlookSendGuard : IDisposable
         // Images jointes pendant ce passage : retirées si la suite échoue, pour ne pas envoyer de pièces jointes cachées
         // sans la signature qui les affiche (le message part alors tel qu'il était).
         var added = new System.Collections.Generic.List<dynamic>();
+        bool committed = false;
         try
         {
             dynamic mail = item;
@@ -301,12 +302,13 @@ internal sealed partial class OutlookSendGuard : IDisposable
                 mail.Body = newBody;
             }
 
+            committed = true; // le corps renvoie désormais aux images jointes : elles restent
             log("Message envoyé : " + message);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Appelé par Outlook : aucune exception ne doit remonter (le message part tel quel).
-            int removed = RemoveAttachments(added);
+            int removed = committed ? 0 : RemoveAttachments(added);
             log("Contrôle à l'envoi : vérification impossible (" + ex.GetType().Name + ") — message envoyé tel quel"
                 + (removed > 0 ? " (" + removed.ToString(System.Globalization.CultureInfo.InvariantCulture) + " image(s) jointe(s) retirée(s))." : "."));
         }
@@ -323,9 +325,9 @@ internal sealed partial class OutlookSendGuard : IDisposable
                 attachment.Delete();
                 removed++;
             }
-            catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidComObjectException)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Pièce jointe déjà retirée ou objet libéré : rien d'autre à faire.
+                // Pièce jointe déjà retirée ou objet libéré : rien d'autre à faire (aucune exception ne doit remonter à Outlook).
             }
         }
 
