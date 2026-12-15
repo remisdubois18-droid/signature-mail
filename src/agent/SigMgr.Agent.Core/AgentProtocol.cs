@@ -34,6 +34,13 @@ public sealed record AgentConfiguration(long LatestVersion, IReadOnlyDictionary<
     /// l'agent ouvre une fois la fenêtre « Mes coordonnées ». Absent chez une console plus ancienne.
     /// </summary>
     public IReadOnlyList<string>? CompleteDetails { get; init; }
+
+    /// <summary>
+    /// Console partagée : empreinte du périmètre du paquet de ce poste (ses comptes et les boîtes partagées). Différente
+    /// de celle du paquet installé : l'agent reprend le paquet de la même publication. Absent en mode poste et chez une
+    /// console plus ancienne.
+    /// </summary>
+    public string? PackageScope { get; init; }
 }
 
 public static class AgentAccountState

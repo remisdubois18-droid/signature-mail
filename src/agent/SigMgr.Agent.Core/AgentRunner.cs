@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SigMgr.Signature.Core.Packaging;
 
 namespace SigMgr.Agent;
@@ -64,6 +65,9 @@ public sealed class AgentRunner
     private bool consoleWasReached = true;
     private string? lastNotice;
     private string? lastRefusal;
+
+    /// <summary>Dernier périmètre demandé pour la version active (un seul essai par périmètre et par session).</summary>
+    private string? lastScopeRequested;
     private string? refusal;
     private string? personalInUse;
 
@@ -757,6 +761,15 @@ public sealed class AgentRunner
                     Refuse("publication refusée (" + result.Reason + " : " + result.Detail + ") : la précédente reste appliquée.");
                 }
             }
+            else if (config.PackageScope is { Length: > 0 } scope && active > 0 && config.LatestVersion == active
+                && !string.Equals(scope, lastScopeRequested, StringComparison.Ordinal)
+                && !string.Equals(scope, ActiveScope(state), StringComparison.Ordinal))
+            {
+                // Console partagée : les comptes de ce poste (ou leurs fiches) ont changé depuis le paquet installé, ou le
+                // paquet installé est une publication complète d'une version antérieure : paquet de ce poste, même version.
+                Install(state, server.DownloadPackage(active), replaceActive: true);
+                lastScopeRequested = scope; // pas de nouvel essai pour ce périmètre (sauf coupure : exception, essai au cycle suivant)
+            }
 
             return true;
         }
@@ -875,7 +888,26 @@ public sealed class AgentRunner
         }
     }
 
-    private PackageVerificationResult Install(AgentState state, byte[] archive)
+    /// <summary>Empreinte du périmètre du paquet actif (fichier <c>data/scope.json</c>), <c>null</c> pour une publication complète.</summary>
+    private string? ActiveScope(AgentState state)
+    {
+        if (state.PublicKey is null || !store.LoadActive(Policy(state), out string? directory).IsValid || directory is null)
+        {
+            return null;
+        }
+
+        string path = Path.Combine(directory, "data", "scope.json");
+        try
+        {
+            return File.Exists(path) ? JsonNode.Parse(File.ReadAllBytes(path))?["scope"]?.GetValue<string>() : null;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or IOException)
+        {
+            return null;
+        }
+    }
+
+    private PackageVerificationResult Install(AgentState state, byte[] archive, bool replaceActive = false)
     {
         string staging = store.CreateStagingDirectory();
         using (var zip = new ZipArchive(new MemoryStream(archive, writable: false), ZipArchiveMode.Read))
@@ -893,10 +925,12 @@ public sealed class AgentRunner
             }
         }
 
-        PackageVerificationResult result = store.Activate(staging, Policy(state));
+        PackageVerificationResult result = replaceActive ? store.ReplaceActive(staging, Policy(state)) : store.Activate(staging, Policy(state));
         if (result.IsValid)
         {
-            log("Publication n° " + result.Manifest!.Version + " reçue et vérifiée.");
+            log(replaceActive
+                ? "Publication n° " + result.Manifest!.Version + " : paquet de ce poste mis à jour (comptes ou fiches modifiés)."
+                : "Publication n° " + result.Manifest!.Version + " reçue et vérifiée.");
         }
         else if (!IsForeign(result))
         {

@@ -111,6 +111,67 @@ namespace SigMgr.Signature.Core.Packaging
         }
 
         /// <summary>
+        /// Remplace la version active par un paquet de <b>la même version</b> (paquet propre à un poste dont le périmètre a
+        /// changé : compte ajouté, fiche modifiée). Toutes les vérifications d'<see cref="Activate"/> s'appliquent, sauf
+        /// « strictement plus récent » : le numéro doit être exactement celui de la version active (jamais plus ancien).
+        /// En cas d'échec, la version active reste en place.
+        /// </summary>
+        public PackageVerificationResult ReplaceActive(string stagingDirectory, PackagePolicy policy)
+        {
+            if (stagingDirectory is null)
+            {
+                throw new ArgumentNullException(nameof(stagingDirectory));
+            }
+            long? active = ReadActiveVersion();
+            if (!active.HasValue)
+            {
+                return Activate(stagingDirectory, policy);
+            }
+            PackageVerificationResult result = PackageVerifier.Verify(stagingDirectory, policy, active.Value - 1);
+            if (!result.IsValid)
+            {
+                return result;
+            }
+            if (result.Manifest!.Version != active.Value)
+            {
+                return PackageVerificationResult.Reject(PackageRejectionReason.NotNewerThanActive, "version " + result.Manifest.Version + " différente de la version active");
+            }
+            string target = VersionDirectory(active.Value);
+            string previous = target + ".remplace-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                bool hadTarget = Directory.Exists(target);
+                if (hadTarget)
+                {
+                    Directory.Move(target, previous);
+                }
+                try
+                {
+                    Directory.Move(stagingDirectory, target);
+                }
+                catch (Exception ex) when (hadTarget && (ex is IOException || ex is UnauthorizedAccessException))
+                {
+                    Directory.Move(previous, target);
+                    throw;
+                }
+                WritePointerAtomically(active.Value);
+                if (hadTarget)
+                {
+                    TryDelete(previous);
+                }
+                return result;
+            }
+            catch (IOException ex)
+            {
+                return PackageVerificationResult.Reject(PackageRejectionReason.IoError, ex.Message);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return PackageVerificationResult.Reject(PackageRejectionReason.IoError, ex.Message);
+            }
+        }
+
+        /// <summary>
         /// Charge la version active en la re-vérifiant entièrement. Renvoie un rejet si le paquet
         /// installé a été altéré depuis son activation.
         /// </summary>
@@ -153,6 +214,22 @@ namespace SigMgr.Signature.Core.Packaging
             else
             {
                 File.Move(temp, PointerPath);
+            }
+        }
+
+        private static void TryDelete(string directory)
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+                // Nettoyage non bloquant.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Idem.
             }
         }
 

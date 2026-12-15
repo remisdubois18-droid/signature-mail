@@ -222,7 +222,12 @@ Mesures ajoutées à la fusion : retrait d'un poste = retrait de son autorisatio
   de l'identifiant visé). L'agent qui reçoit `409` (secret perdu) prend une nouvelle identité : la clé permet toujours de
   créer un poste, jamais de reprendre celui d'un autre. Le secret actuel n'est présenté qu'à la même console (adresse et
   empreinte). **Clé par vague** : durée de 1 à 90 jours (14 par défaut), refus après expiration. **Reste** : clé commune
-  pendant la vague, comptes déclarés par le poste (T-89) et paquet complet servi à chaque poste (paquet par poste à venir, décidé avant le pilote).
+  pendant la vague, comptes déclarés par le poste (T-89 ; validation des comptes à venir).
+- **Paquet par poste** (audit L1-03) : en console partagée, `/api/agent/packages/{v}` ne sert plus la publication complète
+  mais un paquet signé pour le poste authentifié, limité à ses comptes (fiches, alias, correspondances) et aux boîtes
+  partagées, pour toutes les versions. Remplacement à version égale seulement (`PackageStore.ReplaceActive`, jamais une
+  version plus ancienne), toujours vérifié (signature, installation, empreintes). **Reste** : les comptes sont ceux que le
+  poste déclare tant que leur validation n'est pas en place.
 - **T-94 (complément)** : l'envoi séparé est désactivé par défaut tant que la reprise après une coupure entre les deux
   remises n'est pas éprouvée (doublon possible).
 - **DKIM** : un message que la passerelle modifierait sans pouvoir le signer (clé absente ou inutilisable pour le domaine

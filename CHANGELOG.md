@@ -5,6 +5,11 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 ## [Non publié]
 
 ### Sécurité (2026-12-15) — correctifs issus de l'audit du 14 décembre
+- **Paquet propre à chaque poste** (console partagée) : un poste ne reçoit plus les signatures de tout le parc, seulement
+  celles de ses comptes Outlook (adresses et alias de leurs fiches, correspondances) et des boîtes partagées, signées par
+  la console pour lui ; images communes. Toutes les versions servies aux postes sont filtrées ; la publication complète
+  reste réservée aux administrateurs (kit de la passerelle). Compte ajouté ou fiche modifiée : le poste reprend le paquet
+  de la même publication au cycle suivant (empreinte du périmètre transmise au passage). Mode poste inchangé.
 - **Clé d'enrôlement limitée dans le temps** (une vague d'installation) : 14 jours par défaut, de 1 à 90 jours au choix
   (Comptes et sécurité). Une clé expirée ne permet plus d'équiper de PC (refus noté au journal, sans blocage de
   l'adresse) ; un poste déjà enregistré dont le script d'ouverture de session garde l'ancienne clé continue de

@@ -32,11 +32,14 @@ public static partial class ServerApp
         // Agents de poste (Outlook classique, CR-001) : premier contact, présentation, paquet signé, compte rendu.
         api.MapGet("/agent/bootstrap", (WorkspaceStore store) => Results.Ok(store.AgentBootstrap()));
 
-        api.MapPost("/agent/checkin", async (AgentCheckIn checkIn, WorkspaceStore store) =>
+        api.MapPost("/agent/checkin", async (AgentCheckIn checkIn, ConsoleModeInfo mode, WorkspaceStore store) =>
         {
             try
             {
-                return Results.Ok(await store.AgentCheckInAsync(checkIn).ConfigureAwait(false));
+                AgentConfiguration config = await store.AgentCheckInAsync(checkIn).ConfigureAwait(false);
+                // Console partagée : empreinte du périmètre du poste ; s'il change (compte ajouté, fiche modifiée), le
+                // poste reprend le paquet de la même publication.
+                return Results.Ok(mode.IsServer && store.ScopeOfAgent(checkIn.AgentId!) is { } scope ? config with { PackageScope = scope.Hash } : config);
             }
             catch (ArgumentException ex)
             {
@@ -44,8 +47,15 @@ public static partial class ServerApp
             }
         }).RequireSameAgent<AgentCheckIn>(c => c.AgentId);
 
-        api.MapGet("/agent/packages/{version:long}", (long version, WorkspaceStore store) =>
-            store.BuildPackageArchive(version) is { } archive ? Results.File(archive, "application/zip") : Results.NotFound());
+        // Console partagée : chaque poste ne reçoit que le paquet de ses comptes (et des boîtes partagées), signé pour lui.
+        // Mode poste (console sur ce PC) : la publication complète, comme avant.
+        api.MapGet("/agent/packages/{version:long}", (long version, HttpContext context, ConsoleModeInfo mode, WorkspaceStore store) =>
+        {
+            byte[]? archive = mode.IsServer
+                ? context.Items[NetworkSecurity.AgentItem] is string agentId ? store.BuildAgentPackageArchive(version, agentId) : null
+                : store.BuildPackageArchive(version);
+            return archive is null ? Results.NotFound() : Results.File(archive, "application/zip");
+        });
 
         api.MapPost("/agent/report", async (AgentReport report, WorkspaceStore store) =>
             await store.AgentReportAsync(report).ConfigureAwait(false) ? Results.Ok() : Results.NotFound())

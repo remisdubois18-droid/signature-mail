@@ -229,6 +229,45 @@ public sealed class PackageTests : IDisposable
     }
 
     [Fact]
+    public void Store_remplace_la_version_active_par_un_paquet_de_meme_version_seulement()
+    {
+        var store = new PackageStore(Path.Combine(workDir, "store-remplacement"));
+        string first = store.CreateStagingDirectory();
+        PackageWriter.Write(first, Installation, 4, SampleFiles(), signingKey, "k1", DateTimeOffset.UtcNow);
+        Assert.True(store.Activate(first, policy).IsValid);
+
+        // Même version, autre contenu (paquet d'un poste dont les comptes ont changé) : remplace la version active.
+        var other = new Dictionary<string, byte[]>(SampleFiles()) { ["data/scope.json"] = Encoding.UTF8.GetBytes("{\"scope\":\"ab\"}") };
+        string same = store.CreateStagingDirectory();
+        PackageWriter.Write(same, Installation, 4, other, signingKey, "k1", DateTimeOffset.UtcNow);
+        Assert.True(store.ReplaceActive(same, policy).IsValid);
+        Assert.Equal(4, store.ReadActiveVersion());
+        Assert.True(store.LoadActive(policy, out string? active).IsValid);
+        Assert.True(File.Exists(Path.Combine(active!, "data", "scope.json")));
+
+        // Version plus ancienne ou plus récente : refusée par ce chemin (l'ancienne ne revient jamais).
+        string older = store.CreateStagingDirectory();
+        PackageWriter.Write(older, Installation, 3, SampleFiles(), signingKey, "k1", DateTimeOffset.UtcNow);
+        Assert.Equal(PackageRejectionReason.NotNewerThanActive, store.ReplaceActive(older, policy).Reason);
+        string newer = store.CreateStagingDirectory();
+        PackageWriter.Write(newer, Installation, 5, SampleFiles(), signingKey, "k1", DateTimeOffset.UtcNow);
+        Assert.Equal(PackageRejectionReason.NotNewerThanActive, store.ReplaceActive(newer, policy).Reason);
+
+        // Même version mais altérée ou signée par une clé inconnue : refusée, l'actif reste intact.
+        string tampered = store.CreateStagingDirectory();
+        PackageWriter.Write(tampered, Installation, 4, SampleFiles(), signingKey, "k1", DateTimeOffset.UtcNow);
+        File.WriteAllText(Path.Combine(tampered, "data", "assignments.json"), "{}");
+        Assert.False(store.ReplaceActive(tampered, policy).IsValid);
+        using ECDsa intruder = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        string foreign = store.CreateStagingDirectory();
+        PackageWriter.Write(foreign, Installation, 4, SampleFiles(), intruder, "k1", DateTimeOffset.UtcNow);
+        Assert.False(store.ReplaceActive(foreign, policy).IsValid);
+        Assert.True(store.LoadActive(policy, out active).IsValid);
+        Assert.True(File.Exists(Path.Combine(active!, "data", "scope.json")));
+        Assert.Single(Directory.GetDirectories(Path.Combine(workDir, "store-remplacement", "packages")));
+    }
+
+    [Fact]
     public void Store_detecte_une_alteration_apres_activation()
     {
         var store = new PackageStore(Path.Combine(workDir, "store2"));

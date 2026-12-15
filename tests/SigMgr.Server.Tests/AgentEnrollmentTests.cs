@@ -341,6 +341,83 @@ public sealed class AgentEnrollmentTests
         }
     }
 
+    private static async Task<List<string>> PackageAddresses(HttpClient agent, long version)
+    {
+        HttpResponseMessage response = await agent.GetAsync("/api/agent/packages/" + version);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var zip = new System.IO.Compression.ZipArchive(await response.Content.ReadAsStreamAsync());
+        using Stream assignments = zip.GetEntry("data/assignments.json")!.Open();
+        JsonNode root = (await JsonNode.ParseAsync(assignments))!;
+        return [.. root["assignments"]!.AsArray().Select(a => a!["address"]!.GetValue<string>())];
+    }
+
+    [Fact]
+    public async Task Chaque_poste_ne_recoit_que_les_signatures_de_ses_comptes()
+    {
+        (ServerModeFixture server, HttpClient admin, string key) = await Start();
+        await using (server)
+        using (admin)
+        {
+            var outlook = new FakeOutlook { Accounts = { "alice.martin@exemple.fr" } };
+            string state = StateDirectory();
+            new AgentCredentials { EnrollmentKey = key }.Save(state);
+            var log = new List<string>();
+            using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, log.Add))
+            {
+                var runner = new AgentRunner(outlook, http, state, log.Add);
+                Assert.True(runner.RunCycle().ConsoleReached, string.Join(Environment.NewLine, log));
+                Assert.Equal(1, runner.RunCycle().AppliedVersion);
+                Assert.Equal(AgentAccountState.Installed, Assert.Single(runner.RunCycle().Accounts).Status);
+            }
+
+            string agentId = AgentState.Load(state).AgentId;
+            string secret = AgentCredentials.Load(state).Secret!;
+            using HttpClient agent = server.Browser();
+            agent.DefaultRequestHeaders.Add("Authorization", "Bearer " + agentId + "." + secret);
+
+            // Paquet de ce poste : Alice et la boîte partagée, jamais les collègues (téléphones, fonctions).
+            List<string> addresses = await PackageAddresses(agent, 1);
+            Assert.Contains("alice.martin@exemple.fr", addresses);
+            Assert.Contains("contact@exemple.fr", addresses);
+            Assert.DoesNotContain("bruno.leroy@exemple.fr", addresses);
+            Assert.DoesNotContain("emma.petit@exemple.fr", addresses);
+
+            // Le paquet installé sur le poste est bien celui-là (pas la publication complète).
+            string installed = Directory.GetDirectories(Path.Combine(state, "store", "packages")).Single();
+            string installedAssignments = await File.ReadAllTextAsync(Path.Combine(installed, "data", "assignments.json"));
+            Assert.DoesNotContain("bruno.leroy@exemple.fr", installedAssignments, StringComparison.Ordinal);
+            Assert.True(File.Exists(Path.Combine(installed, "data", "scope.json")));
+
+            // Compte ajouté dans Outlook : même publication, paquet de ce poste mis à jour au cycle suivant.
+            outlook.Accounts.Add("bruno.leroy@exemple.fr");
+            var log2 = new List<string>();
+            using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, log2.Add))
+            {
+                var runner = new AgentRunner(outlook, http, state, log2.Add);
+                runner.RunCycle();
+                CycleReport report = runner.RunCycle();
+                Assert.Equal(1, report.AppliedVersion);
+                Assert.All(report.Accounts, a => Assert.Equal(AgentAccountState.Installed, a.Status));
+            }
+
+            Assert.Contains(log2, l => l.Contains("paquet de ce poste mis à jour", StringComparison.Ordinal));
+            Assert.Contains("bruno.leroy@exemple.fr", await PackageAddresses(agent, 1));
+
+            // La publication complète reste celle de la passerelle (kit téléchargé par un administrateur).
+            HttpResponseMessage kit = await admin.GetAsync("/api/publications/1/kit");
+            Assert.Equal(HttpStatusCode.OK, kit.StatusCode);
+            using var kitZip = new System.IO.Compression.ZipArchive(await kit.Content.ReadAsStreamAsync());
+            System.IO.Compression.ZipArchiveEntry full = kitZip.Entries.Single(e => e.FullName.EndsWith("data/assignments.json", StringComparison.Ordinal));
+            using (var reader = new StreamReader(full.Open()))
+            {
+                Assert.Contains("emma.petit@exemple.fr", await reader.ReadToEndAsync(), StringComparison.Ordinal);
+            }
+
+            // Un poste ne peut pas obtenir ce kit.
+            Assert.Equal(HttpStatusCode.Unauthorized, (await agent.GetAsync("/api/publications/1/kit")).StatusCode);
+        }
+    }
+
     [Fact]
     public void Empreinte_normalisee()
     {
