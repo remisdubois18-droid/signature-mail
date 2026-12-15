@@ -14,6 +14,12 @@ const path = require('path');
 const zlib = require('zlib');
 const data = require('./donnees/ux-donnees.cjs');
 
+// La campagne de Noël est placée l'an prochain : une fois la période commencée, le bilan part d'aujourd'hui, donc des
+// dates fixes rendraient le parcours faux à partir du 1er décembre.
+const AN = new Date().getFullYear() + 1;
+const jour = (mmjj) => AN + '-' + mmjj;
+const semaine = (mmjj) => new Date(AN + '-' + mmjj + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long' });
+
 function png(width, height, paint) {
   const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
   const crc = (buf) => { let c = 0xffffffff; for (const b of buf) c = table[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -88,16 +94,16 @@ function watch(page, errors) {
     await page.fill('#ban-name', 'Noël');
     await page.click('#qui-all');
     await page.click('#quand-period');
-    await page.fill('#quand-from', '2026-12-01');
-    await page.fill('#quand-until', '2026-12-31');
+    await page.fill('#quand-from', jour('12-01'));
+    await page.fill('#quand-until', jour('12-31'));
     await page.waitForFunction(() => (document.getElementById('bilan-sentence') || {}).textContent && document.getElementById('bilan-sentence').textContent.includes('31 décembre'));
     // Les nombres viennent des données réelles.
-    const bilan = await call('POST', 'api/ajouts/bilan', { rule: { id: '', name: 'Noël', layer: 'Addition', target: { kind: 'All' }, validFrom: '2026-12-01', validUntil: '2026-12-31' }, template: { name: 'Noël', blocks: [{ type: 'spacer', heightPx: 8 }] } });
+    const bilan = await call('POST', 'api/ajouts/bilan', { rule: { id: '', name: 'Noël', layer: 'Addition', target: { kind: 'All' }, validFrom: jour('12-01'), validUntil: jour('12-31') }, template: { name: 'Noël', blocks: [{ type: 'spacer', heightPx: 8 }] } });
     const audience = bilan.data.audience;
     assert(audience > 50, 'Public inattendu : ' + audience);
     const sentence = await page.locator('#bilan-sentence').innerText();
     assert(sentence.includes('La bannière « Noël » sera ajoutée sous la signature de ' + audience + ' personnes'), 'Bilan inattendu : ' + sentence);
-    assert(sentence.includes('du mardi 1er décembre au jeudi 31 décembre 2026 inclus'), 'Dates absentes du bilan : ' + sentence);
+    assert(sentence.includes('du ' + semaine('12-01') + ' 1er décembre au ' + semaine('12-31') + ' 31 décembre ' + AN + ' inclus'), 'Dates absentes du bilan : ' + sentence);
     assert((await page.locator('#qui-count').innerText()).includes(String(audience)), 'Compteur du public différent du serveur');
     assert(await page.locator('#qui-none').count() === (bilan.data.withoutSignature ? 1 : 0), 'Comptes sans signature mal signalés');
     await page.screenshot({ path: shots + '/refonte-1-assistant.png', fullPage: true });
@@ -126,25 +132,25 @@ function watch(page, errors) {
     await line.locator('[data-action="reprendre"]').click();
     await page.waitForSelector('#ban-name');
     assert(await page.inputValue('#ban-name') === 'Noël', 'Nom non repris');
-    assert(await page.inputValue('#quand-from') === '2026-12-01', 'Date de début non reprise');
-    await page.fill('#quand-from', '2026-12-05');
-    await page.waitForFunction(() => document.getElementById('bilan-sentence').textContent.includes('samedi 5 décembre'));
+    assert(await page.inputValue('#quand-from') === jour('12-01'), 'Date de début non reprise');
+    await page.fill('#quand-from', jour('12-05'));
+    await page.waitForFunction((s) => document.getElementById('bilan-sentence').textContent.includes(s), semaine('12-05') + ' 5 décembre');
     await page.click('#assistant-send');
     await page.waitForSelector('.review-dialog');
     const review = await page.locator('.review-dialog').textContent();
     assert(review.includes('Ce que vous venez de préparer') && review.includes('Noël'), 'Bilan d\'envoi sans la bannière : ' + review);
     assert(!review.toLowerCase().includes('publier'), 'Mot « publier » dans le bilan d\'envoi');
-    assert(review.includes('Bannière « Noël » ajoutée du 05/12/2026 au 31/12/2026 inclus'), 'Période de la bannière absente du bilan d\'envoi');
+    assert(review.includes('Bannière « Noël » ajoutée du 05/12/' + AN + ' au 31/12/' + AN + ' inclus'), 'Période de la bannière absente du bilan d\'envoi');
     await page.screenshot({ path: shots + '/refonte-1-envoi.png' });
     await page.click('#review-publish');
     await page.waitForFunction(() => location.hash.startsWith('#/publications/'), null, { timeout: 20000 });
     const rules = (await call('GET', 'api/rules')).data;
     const noelRules = rules.rules.filter((r) => r.name === 'Noël');
     assert(noelRules.length === 1, 'Doublon de la bannière : ' + noelRules.length);
-    assert(rules.states[ruleId] === 'sent' && !noelRules[0].draft && noelRules[0].validFrom === '2026-12-05', 'Bannière non envoyée telle que modifiée');
+    assert(rules.states[ruleId] === 'sent' && !noelRules[0].draft && noelRules[0].validFrom === jour('12-05'), 'Bannière non envoyée telle que modifiée');
     const someone = data.people(80)[0].email;
-    const during = (await call('GET', 'api/signature?address=' + encodeURIComponent(someone) + '&date=2026-12-10')).data;
-    const before = (await call('GET', 'api/signature?address=' + encodeURIComponent(someone) + '&date=2026-12-04')).data;
+    const during = (await call('GET', 'api/signature?address=' + encodeURIComponent(someone) + '&date=' + jour('12-10'))).data;
+    const before = (await call('GET', 'api/signature?address=' + encodeURIComponent(someone) + '&date=' + jour('12-04'))).data;
     const assets = (html) => new Set((html.match(/asset:[0-9a-f]{32}\.png/g) || []));
     const added = [...assets(during.html)].filter((a) => !assets(before.html).has(a));
     assert(added.length === 1, 'Bannière absente pendant la période');
@@ -295,8 +301,8 @@ function watch(page, errors) {
     await bruno.waitForSelector('#ban-name');
     await bruno.fill('#ban-name', 'Noël');
     await bruno.click('#quand-period');
-    await bruno.fill('#quand-from', '2026-12-01');
-    await bruno.fill('#quand-until', '2026-12-31');
+    await bruno.fill('#quand-from', jour('12-01'));
+    await bruno.fill('#quand-until', jour('12-31'));
     await bruno.waitForSelector('#bilan-sentence');
     await bruno.click('#assistant-later');
     await bruno.waitForSelector('#assistant-outcome');
@@ -325,7 +331,7 @@ function watch(page, errors) {
 
     // Le brouillon de Bruno est intact, toujours à reprendre depuis son accueil.
     const kept = (await asBruno('GET', '/api/ajouts/' + encodeURIComponent(draftId))).data;
-    assert(kept.rule.draft === true && kept.rule.validFrom === '2026-12-01' && kept.rule.validUntil === '2026-12-31' && kept.template.name === 'Noël', 'Brouillon de Bruno modifié : ' + JSON.stringify(kept.rule));
+    assert(kept.rule.draft === true && kept.rule.validFrom === jour('12-01') && kept.rule.validUntil === jour('12-31') && kept.template.name === 'Noël', 'Brouillon de Bruno modifié : ' + JSON.stringify(kept.rule));
     assert(kept.stamp.by === 'Bruno Leroy', 'Auteur du brouillon perdu');
     await bruno.goto(url + '#/home');
     await bruno.waitForSelector('#home-en-cours .travail[data-rule="' + draftId + '"] [data-action="reprendre"]');

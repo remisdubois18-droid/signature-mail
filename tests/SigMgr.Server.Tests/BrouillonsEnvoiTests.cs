@@ -16,6 +16,12 @@ namespace SigMgr.Server.Tests;
 /// </summary>
 public sealed class BrouillonsEnvoiTests
 {
+    // La campagne de Noël est placée l'an prochain : le bilan prend « aujourd'hui » comme référence une fois la période
+    // commencée, donc des dates fixes rendraient le test faux à partir du 1er décembre.
+    private static readonly int AnneeCampagne = DateTime.Today.Year + 1;
+
+    private static string Jour(string moisJour) => AnneeCampagne.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-" + moisJour;
+
     private static async Task<JsonNode> Json(HttpResponseMessage response)
     {
         string body = await response.Content.ReadAsStringAsync();
@@ -32,8 +38,8 @@ public sealed class BrouillonsEnvoiTests
             ["id"] = id ?? string.Empty,
             ["name"] = "Noël",
             ["target"] = new JsonObject { ["kind"] = "All" },
-            ["validFrom"] = "2026-12-01",
-            ["validUntil"] = "2026-12-31",
+            ["validFrom"] = Jour("12-01"),
+            ["validUntil"] = Jour("12-31"),
             ["draft"] = draft,
         },
         ["template"] = new JsonObject
@@ -67,7 +73,7 @@ public sealed class BrouillonsEnvoiTests
         await Publish(client);
 
         JsonNode bilan = await Json(await client.PostAsync("/api/ajouts/bilan", Body(Noel(draft: false))));
-        Assert.Equal("2026-12-01", bilan["reference"]!.GetValue<string>());
+        Assert.Equal(Jour("12-01"), bilan["reference"]!.GetValue<string>());
         int audience = bilan["audience"]!.GetValue<int>();
         Assert.True(audience > 0);
         // Les comptes techniques (« aucune signature ») ne reçoivent pas la bannière.
@@ -89,10 +95,10 @@ public sealed class BrouillonsEnvoiTests
         Assert.False(await Pending(client));
 
         // Pendant la période, la signature de l'organisation est conservée et la bannière ajoutée dessous.
-        JsonNode explain = await Json(await client.GetAsync("/api/rules/explain?address=alice.martin@exemple.fr&date=2026-12-10"));
+        JsonNode explain = await Json(await client.GetAsync("/api/rules/explain?address=alice.martin@exemple.fr&date=" + Jour("12-10")));
         Assert.Equal("classique", explain["templateId"]!.GetValue<string>());
         Assert.Contains(explain["additions"]!.AsArray(), a => a!["status"]!.GetValue<string>() == "Applied" && a["banner"]!.GetValue<string>() == "Noël");
-        JsonNode signature = await Json(await client.GetAsync("/api/signature?address=alice.martin@exemple.fr&date=2026-12-10"));
+        JsonNode signature = await Json(await client.GetAsync("/api/signature?address=alice.martin@exemple.fr&date=" + Jour("12-10")));
         string html = signature["html"]!.GetValue<string>();
         Assert.Contains("Alice Martin", html, StringComparison.Ordinal);
         Assert.Contains("Joyeuses", html, StringComparison.Ordinal);
@@ -163,7 +169,7 @@ public sealed class BrouillonsEnvoiTests
         Assert.Equal("banniere", line["kind"]!.GetValue<string>());
 
         // Le lendemain : dates modifiées, toujours en brouillon.
-        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/rules/" + ruleId + "/action", new { action = "dates", validFrom = "2026-12-05" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/rules/" + ruleId + "/action", new { action = "dates", validFrom = Jour("12-05") })).StatusCode);
         Assert.False(await Pending(client));
 
         // Un envoi qui ne nomme pas le brouillon le laisse de côté.
@@ -174,7 +180,7 @@ public sealed class BrouillonsEnvoiTests
         long v2 = await Publish(client, await Json(await client.GetAsync("/api/publications/review")));
         JsonNode after = await Json(await client.GetAsync("/api/ajouts/" + ruleId));
         Assert.True(after["rule"]!["draft"]!.GetValue<bool>());
-        Assert.Equal("2026-12-05", after["rule"]!["validFrom"]!.GetValue<string>());
+        Assert.Equal(Jour("12-05"), after["rule"]!["validFrom"]!.GetValue<string>());
         JsonNode history = (await Json(await client.GetAsync("/api/publications"))).AsArray().Single(e => e!["version"]!.GetValue<long>() == v2)!;
         Assert.DoesNotContain(history["changes"]!["rules"]!["items"]!.AsArray(), i => i!["id"]!.GetValue<string>() == ruleId);
 
@@ -251,7 +257,7 @@ public sealed class BrouillonsEnvoiTests
         JsonNode kept = await Json(await bruno.GetAsync("/api/ajouts/" + draftId));
         Assert.True(kept["rule"]!["draft"]!.GetValue<bool>());
         Assert.Equal("Noël", kept["template"]!["name"]!.GetValue<string>());
-        Assert.Equal("2026-12-31", kept["rule"]!["validUntil"]!.GetValue<string>());
+        Assert.Equal(Jour("12-31"), kept["rule"]!["validUntil"]!.GetValue<string>());
         Assert.Equal("Bruno Martin", kept["stamp"]!["by"]!.GetValue<string>());
         Assert.False((await Json(await alice.GetAsync("/api/status")))["hasUnpublishedChanges"]!.GetValue<bool>());
     }

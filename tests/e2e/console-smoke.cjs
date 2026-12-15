@@ -61,7 +61,18 @@ function png(width, height) {
   // Tester la passerelle : moteur réel de la passerelle exécuté par la console.
   await page.goto(base + '#/simulator');
   const verdict = async (expected) => {
-    await page.waitForFunction((t) => (document.querySelector('.verdict .pill') || {}).textContent === t, expected, { timeout: 8000 });
+    try {
+      await page.waitForFunction((t) => (document.querySelector('.verdict .pill') || {}).textContent === t, expected, { timeout: 15000 });
+    } catch (e) {
+      // Diagnostic en CI (captures non consultables) : ce que l'écran montre à la place.
+      const seen = await page.evaluate(() => ({
+        hash: location.hash,
+        pill: (document.querySelector('.verdict .pill') || {}).textContent || null,
+        result: ((document.querySelector('.sim-result') || {}).textContent || '').slice(0, 300),
+        dialog: ((document.querySelector('dialog[open], .modal, [role="dialog"]') || {}).textContent || '').slice(0, 300),
+      }));
+      throw new Error('Verdict « ' + expected + ' » attendu ; écran : ' + JSON.stringify(seen));
+    }
   };
   await verdict('Signature ajoutée');
   const received = await page.frameLocator('iframe[title="Message reçu"]').locator('body').innerText();
@@ -90,7 +101,7 @@ function png(width, height) {
   await page.click('#tpl-style > summary'); // police et couleurs repliées dans « Nom, police et couleurs » (chantier S1)
   await page.locator('xpath=//label[normalize-space()="Accent"]/following-sibling::input[1]').fill('#aa0000');
   await page.click('button.primary:has-text("Enregistrer")');
-  await page.waitForTimeout(500);
+  await page.waitForFunction(() => !document.body.dataset.unsaved, null, { timeout: 15000 }); // enregistrement terminé (un ancien message « enregistrée » peut encore être affiché)
   await page.goto(base + '#/simulator');
   await verdict('Signature ajoutée');
   const recolored = await page.frameLocator('iframe[title="Message reçu"]').locator('body').innerHTML();
@@ -114,7 +125,7 @@ function png(width, height) {
   await imageLoaded('iframe.preview-frame');
   await page.screenshot({ path: shots + '/console-logo-pc.png', fullPage: true });
   await page.click('button.primary:has-text("Enregistrer")');
-  await page.waitForSelector('text=Signature enregistrée.');
+  await page.waitForFunction(() => !document.body.dataset.unsaved, null, { timeout: 15000 }); // enregistrement terminé (un ancien message « enregistrée » peut encore être affiché)
   await page.goto(base + '#/simulator');
   await verdict('Signature ajoutée');
   await imageLoaded('iframe[title="Message reçu"]');
@@ -230,7 +241,7 @@ function png(width, height) {
   if (/<script/i.test(previewHtml) || !previewHtml.includes('Mode expert OK')) throw new Error('Aperçu expert incorrect');
   await page.screenshot({ path: shots + '/console-mode-expert.png', fullPage: true });
   await page.click('button.primary:has-text("Enregistrer")');
-  await page.waitForSelector('text=Signature enregistrée.');
+  await page.waitForFunction(() => !document.body.dataset.unsaved, null, { timeout: 15000 }); // enregistrement terminé (un ancien message « enregistrée » peut encore être affiché)
   await page.goto(base + '#/simulator/contact%40exemple.fr');
   await page.waitForFunction(() => {
     const f = document.querySelector('iframe[title="Message reçu"]');
