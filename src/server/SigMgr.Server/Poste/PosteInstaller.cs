@@ -220,8 +220,14 @@ internal static class PosteInstaller
     {
         try
         {
-            var info = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(executable)! };
-            info.ArgumentList.Add(LocalConsoleLayout.BackgroundArgument);
+            // Lancée par le shell : la console n'hérite pas de la sortie de l'installation, qu'un script de déploiement
+            // (PowerShell, outil de télédistribution) attendrait sinon sans fin tant que la console reste en marche.
+            var info = new ProcessStartInfo(executable, LocalConsoleLayout.BackgroundArgument)
+            {
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = Path.GetDirectoryName(executable)!,
+            };
             return Process.Start(info);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
