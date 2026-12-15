@@ -26,7 +26,8 @@ internal sealed class FakeLdapDirectory : ILdapDirectory
 
     /// <summary>Personne de l'AD avec les attributs usuels.</summary>
     public FakeLdapDirectory User(string login, string given, string surname, string? title = null, string? department = null,
-        string ou = "OU=Personnel,DC=exemple,DC=fr", int userAccountControl = 512, string[]? proxyAddresses = null, string? guid = null, string? mail = null, string? recipientType = null)
+        string ou = "OU=Personnel,DC=exemple,DC=fr", int userAccountControl = 512, string[]? proxyAddresses = null, string? guid = null, string? mail = null, string? recipientType = null,
+        (string Name, string[] Values)[]? extra = null)
     {
         var attributes = new List<(string, string[])>
         {
@@ -62,6 +63,7 @@ internal sealed class FakeLdapDirectory : ILdapDirectory
             attributes.Add(("proxyAddresses", proxyAddresses));
         }
 
+        attributes.AddRange(extra ?? []);
         Users.Add(Entry("CN=" + given + " " + surname + "," + ou, [.. attributes]));
         return this;
     }

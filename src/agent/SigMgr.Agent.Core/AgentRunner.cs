@@ -68,6 +68,13 @@ public sealed class AgentRunner
 
     /// <summary>Dernier périmètre demandé pour la version active (un seul essai par périmètre et par session).</summary>
     private string? lastScopeRequested;
+
+    /// <summary>Preuve de la session Windows renouvelée à cet intervalle (la console la garde 30 jours).</summary>
+    private static readonly TimeSpan IdentityRefresh = TimeSpan.FromHours(8);
+
+    private DateTimeOffset nextIdentityProof = DateTimeOffset.MinValue;
+    private bool windowsUserVerified;
+    private bool identityMessageLogged;
     private string? refusal;
     private string? personalInUse;
 
@@ -314,10 +321,37 @@ public sealed class AgentRunner
     {
         string agentId = AgentCredentials.EnsureAgentId(stateDirectory);
         IReadOnlyList<string> accounts = host.OfficeVersion is null ? [] : host.AccountAddresses();
-        return server.CheckIn(new AgentCheckIn(agentId, Environment.MachineName, Environment.UserName, host.OfficeVersion, accounts, store.ReadActiveVersion() ?? 0)
+        var checkIn = new AgentCheckIn(agentId, Environment.MachineName, Environment.UserName, host.OfficeVersion, accounts, store.ReadActiveVersion() ?? 0)
         {
             AgentVersion = AgentVersionInfo.Current,
-        });
+        };
+        AgentConfiguration config = server.CheckIn(checkIn);
+        return ProveWindowsUser(config) ? server.CheckIn(checkIn) : config;
+    }
+
+    /// <summary>
+    /// Comptes vérifiés (console partagée) : prouve la session Windows à la console au premier cycle, puis toutes les
+    /// <see cref="IdentityRefresh"/> (une heure après un échec). Vrai si la session vient d'être reconnue (la console sert
+    /// alors d'autres comptes : se représenter aussitôt).
+    /// </summary>
+    private bool ProveWindowsUser(AgentConfiguration config)
+    {
+        if (!config.VerifyWindowsUser || server is not IAgentIdentityServer identity || clock.GetUtcNow() < nextIdentityProof)
+        {
+            return false;
+        }
+
+        AgentIdentityResponse? proof = identity.VerifyWindowsUser();
+        nextIdentityProof = clock.GetUtcNow() + (proof is null ? TimeSpan.FromHours(1) : IdentityRefresh);
+        bool newlyVerified = proof is { Verified: true } && !windowsUserVerified;
+        windowsUserVerified = proof is { Verified: true };
+        if (proof is { Verified: false, Message: { } message } && !identityMessageLogged)
+        {
+            identityMessageLogged = true;
+            log(message);
+        }
+
+        return newlyVerified;
     }
 
     /// <summary>
@@ -722,10 +756,15 @@ public sealed class AgentRunner
             }
 
             long active = store.ReadActiveVersion() ?? 0;
-            AgentConfiguration config = server.CheckIn(new AgentCheckIn(state.AgentId, Environment.MachineName, Environment.UserName, host.OfficeVersion, accounts, active)
+            var checkIn = new AgentCheckIn(state.AgentId, Environment.MachineName, Environment.UserName, host.OfficeVersion, accounts, active)
             {
                 AgentVersion = AgentVersionInfo.Current,
-            });
+            };
+            AgentConfiguration config = server.CheckIn(checkIn);
+            if (ProveWindowsUser(config))
+            {
+                config = server.CheckIn(checkIn); // session reconnue : comptes et périmètre du paquet à jour dès ce cycle
+            }
             if (!consoleWasReached)
             {
                 log("Console de nouveau jointe.");

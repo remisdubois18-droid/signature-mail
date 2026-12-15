@@ -45,8 +45,11 @@ public enum EnrollmentOutcome
 /// l'empreinte SHA-256 donnée à l'installation (certificat auto-signé) ; enrôlement au premier contact avec la clé
 /// d'enrôlement, puis secret propre au poste présenté à chaque échange (<c>Authorization: Bearer identifiant.secret</c>).
 /// </summary>
-public sealed class HttpAgentServer : IAgentServer, IDisposable
+public sealed class HttpAgentServer : IAgentServer, IAgentIdentityServer, IDisposable
 {
+    /// <summary>Identifiant et secret du poste quand l'en-tête Authorization sert à l'authentification Windows.</summary>
+    public const string AgentAuthHeader = "X-SigMgr-Agent-Auth";
+
     public const string CsrfHeader = "X-SigMgr-Csrf";
 
     /// <summary>Identifiant du poste présenté à la console en mode poste (sans secret) pour « Mes coordonnées ».</summary>
@@ -70,6 +73,9 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly HttpClient client;
+    private readonly Uri baseAddress;
+    private readonly TimeSpan timeout;
+    private readonly string? pin;
     private readonly string? stateDirectory;
     private readonly Action<string>? log;
     private bool refusedLogged;
@@ -88,25 +94,73 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
         ArgumentNullException.ThrowIfNull(baseAddress);
         this.stateDirectory = stateDirectory;
         this.log = log;
-        string? pin = AgentCredentials.NormalizePin(certificatePin);
-        var handler = new HttpClientHandler();
-        if (pin is not null)
-        {
-            handler.ServerCertificateCustomValidationCallback = (_, certificate, _, errors) =>
-            {
-                bool accepted = errors == SslPolicyErrors.None
-                    || (certificate is not null && string.Equals(Convert.ToHexString(SHA256.HashData(certificate.RawData)), pin, StringComparison.Ordinal));
-                certificateMismatch = !accepted;
-                return accepted;
-            };
-        }
-
-        client = new HttpClient(handler, disposeHandler: true) { BaseAddress = baseAddress, Timeout = timeout };
+        this.baseAddress = baseAddress;
+        this.timeout = timeout;
+        pin = AgentCredentials.NormalizePin(certificatePin);
+        client = new HttpClient(CreateHandler(), disposeHandler: true) { BaseAddress = baseAddress, Timeout = timeout };
         client.DefaultRequestHeaders.Add(CsrfHeader, "1");
         client.DefaultRequestHeaders.UserAgent.ParseAdd("SignatureManagerAgent/0.1");
         if (stateDirectory is not null)
         {
             AgentCredentials.EnsureAgentId(stateDirectory);
+        }
+    }
+
+    /// <summary>
+    /// Tests seulement : en-têtes ajoutés à la preuve de session Windows (aucun domaine ni Kerberos dans les tests ; la
+    /// console de test les lit à la place de Negotiate).
+    /// </summary>
+    public IDictionary<string, string> IdentityTestHeaders { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Prouve à la console (console partagée) la session Windows ouverte : authentification Windows (Kerberos) avec le
+    /// compte de la session, sans mot de passe ; le poste est identifié par son secret. <c>null</c> si la console est
+    /// injoignable ou si la preuve a échoué (message noté une fois).
+    /// </summary>
+    public AgentIdentityResponse? VerifyWindowsUser()
+    {
+        if (stateDirectory is null || AgentCredentials.Load(stateDirectory).Secret is not { Length: > 0 } secret)
+        {
+            return null;
+        }
+
+        HttpClientHandler handler = CreateHandler();
+        handler.UseDefaultCredentials = true; // compte Windows de la session (Negotiate : Kerberos)
+        using var windows = new HttpClient(handler, disposeHandler: true) { BaseAddress = baseAddress, Timeout = timeout };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/agent/identity") { Content = new ByteArrayContent([]) };
+        request.Headers.Add(CsrfHeader, "1");
+        request.Headers.UserAgent.ParseAdd("SignatureManagerAgent/0.1");
+        request.Headers.Add(AgentAuthHeader, AgentState.Load(stateDirectory).AgentId + "." + secret);
+        foreach ((string name, string value) in IdentityTestHeaders)
+        {
+            request.Headers.Add(name, value);
+        }
+
+        try
+        {
+            using HttpResponseMessage response = windows.Send(request);
+            AgentIdentityResponse? body = null;
+            try
+            {
+                body = response.Content.ReadFromJsonAsync<AgentIdentityResponse>(Json).GetAwaiter().GetResult();
+            }
+            catch (JsonException)
+            {
+                // Réponse sans corps (401 : Kerberos indisponible).
+            }
+
+            if (response.IsSuccessStatusCode && body is not null)
+            {
+                return body;
+            }
+
+            Refused(body?.Message ?? "La console n'a pas pu vérifier la session Windows de ce PC (PC hors du domaine, ou console appelée par son adresse IP) : "
+                + "seules les boîtes partagées reçoivent leur signature.");
+            return null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NotSupportedException)
+        {
+            return null;
         }
     }
 
@@ -376,6 +430,25 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AgentState.Load(stateDirectory).AgentId + "." + credentials.Secret);
         }
+    }
+
+    /// <summary>Client vers la console : certificat reconnu par Windows, ou empreinte donnée à l'installation.</summary>
+    private HttpClientHandler CreateHandler()
+    {
+        var handler = new HttpClientHandler();
+        if (pin is not null)
+        {
+            string expected = pin;
+            handler.ServerCertificateCustomValidationCallback = (_, certificate, _, errors) =>
+            {
+                bool accepted = errors == SslPolicyErrors.None
+                    || (certificate is not null && string.Equals(Convert.ToHexString(SHA256.HashData(certificate.RawData)), expected, StringComparison.Ordinal));
+                certificateMismatch = !accepted;
+                return accepted;
+            };
+        }
+
+        return handler;
     }
 
     private void Refused(string message)

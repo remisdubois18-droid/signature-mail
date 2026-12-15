@@ -7,6 +7,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -32,9 +33,21 @@ public sealed class ServerModeFixture : IAsyncLifetime
     /// <summary>Empreinte du certificat, sans séparateurs (comparaison).</summary>
     public string Pin => Server.Thumbprint.Replace(":", string.Empty, StringComparison.Ordinal);
 
+    /// <summary>
+    /// Vrai : authentification Windows réelle (Negotiate). Faux (par défaut) : <see cref="TestWindowsAuthentication"/>, qui
+    /// lit l'en-tête <see cref="TestWindowsAuthentication.Header"/> (pas de domaine ni de Kerberos ici).
+    /// </summary>
+    public bool RealWindowsAuthentication { get; init; }
+
     public async ValueTask InitializeAsync()
     {
         var options = new ServerOptions { Mode = ConsoleMode.Serveur, ServerRoot = Root, Port = 0, PortGiven = true, BindAddress = IPAddress.Loopback, OpenBrowser = false };
+        if (!RealWindowsAuthentication)
+        {
+            options.WindowsAuthentication = builder =>
+                builder.AddScheme<AuthenticationSchemeOptions, TestWindowsAuthentication>(ServerApp.WindowsScheme, _ => { });
+        }
+
         Server = ServerApp.PrepareServer(options, _ => { });
         options.Server = Server;
         App = ServerApp.Build(options);

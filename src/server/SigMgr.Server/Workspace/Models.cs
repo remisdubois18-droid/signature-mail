@@ -76,6 +76,27 @@ public sealed class DirectoryRecord
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SignatureEmail { get; set; }
 
+    // --- comptes vérifiés des postes (authentification Windows) : tenus par la synchronisation Active Directory ---
+
+    /// <summary>SID du compte Windows de la personne (objectSid, forme « S-1-5-21-… »).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WindowsSid { get; set; }
+
+    /// <summary>Nom d'ouverture de session Windows (sAMAccountName), sans domaine.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WindowsLogin { get; set; }
+
+    /// <summary>Nom d'utilisateur principal (userPrincipalName), en minuscules.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WindowsUpn { get; set; }
+
+    /// <summary>
+    /// Boîtes que la personne utilise par délégation d'après Exchange (accès complet avec ajout automatique dans
+    /// Outlook : msExchDelegateListBL ; « envoyer de la part de » : publicDelegatesBL) : adresses principales.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? DelegatedMailboxes { get; set; }
+
     /// <summary>Vrai si ce champ de signature est corrigé localement (gardé aux synchronisations).</summary>
     public bool IsLocal(string field) => LocalFields is not null && LocalFields.Keys.Any(k => k.Equals(field, StringComparison.OrdinalIgnoreCase));
 

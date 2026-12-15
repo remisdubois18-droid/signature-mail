@@ -49,12 +49,25 @@ public sealed partial class WorkspaceStore
     /// <summary>
     /// Adresses dont le poste reçoit la signature : pour chaque compte de ce poste, l'adresse du compte, celle de sa
     /// correspondance éventuelle et toutes les adresses de sa fiche ; plus les boîtes partagées (« De » changé dans
-    /// Outlook). <c>null</c> si le poste est inconnu.
+    /// Outlook). Comptes vérifiés par Windows (<see cref="WindowsAccountCheck"/>) : ceux des personnes dont le poste a
+    /// prouvé une session et de leurs délégations Exchange, au lieu des comptes déclarés. <c>null</c> si le poste est inconnu.
     /// </summary>
     public AgentScope? ScopeOfAgent(string agentId)
     {
         AgentRecord? agent = FindAgent(agentId);
-        return agent is null ? null : ScopeFor(agent.Accounts);
+        if (agent is null)
+        {
+            return null;
+        }
+
+        if (!WindowsAccountCheck())
+        {
+            return ScopeFor(agent.Accounts);
+        }
+
+        // Comptes vérifiés : personnes des sessions Windows prouvées et leurs délégations, jamais les comptes déclarés.
+        List<DirectoryRecord> directory = GetDirectory();
+        return ScopeFor(VerifiedScopeAccounts(agent, directory), directory);
     }
 
     /// <summary>Périmètre pour une liste de comptes Outlook (voir <see cref="ScopeOfAgent"/>).</summary>

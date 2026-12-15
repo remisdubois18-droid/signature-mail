@@ -71,7 +71,10 @@ public sealed partial class WorkspaceStore
             ?? directory.FirstOrDefault(p => p.Aliases.Any(a => a.Equals(address, StringComparison.OrdinalIgnoreCase)));
     }
 
-    /// <summary>Comptes Outlook de ce PC (déclarés à son dernier passage), chacun avec sa fiche s'il en a une.</summary>
+    /// <summary>
+    /// Comptes Outlook de ce PC (déclarés à son dernier passage ; seulement ceux des sessions Windows prouvées quand les
+    /// comptes sont vérifiés), chacun avec sa fiche s'il en a une.
+    /// </summary>
     public List<(string Account, DirectoryRecord? Person)> PeopleOfAgent(string agentId)
     {
         AgentRecord? agent = FindAgent(agentId);
@@ -81,7 +84,7 @@ public sealed partial class WorkspaceStore
         }
 
         List<DirectoryRecord> directory = GetDirectory();
-        return [.. agent.Accounts.Distinct(StringComparer.OrdinalIgnoreCase).Select(a => (a, PersonForAccount(a, directory)))];
+        return [.. TrustedAccounts(agent).Distinct(StringComparer.OrdinalIgnoreCase).Select(a => (a, PersonForAccount(a, directory)))];
     }
 
     /// <summary>
@@ -275,7 +278,7 @@ public sealed partial class WorkspaceStore
         {
             AgentRecord? agent = FindAgent(agentId);
             string account = (request.Account ?? string.Empty).Trim();
-            if (agent is null || !agent.Accounts.Contains(account, StringComparer.OrdinalIgnoreCase))
+            if (agent is null || !TrustedAccounts(agent).Contains(account, StringComparer.OrdinalIgnoreCase))
             {
                 return OwnDetailsOperation.Refused(403, "Ce compte Outlook n'est pas celui de ce PC : rouvrez « Mes coordonnées » depuis le menu Démarrer.");
             }

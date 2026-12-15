@@ -181,6 +181,7 @@ const ALERT_KINDS = {
   SendCheck: { one: 'PC où le contrôle des messages envoyés est indisponible', many: 'PC où le contrôle des messages envoyés est indisponible' },
   Error: { one: 'PC en erreur', many: 'PC en erreur' },
   Outdated: { one: 'PC en retard sur le dernier envoi', many: 'PC en retard sur le dernier envoi' },
+  Unverified: { one: 'PC avec un compte non vérifié par Windows (sans signature)', many: 'PC avec un compte non vérifié par Windows (sans signature)' },
   UnknownAccount: { one: 'PC avec une adresse inconnue des personnes (sans signature)', many: 'PC avec une adresse inconnue des personnes (sans signature)' },
   NoOutlook: { one: 'PC sans Outlook classique', many: 'PC sans Outlook classique' },
   NoAccount: { one: 'PC sans compte de messagerie dans Outlook', many: 'PC sans compte de messagerie dans Outlook' },
@@ -196,6 +197,7 @@ const FILTERS = [
   ['Refused', 'Envois refusés'],
   ['Error', 'En erreur'],
   ['SendCheck', 'Contrôle des messages envoyés indisponible'],
+  ['Unverified', 'Compte non vérifié par Windows'],
   ['UnknownAccount', 'Adresse inconnue des personnes'],
   ['NoOutlook', 'Sans Outlook classique'],
   ['NoAccount', 'Sans compte de messagerie'],
@@ -380,7 +382,7 @@ function exportCsv(data) {
 
 // Réglages des PC : délai d'alerte, mode strict par défaut et par groupe.
 function settingsCard(settings, onSaved) {
-  const draft = { staleHours: settings.staleHours, hideOtherSignatures: settings.hideOtherSignatures, inviteOwnDetails: settings.inviteOwnDetails !== false, groups: (settings.groups || []).map((g) => ({ ...g })) };
+  const draft = { staleHours: settings.staleHours, hideOtherSignatures: settings.hideOtherSignatures, inviteOwnDetails: settings.inviteOwnDetails !== false, accountCheck: settings.accountCheck || 'Automatic', groups: (settings.groups || []).map((g) => ({ ...g })) };
   const box = h('div', { class: 'stack' });
   const draw = () => {
     const hours = h('input', { type: 'number', id: 'stale-hours', min: '1', max: '720', step: '1', value: String(draft.staleHours), class: 'narrow-input' });
@@ -389,6 +391,12 @@ function settingsCard(settings, onSaved) {
     def.addEventListener('change', () => { draft.hideOtherSignatures = def.checked; });
     const invite = h('input', { type: 'checkbox', id: 'invite-own-details', checked: draft.inviteOwnDetails });
     invite.addEventListener('change', () => { draft.inviteOwnDetails = invite.checked; });
+    const check = h('select', { id: 'account-check' },
+      h('option', { value: 'Automatic', text: 'Automatique (vérifiés si les personnes viennent d\'un Active Directory)' }),
+      h('option', { value: 'Windows', text: 'Vérifiés par la session Windows (Kerberos)' }),
+      h('option', { value: 'Declared', text: 'Déclarés par Outlook, sans vérification' }));
+    check.value = draft.accountCheck;
+    check.addEventListener('change', () => { draft.accountCheck = check.value; });
     const modeSelect = (value, label, onChange) => {
       const select = h('select', { 'aria-label': label }, h('option', { value: 'on', text: 'Mode strict imposé' }), h('option', { value: 'off', text: 'Mode strict non imposé' }));
       select.value = value ? 'on' : 'off';
@@ -417,6 +425,8 @@ function settingsCard(settings, onSaved) {
       h('p', { class: 'muted small-text', text: 'Mode strict : les autres signatures sont retirées de la liste d\'Outlook (mises de côté, jamais effacées) et la signature est contrôlée à chaque message envoyé.' }),
       h('label', { class: 'check', for: 'invite-own-details' }, invite, h('strong', { text: 'Proposer à chacun de compléter ses coordonnées' })),
       h('p', { class: 'muted small-text', text: 'Une seule fois, quand la fiche d\'une personne est absente ou incomplète (prénom, nom, fonction, téléphone), son PC ouvre la fenêtre « Mes coordonnées ». Chacun peut la rouvrir à tout moment depuis le menu Démarrer de son PC.' }),
+      h('div', { class: 'row' }, h('label', { for: 'account-check', text: 'Comptes servis à chaque PC' }), check),
+      h('p', { class: 'muted small-text', text: 'Console partagée. Vérifiés : chaque PC prouve, avec le compte Windows de la session, qui l\'utilise ; il ne reçoit que les signatures de cette personne, des boîtes qu\'elle a en délégation dans Exchange et des boîtes partagées, et « Mes coordonnées » n\'ouvre que sa fiche. Il faut un Active Directory synchronisé, des PC du domaine et l\'adresse DNS de la console (pas son adresse IP). Déclarés : les comptes qu\'Outlook annonce, sans preuve.' }),
       h('h3', { text: 'Exceptions par groupe' }),
       h('p', { class: 'muted small-text', text: 'Un PC suit les groupes des personnes de ses comptes Outlook. Si l\'une d\'elles est dans un groupe « imposé », le mode strict s\'applique ; sinon, un groupe « non imposé » l\'emporte sur le réglage par défaut.' }),
       rows.length

@@ -41,6 +41,22 @@ public sealed record AgentConfiguration(long LatestVersion, IReadOnlyDictionary<
     /// console plus ancienne.
     /// </summary>
     public string? PackageScope { get; init; }
+
+    /// <summary>
+    /// Console partagée avec comptes vérifiés par Windows : l'agent prouve la session Windows ouverte (authentification
+    /// Windows, <see cref="IAgentIdentityServer"/>) ; sans cette preuve, le poste ne reçoit que les boîtes partagées.
+    /// </summary>
+    public bool VerifyWindowsUser { get; init; }
+}
+
+/// <summary>Réponse de la console à la preuve d'une session Windows.</summary>
+public sealed record AgentIdentityResponse(bool Verified, string? Person, string? Message);
+
+/// <summary>Console capable de vérifier la session Windows du poste (Kerberos).</summary>
+public interface IAgentIdentityServer
+{
+    /// <summary>Prouve la session Windows ouverte sur ce poste ; <c>null</c> si la console n'a pas pu la vérifier.</summary>
+    AgentIdentityResponse? VerifyWindowsUser();
 }
 
 public static class AgentAccountState

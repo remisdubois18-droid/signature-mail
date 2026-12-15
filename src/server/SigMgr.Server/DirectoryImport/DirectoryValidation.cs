@@ -38,6 +38,12 @@ public static class DirectoryValidation
     public const string GroupsKey = "groups";
     public const string EnabledKey = "enabled";
 
+    /// <summary>Compte Windows (synchronisation Active Directory ; jamais saisi ni importé).</summary>
+    public const string WindowsAccountKey = "windowsAccount";
+
+    /// <summary>Boîtes utilisées par délégation (synchronisation Active Directory).</summary>
+    public const string DelegatedKey = "delegatedMailboxes";
+
     /// <summary>Clé de <see cref="Exception.Data"/> : champ de la console concerné par une erreur de saisie.</summary>
     public const string FieldDataKey = "field";
 
@@ -237,6 +243,8 @@ public static class DirectoryValidation
         GroupsKey => "Groupes",
         EnabledKey => "Actif",
         "kind" => "Type",
+        WindowsAccountKey => "Compte Windows",
+        DelegatedKey => "Boîtes en délégation",
         _ => field.StartsWith(ProfileFields.CustomPrefix, StringComparison.OrdinalIgnoreCase) ? field[ProfileFields.CustomPrefix.Length..] : field,
     };
 

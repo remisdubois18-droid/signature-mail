@@ -55,6 +55,8 @@ const fs = require('fs');
   await page.waitForSelector('#fleet-summary');
   await page.click('#fleet-settings > summary');
   await page.fill('#stale-hours', '48');
+  expect(await page.inputValue('#account-check') === 'Automatic', 'Comptes des PC : « Automatique » attendu par défaut');
+  await page.selectOption('#account-check', 'Declared');
   await page.selectOption('#strict-group-add', 'Direction');
   await page.selectOption('#strict-group-mode', 'on');
   await page.click('#strict-group-button');
@@ -63,7 +65,7 @@ const fs = require('fs');
   await page.click('#save-agent-settings');
   await page.waitForSelector('text=Réglages enregistrés');
   let settings = (await call('GET', '/api/agents')).data.settings;
-  expect(settings.staleHours === 48 && settings.groups.length === 1 && settings.groups[0].group === 'Direction' && settings.groups[0].strict, 'Réglages non enregistrés : ' + JSON.stringify(settings));
+  expect(settings.staleHours === 48 && settings.groups.length === 1 && settings.groups[0].group === 'Direction' && settings.groups[0].strict && settings.accountCheck === 'Declared', 'Réglages non enregistrés : ' + JSON.stringify(settings));
   const strictCheckin = await call('POST', '/api/agent/checkin', { agentId: id('1'), machine: 'PC-DIRECTION', user: 'cdubois', officeVersion: '16.0', accounts: ['chloe.dubois@exemple.fr'], activeVersion: latest, agentVersion: '0.1.0' });
   expect(strictCheckin.data.hideOtherSignatures === true, 'Le poste du groupe Direction doit recevoir le mode strict');
   await call('POST', '/api/agent/report', { agentId: id('1'), appliedVersion: latest, corrections: 0, message: 'à jour', agentVersion: '0.1.0', strictMode: true,

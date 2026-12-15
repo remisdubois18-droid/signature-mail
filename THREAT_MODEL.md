@@ -231,6 +231,17 @@ Mesures ajoutées à la fusion : retrait d'un poste = retrait de son autorisatio
   (il l'efface au premier paquet limité) ; une délégation vers la boîte d'un autre utilisateur, non ouverte comme
   compte, n'est plus servie (à déclarer par l'administrateur avec la validation des comptes). Coût : paquet assemblé à
   la demande depuis un index par publication (3 en mémoire), constructions simultanées bornées.
+- **Comptes vérifiés par Windows** (même révision, réponse à L1-02 et au reste de L1-03) : un poste ne reçoit les
+  signatures et n'ouvre « Mes coordonnées » que pour les personnes dont il a prouvé une session Windows (Negotiate sur
+  `/api/agent/identity`, poste identifié par son secret dans `X-SigMgr-Agent-Auth`), leurs délégations Exchange et les
+  boîtes partagées. Rattachement : SID d'abord ; à défaut, identifiant ou UPN parmi les fiches sans SID ou de même SID,
+  refusé si plusieurs fiches conviennent ; jamais une boîte partagée ni une fiche désactivée. NTLM refusé (relais
+  d'authentification) : Kerberos impose le nom DNS de la console et, pour un alias, un SPN. Aucun schéma
+  d'authentification par défaut (les administrateurs et les autres points d'entrée des postes ne voient pas Negotiate).
+  **Reste** : un PC garde 30 jours les signatures d'un utilisateur qui s'y est connecté une fois (PC partagé, technicien) ;
+  un utilisateur malveillant sur son propre PC reste limité à ses propres données et délégations ; « Déclarés » (sans
+  Active Directory) garde l'ancien risque, à réserver aux petites structures. Kerberos réel non exécuté ici (simulé dans
+  les tests) : à vérifier au pilote.
 - **T-94 (complément)** : l'envoi séparé est désactivé par défaut tant que la reprise après une coupure entre les deux
   remises n'est pas éprouvée (doublon possible).
 - **DKIM** : un message que la passerelle modifierait sans pouvoir le signer (clé absente ou inutilisable pour le domaine

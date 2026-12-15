@@ -39,6 +39,7 @@
     <!-- Console partagée installée comme service Windows (mode serveur). -->
     <PackageReference Include="System.ServiceProcess.ServiceController" />
     <PackageReference Include="System.DirectoryServices.Protocols" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../SigMgr.Publishing/SigMgr.Publishing.csproj" />

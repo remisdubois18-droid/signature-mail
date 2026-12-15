@@ -25,6 +25,9 @@ public static class NetworkSecurity
     public const string AgentItem = "sigmgr.agent";
     public const string AgentPrefix = "/api/agent";
 
+    /// <summary>Identifiant et secret du poste (<c>identifiant.secret</c>) quand l'en-tête Authorization sert à Negotiate.</summary>
+    public const string AgentAuthHeader = "X-SigMgr-Agent-Auth";
+
     public static IApplicationBuilder UseNetworkSecurity(this IApplicationBuilder app, ServerContext server, SessionManager sessions, WorkspaceStore store)
     {
         ArgumentNullException.ThrowIfNull(server);
@@ -102,12 +105,21 @@ public static class NetworkSecurity
     {
         string header = request.Headers.Authorization.ToString();
         const string prefix = "Bearer ";
-        if (!header.StartsWith(prefix, StringComparison.Ordinal) || header.Length > 300)
+        string value;
+        if (header.StartsWith(prefix, StringComparison.Ordinal) && header.Length <= 300)
+        {
+            value = header[prefix.Length..].Trim();
+        }
+        else if (request.Headers[AgentAuthHeader].ToString() is { Length: > 0 and <= 300 } alternate)
+        {
+            // Preuve de la session Windows : l'en-tête Authorization porte l'échange Negotiate.
+            value = alternate.Trim();
+        }
+        else
         {
             return null;
         }
 
-        string value = header[prefix.Length..].Trim();
         int dot = value.IndexOf('.', StringComparison.Ordinal);
         if (dot <= 0 || dot == value.Length - 1)
         {

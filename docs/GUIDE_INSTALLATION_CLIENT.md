@@ -60,7 +60,13 @@ Sans Active Directory : **Annuaire → Importer un fichier** (Excel enregistré 
 3. Commencer par **quelques PC pilotes** ; vérifier dans **Postes** qu'ils apparaissent, sans alerte, à la dernière version, et qu'un nouveau message dans Outlook contient la signature.
 4. **Mode strict** (Postes → Réglages des postes, par défaut ou par groupe) : les autres signatures sont retirées de la liste d'Outlook (mises de côté, jamais effacées) et la signature est **remise au moment de l'envoi** si elle a été effacée. À activer d'abord sur le groupe pilote.
 5. La clé d'enrôlement est **limitée dans le temps** (14 jours par défaut, de 1 à 90 jours au choix) : créez-en une pour chaque vague d'installation (« Changer la clé »), puis laissez-la expirer. Une clé expirée ou changée ne permet plus d'équiper de PC ; les postes déjà installés ne sont pas touchés, même si leur script d'ouverture de session contient encore l'ancienne clé. **Retirer un poste** de la liste lui retire aussi son autorisation (il faudra le réinstaller).
-6. Désinstaller l'agent d'un PC : `SignatureManagerAgent.exe --desinstaller` dans la session de l'utilisateur (ou « Retirer la signature Outlook.cmd ») : arrêt, retrait du démarrage automatique et de la signature, réglages et signatures d'origine rétablis.
+6. **Comptes vérifiés par Windows** (console sous Windows et personnes synchronisées depuis l'Active Directory : réglage « Automatique » par défaut, dans Postes → Réglages des postes) : chaque PC prouve à la console, avec le compte Windows de la session (Kerberos, sans mot de passe à saisir), qui l'utilise. Il ne reçoit que les signatures de cette personne, des boîtes qu'elle utilise par délégation dans Exchange (accès complet avec ajout automatique, « envoyer de la part de ») et des boîtes partagées ; « Mes coordonnées » n'ouvre que sa fiche. Un compte qu'Outlook annonce sans preuve est signalé « non vérifié » dans Postes et ne reçoit rien. Conditions :
+   - PC membres du domaine, ouverture de session avec un compte du domaine ;
+   - commande d'installation de l'agent avec le **nom DNS** de la console (`https://serveur.exemple.fr:5443`), jamais son adresse IP : avec une adresse IP, Windows se rabat sur NTLM, refusé par la console ;
+   - si les PC joignent la console par un **autre nom que celui de la machine** (`--nom signatures.exemple.fr`, alias DNS), déclarer ce nom pour Kerberos, une fois, en administrateur du domaine : `setspn -S HTTP/signatures.exemple.fr NOM-DE-LA-MACHINE` ;
+   - une session prouvée vaut 30 jours (PC partagé : chacun des utilisateurs récents reçoit sa signature).
+   Sans Active Directory (personnes importées d'un fichier ou saisies), ou console hors de Windows, choisir « Déclarés par Outlook » : les comptes annoncés par Outlook sont servis sans preuve.
+7. Désinstaller l'agent d'un PC : `SignatureManagerAgent.exe --desinstaller` dans la session de l'utilisateur (ou « Retirer la signature Outlook.cmd ») : arrêt, retrait du démarrage automatique et de la signature, réglages et signatures d'origine rétablis.
 
 ## 6. Exploitation
 
@@ -81,6 +87,7 @@ Sans Active Directory : **Annuaire → Importer un fichier** (Excel enregistré 
 | Agent « non autorisé » | Relancer sur le PC la commande d'installation affichée dans la console (clé à jour). |
 | Poste qui « refuse les publications de la console » | La console a été réinstallée sans restaurer sa sauvegarde (nouvelle clé de signature) : par sécurité, les postes gardent la signature précédente. Restaurer la sauvegarde de la console (§ 6), ou relancer sur chaque PC la commande d'installation de l'agent. |
 | Poste « sans nouvelles » | PC éteint ou agent arrêté : vérifier l'ouverture de session, relancer « Installer l'agent ». |
+| « Compte non vérifié par Windows » | Le PC n'a pas prouvé de session Windows de la personne de ce compte : PC hors du domaine, console appelée par son adresse IP (NTLM refusé), nom de la console sans `setspn` (§ 5.6), agent d'une version antérieure, ou compte d'un collègue ouvert dans Outlook sans délégation dans Exchange. |
 | « Compte absent de l'annuaire » | Ouvrir la fiche du PC et associer le compte à une personne, ou ajouter la personne dans l'Annuaire. |
 | « Contrôle à l'envoi indisponible » | Outlook lancé « en tant qu'administrateur », ou version d'Outlook particulière : lancer « Diagnostic agent » et transmettre le fichier au support. |
 | Test Active Directory en échec | Lire le message (mot de passe, serveur injoignable, emplacement introuvable, certificat) ; voir § 3. |

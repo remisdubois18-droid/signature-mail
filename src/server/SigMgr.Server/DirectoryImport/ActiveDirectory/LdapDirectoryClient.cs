@@ -241,12 +241,42 @@ public sealed class LdapDirectoryClient : ILdapDirectory
 
     private static List<string> Values(string name, DirectoryAttribute attribute)
     {
+        if (name.Equals(AdDirectoryReader.SidAttribute, StringComparison.OrdinalIgnoreCase))
+        {
+            return [.. attribute.GetValues(typeof(byte[])).Cast<byte[]>().Select(SidToString).OfType<string>()];
+        }
+
         if (GuidAttributes.Contains(name))
         {
             return [.. attribute.GetValues(typeof(byte[])).Cast<byte[]>().Where(b => b.Length == 16).Select(b => new Guid(b).ToString())];
         }
 
         return [.. attribute.GetValues(typeof(string)).Cast<string>()];
+    }
+
+    /// <summary>SID binaire (format MS-DTYP 2.4.2.2) en texte « S-1-5-21-… » ; <c>null</c> s'il est mal formé.</summary>
+    public static string? SidToString(byte[] sid)
+    {
+        ArgumentNullException.ThrowIfNull(sid);
+        if (sid.Length < 8 || sid[0] != 1 || sid[1] > 15 || sid.Length != 8 + (4 * sid[1]))
+        {
+            return null;
+        }
+
+        ulong authority = 0;
+        for (int i = 2; i < 8; i++)
+        {
+            authority = (authority << 8) | sid[i];
+        }
+
+        var text = new System.Text.StringBuilder("S-1-").Append(authority.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        for (int i = 0; i < sid[1]; i++)
+        {
+            uint sub = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(sid.AsSpan(8 + (4 * i), 4));
+            text.Append('-').Append(sub.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        return text.ToString();
     }
 
     private static bool MatchesPin(X509Certificate certificate, string pinHex)

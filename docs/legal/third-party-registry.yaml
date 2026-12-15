@@ -367,6 +367,20 @@ components:
     commercial_restrictions: none
     usage: ServiceBase / ServiceController — shared console (mode serveur) run and controlled as a Windows service, inside SignatureManager.exe (since 2026-11-19). Its dependency System.Diagnostics.EventLog is provided by the ASP.NET Core shared framework (not in the lock file).
     status: integrated
+  - name: Microsoft.AspNetCore.Authentication.Negotiate
+    url: https://github.com/dotnet/dotnet
+    publisher: Microsoft / .NET Foundation
+    version: 10.0.16
+    license_spdx: MIT
+    license_file: "nuspec license expression MIT (api.nuget.org, 2026-12-15) ; repository dotnet/dotnet commit 70751fcf866e05a69b085a8d9e233b5da81aef80 (named in the nuspec)"
+    category: A
+    rights: {use: true, modify: true, redistribute: true}
+    obligations: [notice]
+    source_disclosure: false
+    patent_clause: none
+    commercial_restrictions: none
+    usage: Windows authentication (Kerberos via Negotiate) of workstation agents on the shared console, endpoint /api/agent/identity only (2026-12-15). Depends on System.DirectoryServices.Protocols (already registered).
+    status: integrated
   - name: System.DirectoryServices.Protocols
     url: https://github.com/dotnet/dotnet
     publisher: Microsoft / .NET Foundation

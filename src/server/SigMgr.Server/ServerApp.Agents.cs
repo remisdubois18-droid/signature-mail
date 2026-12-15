@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -63,6 +65,44 @@ public static partial class ServerApp
             return await store.BuildAgentPackageArchiveAsync(version, agentId).ConfigureAwait(false) is { } archive ? Results.File(archive, "application/zip") : Results.NotFound();
         });
 
+        // Comptes vérifiés : le poste prouve la session Windows ouverte (Kerberos). Le poste est identifié par son secret
+        // (en-tête X-SigMgr-Agent-Auth, l'en-tête Authorization portant l'échange Negotiate).
+        api.MapPost("/agent/identity", async (HttpContext context, ConsoleModeInfo mode, WorkspaceStore store) =>
+        {
+            if (!mode.IsServer)
+            {
+                return Results.NotFound();
+            }
+
+            if (context.Items[NetworkSecurity.AgentItem] is not string agentId)
+            {
+                return Results.Unauthorized();
+            }
+
+            AuthenticateResult windows = await context.AuthenticateAsync(WindowsScheme).ConfigureAwait(false);
+            if (!windows.Succeeded || windows.Principal?.Identity is not { IsAuthenticated: true, Name: { Length: > 0 } name } identity)
+            {
+                return Results.Challenge(authenticationSchemes: [WindowsScheme]);
+            }
+
+            // NTLM (console appelée par son adresse IP, PC hors du domaine) : une authentification relayable, refusée.
+            if (string.Equals(identity.AuthenticationType, "NTLM", StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.Json(new AgentIdentityResponse(false, null,
+                    "Authentification Windows NTLM refusée : le PC doit joindre la console par son nom DNS (Kerberos)."), statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            string? sid = windows.Principal.FindFirst(ClaimTypes.PrimarySid)?.Value;
+            AgentIdentityOutcome outcome = await store.RecordAgentWindowsUserAsync(agentId, name, sid).ConfigureAwait(false);
+            if (!outcome.Known)
+            {
+                return Results.Unauthorized();
+            }
+
+            return Results.Ok(new AgentIdentityResponse(outcome.Person is not null, outcome.Person?.Email,
+                outcome.Person is null ? "Session Windows « " + name + " » sans fiche Active Directory reconnue." : null));
+        });
+
         api.MapPost("/agent/report", async (AgentReport report, WorkspaceStore store) =>
             await store.AgentReportAsync(report).ConfigureAwait(false) ? Results.Ok() : Results.NotFound())
             .RequireSameAgent<AgentReport>(r => r.AgentId);
@@ -81,6 +121,9 @@ public static partial class ServerApp
                 Agents = agents.OrderByDescending(a => a.LastSeenUtc),
                 Mappings = store.GetAccountMappings(),
                 Settings = store.GetAgentSettings(),
+
+                // Comptes des postes vérifiés par Windows (réglage « Automatique » résolu), ou déclarés.
+                WindowsAccountCheck = store.WindowsAccountCheck(),
                 Summary = new
                 {
                     Total = agents.Count,
