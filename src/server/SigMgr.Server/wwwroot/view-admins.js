@@ -76,9 +76,23 @@ export function enrollmentCard(security, refresh) {
       toast('Sélectionnez la commande puis Ctrl+C pour la copier.');
     }
   });
+  const days = h('select', { id: 'enroll-days' },
+    ...[[1, '1 jour'], [7, '7 jours'], [14, '14 jours'], [30, '30 jours'], [90, '90 jours']]
+      .map(([value, label]) => h('option', { value: String(value), text: label, selected: value === 14 })));
   const regenerate = confirmButton('Changer la clé', 'Confirmer : nouvelle clé', async () => {
-    const r = await api('POST', '/api/security/enrollment-key');
+    const r = await api('POST', '/api/security/enrollment-key', { days: Number(days.value) });
     if (r.ok) { toast('Nouvelle clé : les PC déjà équipés continuent de fonctionner.'); refresh(); } else toast('Changement impossible.', true);
+  });
+  const expires = security.enrollmentKeyExpiresUtc ? new Date(security.enrollmentKeyExpiresUtc) : null;
+  const validity = h('p', {
+    id: 'enroll-validity',
+    class: security.enrollmentKeyExpired || !expires ? 'warning-text' : 'muted small-text',
+    role: security.enrollmentKeyExpired ? 'alert' : null,
+    text: security.enrollmentKeyExpired
+      ? 'Cette clé a expiré le ' + expires.toLocaleString('fr-FR') + ' : elle ne permet plus d\'équiper de PC. Créez une nouvelle clé pour la prochaine vague.'
+      : expires
+        ? 'Clé valable jusqu\'au ' + expires.toLocaleString('fr-FR') + '. Après cette date, elle ne permet plus d\'équiper de PC (ceux déjà équipés continuent de fonctionner).'
+        : 'Cette clé n\'a pas de date limite (créée par une version précédente) : créez une nouvelle clé, valable le temps de la vague d\'installation.',
   });
 
   return h('section', { class: 'card stack', id: 'admin-enrollment' },
@@ -86,8 +100,9 @@ export function enrollmentCard(security, refresh) {
     h('p', { text: 'Sur chaque PC, dans la session de l\'utilisateur (aucun droit d\'administrateur nécessaire), lancez cette commande depuis le dossier qui contient SignatureManagerAgent.exe. L\'agent s\'enregistre auprès de la console, vérifie son certificat, puis démarre tout seul à chaque ouverture de session.' }),
     h('label', { class: 'admin-field' }, 'Adresse de la console vue par les PC', url),
     h('pre', { class: 'command-box' }, command),
-    h('div', { class: 'row' }, copy, regenerate),
-    h('p', { class: 'muted small-text', text: 'Pour un grand nombre de PC, le service informatique peut placer cette commande dans un script d\'ouverture de session (stratégie de groupe). Changer la clé n\'affecte pas les PC déjà enregistrés ; l\'ancienne clé ne permet plus d\'en ajouter.' }),
+    validity,
+    h('div', { class: 'row' }, copy, h('label', { class: 'admin-field inline' }, 'Validité de la nouvelle clé', days), regenerate),
+    h('p', { class: 'muted small-text', text: 'Pour un grand nombre de PC, le service informatique peut placer cette commande dans un script d\'ouverture de session (stratégie de groupe), le temps d\'une vague d\'installation. Changer la clé ou la laisser expirer n\'affecte pas les PC déjà enregistrés ; l\'ancienne clé ne permet plus d\'en ajouter.' }),
     h('p', { class: 'muted small-text', id: 'enrolled-count', text: 'PC enregistrés : ' + security.enrolledAgents }));
 }
 

@@ -108,8 +108,10 @@ function waitForHttps(url, timeoutMs) {
     assert((await page.locator('#enroll-command').innerText()).includes('--console https://signatures.exemple.local:5443 --cle'), 'Adresse modifiée non reprise');
     await page.screenshot({ path: shots + '/console-partagee-administration.png', fullPage: true });
 
-    // Changer la clé (double clic de confirmation).
+    // Clé limitée dans le temps ; nouvelle clé valable 7 jours (double clic de confirmation).
+    assert((await page.locator('#enroll-validity').innerText()).includes('valable jusqu'), 'Date limite de la clé non affichée');
     const oldKey = command.match(/--cle (\S+)/)[1];
+    await page.selectOption('#enroll-days', '7');
     await page.click('#admin-enrollment button:has-text("Changer la clé")');
     await page.click('#admin-enrollment button:has-text("Confirmer : nouvelle clé")');
     await page.waitForFunction((k) => { const c = document.getElementById('enroll-command'); return c && !c.textContent.includes(k); }, oldKey, { timeout: 8000 });

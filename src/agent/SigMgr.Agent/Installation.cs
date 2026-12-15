@@ -104,7 +104,7 @@ internal static class Installation
                 switch (server.Enroll())
                 {
                     case EnrollmentOutcome.KeyRefused:
-                        log("La console refuse cette clé d'enrôlement : copiez à nouveau la commande affichée dans la console (la clé a peut-être été changée).");
+                        log("La console refuse cette clé d'enrôlement : copiez à nouveau la commande affichée dans la console (la clé a peut-être expiré ou été changée).");
                         return 3;
                     case EnrollmentOutcome.CertificateMismatch:
                         log("Le certificat de la console ne correspond pas à l'empreinte donnée : vérifiez la commande copiée depuis la console. Installation annulée.");

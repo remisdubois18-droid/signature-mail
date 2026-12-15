@@ -268,6 +268,80 @@ public sealed class AgentEnrollmentTests
     }
 
     [Fact]
+    public async Task Cle_d_enrolement_limitee_dans_le_temps()
+    {
+        (ServerModeFixture server, HttpClient admin, string key) = await Start();
+        await using (server)
+        using (admin)
+        {
+            // Clé par défaut : valable 14 jours, affichée avec sa date limite.
+            JsonNode security = JsonNode.Parse(await admin.GetStringAsync("/api/security"))!;
+            DateTimeOffset expires = security["enrollmentKeyExpiresUtc"]!.GetValue<DateTimeOffset>();
+            Assert.InRange(expires - DateTimeOffset.UtcNow, TimeSpan.FromDays(13.9), TimeSpan.FromDays(14));
+            Assert.False(security["enrollmentKeyExpired"]!.GetValue<bool>());
+
+            // Durée choisie par l'administrateur, bornée.
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/security/enrollment-key", new { days = 0 })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/security/enrollment-key", new { days = 91 })).StatusCode);
+            HttpResponseMessage seven = await admin.PostAsJsonAsync("/api/security/enrollment-key", new { days = 7 });
+            Assert.Equal(HttpStatusCode.OK, seven.StatusCode);
+            JsonNode created = JsonNode.Parse(await seven.Content.ReadAsStringAsync())!;
+            Assert.InRange(created["enrollmentKeyExpiresUtc"]!.GetValue<DateTimeOffset>() - DateTimeOffset.UtcNow, TimeSpan.FromDays(6.9), TimeSpan.FromDays(7));
+            key = created["enrollmentKey"]!.GetValue<string>();
+
+            // Un poste s'enregistre pendant la vague.
+            string state = StateDirectory();
+            new AgentCredentials { EnrollmentKey = key }.Save(state);
+            using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, null))
+            {
+                Assert.Equal(EnrollmentOutcome.Enrolled, http.Enroll());
+            }
+
+            string secret = AgentCredentials.Load(state).Secret!;
+
+            // Vague terminée (clé expirée, écrite comme le ferait le temps qui passe).
+            string keyFile = Path.Combine(server.Server.Layout.DataDirectory, "securite", "cle-enrolement.protegee");
+            Security.SecretProtector.Write(keyFile, System.Text.Encoding.UTF8.GetBytes(
+                "{\"key\":\"" + key + "\",\"expiresAtUtc\":\"" + DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O") + "\"}"));
+            Assert.True(JsonNode.Parse(await admin.GetStringAsync("/api/security"))!["enrollmentKeyExpired"]!.GetValue<bool>());
+
+            // Nouveau poste : refusé, sans blocage de l'adresse (ce n'est pas une devinette).
+            using (HttpClient raw = server.Browser())
+            {
+                raw.DefaultRequestHeaders.Add("X-SigMgr-Csrf", "1");
+                for (int i = 0; i < 25; i++)
+                {
+                    HttpResponseMessage late = await raw.PostAsJsonAsync("/api/agent/enroll", new { agentId = new string('e', 32), machine = "PC-2", user = "bob", key });
+                    Assert.Equal(HttpStatusCode.Forbidden, late.StatusCode);
+                    Assert.Contains("expirée", await late.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+                }
+            }
+
+            // Poste déjà enregistré dont le script d'ouverture de session garde l'ancienne clé : il garde son enregistrement.
+            new AgentCredentials { EnrollmentKey = key, Secret = secret }.Save(state);
+            using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, null))
+            {
+                Assert.Equal(EnrollmentOutcome.NotNeeded, http.Enroll());
+                Assert.True(new AgentRunner(new FakeOutlook(), http, state, _ => { }).RunCycle().ConsoleReached);
+            }
+
+            Assert.Null(AgentCredentials.Load(state).EnrollmentKey);
+            Assert.Equal(secret, AgentCredentials.Load(state).Secret);
+
+            // Clé d'une version précédente (sans date limite) : toujours acceptée, signalée « sans limite ».
+            Security.SecretProtector.Write(keyFile, System.Text.Encoding.UTF8.GetBytes("ANCI-ENNE-CLE0"));
+            security = JsonNode.Parse(await admin.GetStringAsync("/api/security"))!;
+            Assert.Null(security["enrollmentKeyExpiresUtc"]);
+            Assert.False(security["enrollmentKeyExpired"]!.GetValue<bool>());
+            Assert.Equal("ANCI-ENNE-CLE0", security["enrollmentKey"]!.GetValue<string>());
+
+            JsonNode journal = JsonNode.Parse(await admin.GetStringAsync("/api/security/journal"))!;
+            Assert.Contains(journal.AsArray(), e => e!["detail"]?.GetValue<string>() == "clé d'enrôlement expirée");
+            Assert.Contains(journal.AsArray(), e => e!["detail"]?.GetValue<string>()?.Contains("valable 7 jour", StringComparison.Ordinal) == true);
+        }
+    }
+
+    [Fact]
     public void Empreinte_normalisee()
     {
         string hex = string.Concat(Enumerable.Repeat("ab", 32));

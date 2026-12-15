@@ -5,6 +5,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 ## [Non publié]
 
 ### Sécurité (2026-12-15) — correctifs issus de l'audit du 14 décembre
+- **Clé d'enrôlement limitée dans le temps** (une vague d'installation) : 14 jours par défaut, de 1 à 90 jours au choix
+  (Comptes et sécurité). Une clé expirée ne permet plus d'équiper de PC (refus noté au journal, sans blocage de
+  l'adresse) ; un poste déjà enregistré dont le script d'ouverture de session garde l'ancienne clé continue de
+  fonctionner. Les clés des versions précédentes restent valables, signalées « sans date limite ».
 - **Enrôlement** : la clé d'enrôlement seule ne permet plus de prendre la place d'un poste déjà enrôlé (même
   identifiant). Une réinstallation présente le secret actuel du poste, qui le garde (pas de rotation à chaque ouverture
   de session) ; sinon refus `409`, noté au journal de sécurité. Un vrai poste dont le secret est perdu ou illisible (mot

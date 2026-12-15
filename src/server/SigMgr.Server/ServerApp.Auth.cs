@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -360,6 +361,7 @@ public static partial class ServerApp
             BackupManager backups = Backups(context);
 
             ServerContext server = mode.Server!;
+            WorkspaceStore.EnrollmentKeyInfo enrollment = store.CurrentEnrollmentKey();
             return Results.Ok(new
             {
                 ConsoleUrl = server.SuggestedConsoleUrl(),
@@ -370,7 +372,9 @@ public static partial class ServerApp
                     NotAfter = new DateTimeOffset(server.Certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero),
                     SelfSigned = ConsoleCertificate.IsSelfSigned(server.Certificate),
                 },
-                EnrollmentKey = store.EnrollmentKey(),
+                EnrollmentKey = enrollment.Key,
+                EnrollmentKeyExpiresUtc = enrollment.ExpiresAtUtc,
+                EnrollmentKeyExpired = enrollment.IsExpired(DateTimeOffset.UtcNow),
                 EnrolledAgents = store.GetAgentCredentials().Count,
                 Names = server.AllowedHosts.OrderBy(n => n, StringComparer.OrdinalIgnoreCase),
                 server.Settings.Port,
@@ -379,16 +383,22 @@ public static partial class ServerApp
             });
         });
 
-        api.MapPost("/security/enrollment-key", (HttpContext context, ConsoleModeInfo mode, WorkspaceStore store) =>
+        api.MapPost("/security/enrollment-key", (EnrollmentKeyRequest? request, HttpContext context, ConsoleModeInfo mode, WorkspaceStore store) =>
         {
             if (!mode.IsServer || CurrentSession(context) is not { } session)
             {
                 return NotInServerMode();
             }
 
-            string key = store.RegenerateEnrollmentKey();
-            store.Audit("cle-enrolement", session.Login, "nouvelle clé d'enrôlement des postes", Address(context));
-            return Results.Ok(new { EnrollmentKey = key });
+            int days = request?.Days ?? WorkspaceStore.DefaultEnrollmentKeyDays;
+            if (days is < 1 or > WorkspaceStore.MaxEnrollmentKeyDays)
+            {
+                return Problem(StatusCodes.Status400BadRequest, "Durée de validité : de 1 à " + WorkspaceStore.MaxEnrollmentKeyDays.ToString(CultureInfo.InvariantCulture) + " jours.");
+            }
+
+            WorkspaceStore.EnrollmentKeyInfo key = store.RegenerateEnrollmentKey(days);
+            store.Audit("cle-enrolement", session.Login, "nouvelle clé d'enrôlement des postes, valable " + days.ToString(CultureInfo.InvariantCulture) + " jour(s)", Address(context));
+            return Results.Ok(new { EnrollmentKey = key.Key, EnrollmentKeyExpiresUtc = key.ExpiresAtUtc });
         });
 
         api.MapGet("/security/journal", (ConsoleModeInfo mode, WorkspaceStore store) =>
@@ -435,8 +445,15 @@ public static partial class ServerApp
                 return Problem(StatusCodes.Status429TooManyRequests, "Trop d'essais : patientez 15 minutes.");
             }
 
-            if (!store.CheckEnrollmentKey(request.Key))
+            if (!store.CheckEnrollmentKey(request.Key, out bool expired))
             {
+                if (expired)
+                {
+                    // Bonne clé mais vague terminée : pas un essai de devinette (pas de blocage de l'adresse).
+                    store.Audit("enrolement-refuse", request.Machine ?? string.Empty, "clé d'enrôlement expirée", Address(context));
+                    return Problem(StatusCodes.Status403Forbidden, "Clé d'enrôlement expirée : demandez une nouvelle commande au service informatique.");
+                }
+
                 limiter.Failure(ip);
                 store.Audit("enrolement-refuse", request.Machine ?? string.Empty, "clé d'enrôlement incorrecte", Address(context));
                 return Problem(StatusCodes.Status403Forbidden, "Clé d'enrôlement incorrecte : copiez la commande affichée dans la console.");
@@ -501,6 +518,9 @@ public static partial class ServerApp
     public sealed record NewAdminRequest(string? Login, string? DisplayName, string? Password);
 
     public sealed record NewPasswordRequest(string? Password);
+
+    /// <summary>Nouvelle clé d'enrôlement : durée de validité en jours (défaut : 14).</summary>
+    public sealed record EnrollmentKeyRequest(int? Days);
 
     /// <summary>Demande d'enrôlement ; <c>PreviousSecret</c> : secret actuel du poste lors d'une réinstallation.</summary>
     public sealed record EnrollRequest(string? AgentId, string? Machine, string? User, string? Key, string? PreviousSecret = null);

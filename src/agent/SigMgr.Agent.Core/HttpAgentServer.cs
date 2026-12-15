@@ -155,6 +155,16 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
                     Content = JsonContent.Create(new { AgentId = agentId, Machine = Environment.MachineName, User = Environment.UserName, Key = credentials.EnrollmentKey, PreviousSecret = previous }, options: Json),
                 };
                 using HttpResponseMessage response = client.Send(request);
+                if (response.StatusCode == HttpStatusCode.Forbidden && previous is not null)
+                {
+                    // Clé refusée (vague terminée, clé changée) alors que le poste est déjà enregistré : il garde son
+                    // enregistrement actuel et oublie la clé (le script d'ouverture de session peut garder une ancienne clé).
+                    credentials.EnrollmentKey = null;
+                    credentials.Save(stateDirectory);
+                    log?.Invoke("Clé d'enrôlement refusée (expirée ou changée) : le poste garde son enregistrement actuel.");
+                    return EnrollmentOutcome.NotNeeded;
+                }
+
                 if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
                 {
                     return EnrollmentOutcome.KeyRefused;

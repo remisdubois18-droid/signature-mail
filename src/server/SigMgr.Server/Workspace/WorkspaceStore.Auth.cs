@@ -292,32 +292,86 @@ public sealed partial class WorkspaceStore
 
     // ---------- enrôlement des postes ----------
 
-    /// <summary>Clé d'enrôlement affichée dans la console (créée au premier besoin).</summary>
-    public string EnrollmentKey()
+    /// <summary>Durée de validité par défaut d'une nouvelle clé d'enrôlement (une vague d'installation).</summary>
+    public const int DefaultEnrollmentKeyDays = 14;
+
+    /// <summary>Durée maximale d'une clé d'enrôlement.</summary>
+    public const int MaxEnrollmentKeyDays = 90;
+
+    /// <summary>Clé d'enrôlement et sa date d'expiration (<c>null</c> : clé d'une version antérieure, sans limite).</summary>
+    public sealed record EnrollmentKeyInfo(string Key, DateTimeOffset? ExpiresAtUtc)
+    {
+        public bool IsExpired(DateTimeOffset now) => ExpiresAtUtc is { } end && now >= end;
+    }
+
+    private sealed record StoredEnrollmentKey(string Key, DateTimeOffset? ExpiresAtUtc);
+
+    /// <summary>Clé d'enrôlement affichée dans la console (créée au premier besoin, valable <see cref="DefaultEnrollmentKeyDays"/> jours).</summary>
+    public string EnrollmentKey() => CurrentEnrollmentKey().Key;
+
+    /// <summary>Clé d'enrôlement et son expiration.</summary>
+    public EnrollmentKeyInfo CurrentEnrollmentKey()
     {
         string path = Path.Combine(Root, EnrollmentKeyFile);
         if (SecretProtector.Read(path) is { } stored && stored.Length > 0)
         {
-            return Encoding.UTF8.GetString(stored);
+            // Format actuel : JSON (clé + expiration). Versions antérieures : la clé seule, sans limite de durée.
+            if (stored[0] == (byte)'{')
+            {
+                try
+                {
+                    if (JsonSerializer.Deserialize<StoredEnrollmentKey>(stored, Json) is { Key.Length: > 0 } parsed)
+                    {
+                        return new EnrollmentKeyInfo(parsed.Key, parsed.ExpiresAtUtc);
+                    }
+                }
+                catch (JsonException)
+                {
+                    // Illisible : nouvelle clé ci-dessous.
+                }
+            }
+            else
+            {
+                return new EnrollmentKeyInfo(Encoding.UTF8.GetString(stored), null);
+            }
         }
 
         // Absente, ou illisible (données restaurées sur une autre machine) : nouvelle clé.
         return RegenerateEnrollmentKey();
     }
 
-    /// <summary>Nouvelle clé : les postes déjà enrôlés continuent de fonctionner, l'ancienne clé ne permet plus d'en ajouter.</summary>
-    public string RegenerateEnrollmentKey()
+    /// <summary>
+    /// Nouvelle clé, valable <paramref name="days"/> jours (une vague d'installation) : les postes déjà enrôlés continuent de
+    /// fonctionner ; l'ancienne clé ne permet plus d'en ajouter.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Durée hors de 1 à <see cref="MaxEnrollmentKeyDays"/> jours.</exception>
+    public EnrollmentKeyInfo RegenerateEnrollmentKey(int days = DefaultEnrollmentKeyDays)
     {
-        string key = RandomCode(6);
-        SecretProtector.Write(Path.Combine(Root, EnrollmentKeyFile), Encoding.UTF8.GetBytes(key));
-        return key;
+        if (days is < 1 or > MaxEnrollmentKeyDays)
+        {
+            throw new ArgumentOutOfRangeException(nameof(days), "Durée de validité : de 1 à " + MaxEnrollmentKeyDays.ToString(CultureInfo.InvariantCulture) + " jours.");
+        }
+
+        var key = new StoredEnrollmentKey(RandomCode(6), DateTimeOffset.UtcNow.AddDays(days));
+        SecretProtector.Write(Path.Combine(Root, EnrollmentKeyFile), JsonSerializer.SerializeToUtf8Bytes(key, Json));
+        return new EnrollmentKeyInfo(key.Key, key.ExpiresAtUtc);
     }
 
-    /// <summary>Comparaison en temps constant, insensible à la casse, aux espaces et aux tirets.</summary>
-    public bool CheckEnrollmentKey(string? candidate) =>
-        candidate is not null && CryptographicOperations.FixedTimeEquals(
+    /// <summary>
+    /// Comparaison en temps constant, insensible à la casse, aux espaces et aux tirets. Une clé expirée ne vaut plus rien
+    /// (<paramref name="expired"/> : la clé était la bonne mais expirée, pour le journal).
+    /// </summary>
+    public bool CheckEnrollmentKey(string? candidate, out bool expired)
+    {
+        EnrollmentKeyInfo current = CurrentEnrollmentKey();
+        bool match = candidate is not null && CryptographicOperations.FixedTimeEquals(
             SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeCode(candidate))),
-            SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeCode(EnrollmentKey()))));
+            SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeCode(current.Key))));
+        expired = match && current.IsExpired(DateTimeOffset.UtcNow);
+        return match && !expired;
+    }
+
+    public bool CheckEnrollmentKey(string? candidate) => CheckEnrollmentKey(candidate, out _);
 
     /// <summary>Code aléatoire lisible, par groupes de 4 caractères sans ambiguïté (pas de 0/O, 1/I) : 5 bits par caractère.</summary>
     public static string RandomCode(int groups) =>
