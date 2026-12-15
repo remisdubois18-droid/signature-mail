@@ -48,7 +48,7 @@ public static partial class ServerApp
 
         // Console partagée : chaque poste ne reçoit que le paquet de ses comptes (et des boîtes partagées), signé pour lui.
         // Mode poste (console sur ce PC) : la publication complète, comme avant.
-        api.MapGet("/agent/packages/{version:long}", (long version, HttpContext context, ConsoleModeInfo mode, WorkspaceStore store) =>
+        api.MapGet("/agent/packages/{version:long}", async (long version, HttpContext context, ConsoleModeInfo mode, WorkspaceStore store) =>
         {
             if (!mode.IsServer)
             {
@@ -60,7 +60,7 @@ public static partial class ServerApp
                 return Results.Unauthorized();
             }
 
-            return store.BuildAgentPackageArchive(version, agentId) is { } archive ? Results.File(archive, "application/zip") : Results.NotFound();
+            return await store.BuildAgentPackageArchiveAsync(version, agentId).ConfigureAwait(false) is { } archive ? Results.File(archive, "application/zip") : Results.NotFound();
         });
 
         api.MapPost("/agent/report", async (AgentReport report, WorkspaceStore store) =>

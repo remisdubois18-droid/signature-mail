@@ -10,8 +10,9 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
   la console pour lui ; images communes. Toutes les versions servies aux postes sont filtrées ; la publication complète
   reste réservée aux administrateurs (kit de la passerelle). Compte ajouté ou fiche modifiée : le poste reprend le paquet
   de la même publication au cycle suivant (empreinte du périmètre transmise au passage). Le poste efface ensuite les
-  paquets complets reçus avant la mise à jour. Mode poste inchangé. **Limites connues** : un poste resté sur une
-  version antérieure de l'agent garde le paquet complet jusqu'à sa mise à jour ; une boîte d'un collègue utilisée en
+  paquets complets reçus avant la mise à jour. Seules la dernière publication et la précédente sont servies aux postes.
+  Mode poste inchangé. **Limites connues** : un poste resté sur une version antérieure de l'agent reçoit déjà le paquet
+  limité, mais ne le reprend pas quand ses comptes changent (nouveau compte couvert à la publication suivante) ; une boîte d'un collègue utilisée en
   « envoyer de la part de » sans être ouverte comme compte dans Outlook n'est plus couverte (les boîtes partagées le
   restent) : adresses déléguées à déclarer par l'administrateur, prévu avec la validation des comptes.
 - **Clé d'enrôlement limitée dans le temps** (une vague d'installation) : 14 jours par défaut, de 1 à 90 jours au choix

@@ -39,6 +39,7 @@ public sealed partial class WorkspaceStore : IDisposable
         keys = new KeyStore(Path.Combine(Root, "keys"), machineScopeKeys);
         MachineScopeSecrets = machineScopeKeys;
         Initialize();
+        PurgeAgentPackageStaging();
     }
 
     public string Root { get; }

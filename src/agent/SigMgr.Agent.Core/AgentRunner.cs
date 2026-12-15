@@ -772,8 +772,12 @@ public sealed class AgentRunner
 
                 // Console partagée : les comptes de ce poste (ou leurs fiches) ont changé depuis le paquet installé, ou le
                 // paquet installé est une publication complète d'une version antérieure : paquet de ce poste, même version.
-                Install(state, server.DownloadPackage(active), replaceActive: true);
-                lastScopeRequested = scope; // pas de nouvel essai pour ce périmètre (sauf coupure : exception, essai au cycle suivant)
+                // Un seul essai par périmètre, sauf échec passager (coupure : exception ; dossier verrouillé : IoError),
+                // retenté au cycle suivant.
+                if (Install(state, server.DownloadPackage(active), replaceActive: true).Reason != PackageRejectionReason.IoError)
+                {
+                    lastScopeRequested = scope;
+                }
             }
 
             return true;

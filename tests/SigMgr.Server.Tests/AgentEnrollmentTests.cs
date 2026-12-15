@@ -415,6 +415,13 @@ public sealed class AgentEnrollmentTests
             Assert.Contains(log2, l => l.Contains("paquet de ce poste mis à jour", StringComparison.Ordinal));
             Assert.Contains("bruno.leroy@exemple.fr", await PackageAddresses(agent, 1));
 
+            // Tout le parc après une publication : téléchargements simultanés, tous complets et identiques.
+            List<string>[] parallel = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => PackageAddresses(agent, 1)));
+            Assert.All(parallel, p => Assert.Equal(parallel[0], p));
+
+            // Version pas encore publiée : rien.
+            Assert.Equal(HttpStatusCode.NotFound, (await agent.GetAsync("/api/agent/packages/2")).StatusCode);
+
             // La publication complète reste celle de la passerelle (kit téléchargé par un administrateur).
             HttpResponseMessage kit = await admin.GetAsync("/api/publications/1/kit");
             Assert.Equal(HttpStatusCode.OK, kit.StatusCode);

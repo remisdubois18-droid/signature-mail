@@ -312,6 +312,17 @@ public sealed partial class WorkspaceStore
     /// <summary>Clé d'enrôlement et son expiration.</summary>
     public EnrollmentKeyInfo CurrentEnrollmentKey()
     {
+        // Lecture et écriture sous verrou : la première lecture d'une ancienne clé la réécrit (voir plus bas).
+        lock (enrollmentKeyLock)
+        {
+            return ReadEnrollmentKey();
+        }
+    }
+
+    private readonly System.Threading.Lock enrollmentKeyLock = new();
+
+    private EnrollmentKeyInfo ReadEnrollmentKey()
+    {
         string path = Path.Combine(Root, EnrollmentKeyFile);
         if (SecretProtector.Read(path) is { } stored && stored.Length > 0)
         {
@@ -333,8 +344,9 @@ public sealed partial class WorkspaceStore
             else
             {
                 // Clé d'une version antérieure, sans date limite : elle reste valable, mais seulement
-                // <see cref="DefaultEnrollmentKeyDays"/> jours à partir de la mise à jour (les postes déjà enrôlés
-                // n'en ont plus besoin, voir l'enrôlement par l'ancien secret).
+                // DefaultEnrollmentKeyDays jours à partir de sa première lecture par cette version (affichage dans la
+                // console ou enrôlement d'un poste) ; les postes déjà enrôlés n'en ont plus besoin (enrôlement par
+                // l'ancien secret).
                 var migrated = new StoredEnrollmentKey(Encoding.UTF8.GetString(stored), DateTimeOffset.UtcNow.AddDays(DefaultEnrollmentKeyDays));
                 SecretProtector.Write(path, JsonSerializer.SerializeToUtf8Bytes(migrated, Json));
                 return new EnrollmentKeyInfo(migrated.Key, migrated.ExpiresAtUtc);
@@ -351,6 +363,14 @@ public sealed partial class WorkspaceStore
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Durée hors de 1 à <see cref="MaxEnrollmentKeyDays"/> jours.</exception>
     public EnrollmentKeyInfo RegenerateEnrollmentKey(int days = DefaultEnrollmentKeyDays)
+    {
+        lock (enrollmentKeyLock)
+        {
+            return WriteNewEnrollmentKey(days);
+        }
+    }
+
+    private EnrollmentKeyInfo WriteNewEnrollmentKey(int days)
     {
         if (days is < 1 or > MaxEnrollmentKeyDays)
         {

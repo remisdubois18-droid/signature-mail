@@ -17,6 +17,8 @@ internal sealed class KeyStore
     private static readonly byte[] Entropy = "SignatureManager.PublicationKey.v1"u8.ToArray();
     private readonly string directory;
     private readonly bool machineScope;
+    private readonly System.Threading.Lock cacheLock = new();
+    private (byte[] Pkcs8, string KeyId, DateTime Stamp)? cached;
 
     /// <param name="machineScope">Mode serveur : portée machine (le service n'a pas de session utilisateur stable).</param>
     public KeyStore(string directory, bool machineScope = false)
@@ -32,26 +34,46 @@ internal sealed class KeyStore
 
     public ECDsa LoadOrCreate(out string keyId)
     {
-        ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        try
+        // Appelé à chaque paquet de poste (constructions simultanées) : la clé déchiffrée est gardée en mémoire tant que
+        // le fichier ne change pas (restauration d'une sauvegarde), et la clé publique n'est réécrite que si elle diffère.
+        lock (cacheLock)
         {
-            if (File.Exists(KeyPath))
+            ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            try
             {
-                key.ImportPkcs8PrivateKey(Unprotect(File.ReadAllBytes(KeyPath)), out _);
-            }
-            else
-            {
-                WriteProtected(Protect(key.ExportPkcs8PrivateKey()));
-            }
+                DateTime stamp = File.Exists(KeyPath) ? File.GetLastWriteTimeUtc(KeyPath) : default;
+                if (cached is { } known && stamp != default && known.Stamp == stamp)
+                {
+                    key.ImportPkcs8PrivateKey(known.Pkcs8, out _);
+                    keyId = known.KeyId;
+                    return key;
+                }
 
-            keyId = KeyIdOf(key);
-            File.WriteAllText(PublicKeyPath, PublicKeyJson(key, keyId));
-            return key;
-        }
-        catch
-        {
-            key.Dispose();
-            throw;
+                if (stamp != default)
+                {
+                    key.ImportPkcs8PrivateKey(Unprotect(File.ReadAllBytes(KeyPath)), out _);
+                }
+                else
+                {
+                    WriteProtected(Protect(key.ExportPkcs8PrivateKey()));
+                    stamp = File.GetLastWriteTimeUtc(KeyPath);
+                }
+
+                keyId = KeyIdOf(key);
+                string publicJson = PublicKeyJson(key, keyId);
+                if (!File.Exists(PublicKeyPath) || File.ReadAllText(PublicKeyPath) != publicJson)
+                {
+                    File.WriteAllText(PublicKeyPath, publicJson);
+                }
+
+                cached = (key.ExportPkcs8PrivateKey(), keyId, stamp);
+                return key;
+            }
+            catch
+            {
+                key.Dispose();
+                throw;
+            }
         }
     }
 

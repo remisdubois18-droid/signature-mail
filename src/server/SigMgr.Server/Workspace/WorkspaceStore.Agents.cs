@@ -277,7 +277,7 @@ public sealed partial class WorkspaceStore
             HideOtherSignatures = StrictFor(accounts, CreateAgentContext(forViews: false)).Strict,
             InstallationId = Info.InstallationId,
             CompleteDetails = AccountsToInvite(accounts) is { Count: > 0 } invite ? invite : null,
-            PackageScope = withScope ? ScopeFor(accounts).Hash : null,
+            PackageScope = withScope ? PackageScopeHash(ScopeFor(accounts)) : null,
         };
     }
 

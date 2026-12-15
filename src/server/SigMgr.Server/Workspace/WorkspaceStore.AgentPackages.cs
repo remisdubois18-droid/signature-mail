@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
+using System.Threading.Tasks;
 using SigMgr.Publishing;
 using SigMgr.Rendering;
 using SigMgr.Rules;
@@ -31,8 +32,15 @@ public sealed partial class WorkspaceStore
     public const string ScopeFile = "data/scope.json";
 
     private const int IndexedVersions = 3;
+
+    /// <summary>Versions servies aux postes : la dernière publication et la précédente (un poste qui n'a pas encore vu la
+    /// nouvelle). Les plus anciennes ne sont jamais demandées par un agent : les refuser évite de faire relire le disque
+    /// à chaque requête (un poste qui passerait d'une version à l'autre).</summary>
+    private const int ServedVersions = 2;
+
+    private const string AgentPackageStaging = "tmp-paquets-postes";
     private readonly Lock packageIndexLock = new();
-    private readonly List<PublicationIndex> packageIndexes = [];
+    private readonly List<(long Version, Lazy<PublicationIndex> Index)> packageIndexes = [];
     private readonly SemaphoreSlim packageBuilds = new(Math.Max(2, Environment.ProcessorCount));
 
     /// <summary>Adresses couvertes par le paquet d'un poste, et leur empreinte (32 caractères hexadécimaux).</summary>
@@ -83,27 +91,49 @@ public sealed partial class WorkspaceStore
             AddPerson(shared);
         }
 
-        string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', addresses))), 0, 16);
-        return new AgentScope(addresses, hash);
+        return new AgentScope(addresses, HashOf(addresses));
     }
+
+    private static string HashOf(IEnumerable<string> addresses) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', addresses))), 0, 16);
+
+    /// <summary>
+    /// Empreinte du paquet de ce périmètre pour la dernière publication : seules comptent les adresses qui y ont une
+    /// signature (un alias ou une boîte partagée ajoutés à l'annuaire ne font pas retélécharger tout le parc avant la
+    /// publication suivante).
+    /// </summary>
+    public string PackageScopeHash(AgentScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        return IndexOf(Info.LastPublishedVersion) is { } index ? ScopeHashIn(index, scope) : scope.Hash;
+    }
+
+    private static string ScopeHashIn(PublicationIndex index, AgentScope scope) =>
+        HashOf(scope.Addresses.Where(index.Assignments.ContainsKey));
 
     /// <summary>
     /// Archive du paquet d'un poste pour une version publiée : affectations limitées à son périmètre, variantes qu'elles
     /// utilisent et leurs images, fichier <see cref="ScopeFile"/> ; signé par la clé de publication. <c>null</c> si la
     /// version n'existe pas ou si le poste est inconnu.
     /// </summary>
-    public byte[]? BuildAgentPackageArchive(long version, string agentId)
+    public async Task<byte[]?> BuildAgentPackageArchiveAsync(long version, string agentId)
     {
-        AgentScope? scope = ScopeOfAgent(agentId);
-        if (scope is null || IndexOf(version) is not { } index)
+        long latest = Info.LastPublishedVersion;
+        if (version > latest || version <= latest - ServedVersions)
         {
             return null;
         }
 
-        packageBuilds.Wait();
+        AgentScope? scope = ScopeOfAgent(agentId);
+        if (scope is null)
+        {
+            return null;
+        }
+
+        await packageBuilds.WaitAsync().ConfigureAwait(false);
         try
         {
-            return BuildScopedArchive(index, scope);
+            return IndexOf(version) is { } index ? BuildScopedArchive(index, scope) : null;
         }
         finally
         {
@@ -132,27 +162,67 @@ public sealed partial class WorkspaceStore
 
     private PublicationIndex? IndexOf(long version)
     {
+        // La lecture d'une version se fait hors du verrou (une seule fois par version) : un téléchargement de la version
+        // déjà indexée n'attend jamais la lecture d'une autre.
+        Lazy<PublicationIndex> entry;
         lock (packageIndexLock)
         {
-            if (packageIndexes.Find(i => i.Version == version) is { } known)
+            int at = packageIndexes.FindIndex(i => i.Version == version);
+            if (at >= 0)
             {
-                return known;
+                entry = packageIndexes[at].Index;
+            }
+            else
+            {
+                string package = PackageDirectory(version);
+                if (version <= 0 || !Directory.Exists(package))
+                {
+                    return null;
+                }
+
+                entry = new Lazy<PublicationIndex>(() => BuildIndex(version, package), LazyThreadSafetyMode.ExecutionAndPublication);
+                packageIndexes.Insert(0, (version, entry));
+                if (packageIndexes.Count > IndexedVersions)
+                {
+                    packageIndexes.RemoveAt(packageIndexes.Count - 1);
+                }
+            }
+        }
+
+        try
+        {
+            return entry.Value;
+        }
+        catch
+        {
+            // Lecture ratée (fichier verrouillé…) : ne pas garder l'échec, la requête suivante relira.
+            lock (packageIndexLock)
+            {
+                packageIndexes.RemoveAll(i => ReferenceEquals(i.Index, entry));
             }
 
-            string package = PackageDirectory(version);
-            if (!Directory.Exists(package))
-            {
-                return null;
-            }
+            throw;
+        }
+    }
 
-            PublicationIndex index = BuildIndex(version, package);
-            packageIndexes.Insert(0, index);
-            if (packageIndexes.Count > IndexedVersions)
+    /// <summary>Restes d'une construction interrompue (arrêt brutal) : données d'un poste à ne pas laisser sur le disque.</summary>
+    private void PurgeAgentPackageStaging()
+    {
+        string staging = Path.Combine(Root, AgentPackageStaging);
+        try
+        {
+            if (Directory.Exists(staging))
             {
-                packageIndexes.RemoveAt(packageIndexes.Count - 1);
+                Directory.Delete(staging, recursive: true);
             }
-
-            return index;
+        }
+        catch (IOException)
+        {
+            // Nettoyage non bloquant : refait au démarrage suivant.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Idem.
         }
     }
 
@@ -250,7 +320,7 @@ public sealed partial class WorkspaceStore
         {
             [PublicationCompiler.AssignmentsFile] = Fill(index.AssignmentsShell, "\"assignments\":[]", "\"assignments\":[", assignmentParts),
             [PublicationCompiler.VariantsFile] = Fill(index.VariantsShell, "\"variants\":[]", "\"variants\":[", variantParts),
-            [ScopeFile] = JsonSerializer.SerializeToUtf8Bytes(new { version = index.Version, scope = scope.Hash }),
+            [ScopeFile] = JsonSerializer.SerializeToUtf8Bytes(new { version = index.Version, scope = ScopeHashIn(index, scope) }),
         };
         foreach (string name in assetNames)
         {
@@ -261,7 +331,7 @@ public sealed partial class WorkspaceStore
         }
 
         // Préparation dans le dossier de données (jamais dans le dossier temporaire du système), effacée aussitôt.
-        string staging = Path.Combine(Root, "tmp-paquets-postes", Guid.NewGuid().ToString("N"));
+        string staging = Path.Combine(Root, AgentPackageStaging, Guid.NewGuid().ToString("N"));
         try
         {
             using (ECDsa key = keys.LoadOrCreate(out string keyId))
