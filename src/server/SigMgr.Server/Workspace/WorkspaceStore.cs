@@ -39,6 +39,7 @@ public sealed partial class WorkspaceStore : IDisposable
         keys = new KeyStore(Path.Combine(Root, "keys"), machineScopeKeys);
         MachineScopeSecrets = machineScopeKeys;
         Initialize();
+        PurgeAgentPackageStaging();
     }
 
     public string Root { get; }
@@ -59,7 +60,11 @@ public sealed partial class WorkspaceStore : IDisposable
         return options;
     }
 
-    public void Dispose() => gate.Dispose();
+    public void Dispose()
+    {
+        gate.Dispose();
+        packageBuilds.Dispose();
+    }
 
     public WorkspaceInfo Info => Read<WorkspaceInfo>("workspace.json") ?? throw new InvalidOperationException("Espace de travail non initialisé.");
 
@@ -265,8 +270,9 @@ public sealed partial class WorkspaceStore : IDisposable
                 "",
                 "Messages adressés à la fois à des collègues et à des personnes extérieures (signature des messages internes) :",
                 "  la passerelle envoie deux copies, chacune avec sa signature ; les destinataires voient le même message",
-                "  (« À » et « Cc » inchangés). Actif par défaut dans le conteneur (SIGMGR_SPLIT_ENABLED=yes,",
-                "  écoute locale 127.0.0.1:10026 sans milter créée automatiquement). Postfix existant : ajoutez dans master.cf",
+                "  (« À » et « Cc » inchangés). Désactivé par défaut (déconseillé pour un premier pilote : doublon possible si la",
+                "  passerelle s'arrête entre les deux remises). Conteneur : SIGMGR_SPLIT_ENABLED=yes (écoute locale 127.0.0.1:10026",
+                "  sans milter créée automatiquement). Postfix existant : ajoutez dans master.cf",
                 "    127.0.0.1:10026 inet n - n - - smtpd -o smtpd_milters= -o non_smtpd_milters= -o content_filter=",
                 "      -o receive_override_options=no_address_mappings -o mynetworks=127.0.0.0/8",
                 "      -o smtpd_client_restrictions=permit_mynetworks,reject -o smtpd_tls_security_level=none",

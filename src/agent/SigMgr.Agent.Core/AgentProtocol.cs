@@ -34,6 +34,29 @@ public sealed record AgentConfiguration(long LatestVersion, IReadOnlyDictionary<
     /// l'agent ouvre une fois la fenêtre « Mes coordonnées ». Absent chez une console plus ancienne.
     /// </summary>
     public IReadOnlyList<string>? CompleteDetails { get; init; }
+
+    /// <summary>
+    /// Console partagée : empreinte du périmètre du paquet de ce poste (ses comptes et les boîtes partagées). Différente
+    /// de celle du paquet installé : l'agent reprend le paquet de la même publication. Absent en mode poste et chez une
+    /// console plus ancienne.
+    /// </summary>
+    public string? PackageScope { get; init; }
+
+    /// <summary>
+    /// Console partagée avec comptes vérifiés par Windows : l'agent prouve la session Windows ouverte (authentification
+    /// Windows, <see cref="IAgentIdentityServer"/>) ; sans cette preuve, le poste ne reçoit que les boîtes partagées.
+    /// </summary>
+    public bool VerifyWindowsUser { get; init; }
+}
+
+/// <summary>Réponse de la console à la preuve d'une session Windows.</summary>
+public sealed record AgentIdentityResponse(bool Verified, string? Person, string? Message);
+
+/// <summary>Console capable de vérifier la session Windows du poste (Kerberos).</summary>
+public interface IAgentIdentityServer
+{
+    /// <summary>Prouve la session Windows ouverte sur ce poste ; <c>null</c> si la console n'a pas pu la vérifier.</summary>
+    AgentIdentityResponse? VerifyWindowsUser();
 }
 
 public static class AgentAccountState

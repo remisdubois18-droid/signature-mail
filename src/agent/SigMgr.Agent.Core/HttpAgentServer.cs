@@ -45,8 +45,11 @@ public enum EnrollmentOutcome
 /// l'empreinte SHA-256 donnée à l'installation (certificat auto-signé) ; enrôlement au premier contact avec la clé
 /// d'enrôlement, puis secret propre au poste présenté à chaque échange (<c>Authorization: Bearer identifiant.secret</c>).
 /// </summary>
-public sealed class HttpAgentServer : IAgentServer, IDisposable
+public sealed class HttpAgentServer : IAgentServer, IAgentIdentityServer, IDisposable
 {
+    /// <summary>Identifiant et secret du poste quand l'en-tête Authorization sert à l'authentification Windows.</summary>
+    public const string AgentAuthHeader = "X-SigMgr-Agent-Auth";
+
     public const string CsrfHeader = "X-SigMgr-Csrf";
 
     /// <summary>Identifiant du poste présenté à la console en mode poste (sans secret) pour « Mes coordonnées ».</summary>
@@ -70,6 +73,9 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly HttpClient client;
+    private readonly Uri baseAddress;
+    private readonly TimeSpan timeout;
+    private readonly string? pin;
     private readonly string? stateDirectory;
     private readonly Action<string>? log;
     private bool refusedLogged;
@@ -88,25 +94,73 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
         ArgumentNullException.ThrowIfNull(baseAddress);
         this.stateDirectory = stateDirectory;
         this.log = log;
-        string? pin = AgentCredentials.NormalizePin(certificatePin);
-        var handler = new HttpClientHandler();
-        if (pin is not null)
-        {
-            handler.ServerCertificateCustomValidationCallback = (_, certificate, _, errors) =>
-            {
-                bool accepted = errors == SslPolicyErrors.None
-                    || (certificate is not null && string.Equals(Convert.ToHexString(SHA256.HashData(certificate.RawData)), pin, StringComparison.Ordinal));
-                certificateMismatch = !accepted;
-                return accepted;
-            };
-        }
-
-        client = new HttpClient(handler, disposeHandler: true) { BaseAddress = baseAddress, Timeout = timeout };
+        this.baseAddress = baseAddress;
+        this.timeout = timeout;
+        pin = AgentCredentials.NormalizePin(certificatePin);
+        client = new HttpClient(CreateHandler(), disposeHandler: true) { BaseAddress = baseAddress, Timeout = timeout };
         client.DefaultRequestHeaders.Add(CsrfHeader, "1");
         client.DefaultRequestHeaders.UserAgent.ParseAdd("SignatureManagerAgent/0.1");
         if (stateDirectory is not null)
         {
             AgentCredentials.EnsureAgentId(stateDirectory);
+        }
+    }
+
+    /// <summary>
+    /// Tests seulement : en-têtes ajoutés à la preuve de session Windows (aucun domaine ni Kerberos dans les tests ; la
+    /// console de test les lit à la place de Negotiate).
+    /// </summary>
+    internal IDictionary<string, string> IdentityTestHeaders { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Prouve à la console (console partagée) la session Windows ouverte : authentification Windows (Kerberos) avec le
+    /// compte de la session, sans mot de passe ; le poste est identifié par son secret. <c>null</c> si la console est
+    /// injoignable ou si la preuve a échoué (message noté une fois).
+    /// </summary>
+    public AgentIdentityResponse? VerifyWindowsUser()
+    {
+        if (stateDirectory is null || AgentCredentials.Load(stateDirectory).Secret is not { Length: > 0 } secret)
+        {
+            return null;
+        }
+
+        HttpClientHandler handler = CreateHandler();
+        handler.UseDefaultCredentials = true; // compte Windows de la session (Negotiate : Kerberos)
+        using var windows = new HttpClient(handler, disposeHandler: true) { BaseAddress = baseAddress, Timeout = timeout };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/agent/identity") { Content = new ByteArrayContent([]) };
+        request.Headers.Add(CsrfHeader, "1");
+        request.Headers.UserAgent.ParseAdd("SignatureManagerAgent/0.1");
+        request.Headers.Add(AgentAuthHeader, AgentState.Load(stateDirectory).AgentId + "." + secret);
+        foreach ((string name, string value) in IdentityTestHeaders)
+        {
+            request.Headers.Add(name, value);
+        }
+
+        try
+        {
+            using HttpResponseMessage response = windows.Send(request);
+            AgentIdentityResponse? body = null;
+            try
+            {
+                body = response.Content.ReadFromJsonAsync<AgentIdentityResponse>(Json).GetAwaiter().GetResult();
+            }
+            catch (JsonException)
+            {
+                // Réponse sans corps (401 : Kerberos indisponible).
+            }
+
+            if (response.IsSuccessStatusCode && body is not null)
+            {
+                return body;
+            }
+
+            Refused(body?.Message ?? "La console n'a pas pu vérifier la session Windows de ce PC (PC hors du domaine, ou console appelée par son adresse IP) : "
+                + "seules les boîtes partagées reçoivent leur signature.");
+            return null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or NotSupportedException)
+        {
+            return null;
         }
     }
 
@@ -143,30 +197,63 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
         }
 
         string agentId = AgentCredentials.EnsureAgentId(stateDirectory);
+        // Réinstallation : le secret actuel prouve que c'est bien ce poste (la clé seule ne suffit pas à reprendre un
+        // identifiant déjà enrôlé).
+        string? previous = string.IsNullOrEmpty(credentials.Secret) ? null : credentials.Secret;
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/agent/enroll")
+            for (int attempt = 0; ; attempt++)
             {
-                Content = JsonContent.Create(new { AgentId = agentId, Machine = Environment.MachineName, User = Environment.UserName, Key = credentials.EnrollmentKey }, options: Json),
-            };
-            using HttpResponseMessage response = client.Send(request);
-            if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-            {
-                return EnrollmentOutcome.KeyRefused;
-            }
+                using var request = new HttpRequestMessage(HttpMethod.Post, "/api/agent/enroll")
+                {
+                    Content = JsonContent.Create(new { AgentId = agentId, Machine = Environment.MachineName, User = Environment.UserName, Key = credentials.EnrollmentKey, PreviousSecret = previous }, options: Json),
+                };
+                using HttpResponseMessage response = client.Send(request);
+                if (response.StatusCode == HttpStatusCode.TooManyRequests && previous is not null)
+                {
+                    return EnrollmentOutcome.NotNeeded; // poste déjà enregistré : il garde son secret, nouvel essai plus tard
+                }
 
-            response.EnsureSuccessStatusCode();
-            EnrollResponse? body = response.Content.ReadFromJsonAsync<EnrollResponse>(Json).GetAwaiter().GetResult();
-            if (body is null || string.IsNullOrEmpty(body.Secret) || body.AgentId != agentId)
-            {
-                return EnrollmentOutcome.Unreachable;
-            }
+                if (response.StatusCode == HttpStatusCode.Forbidden && previous is not null)
+                {
+                    // Clé refusée (vague terminée, clé changée) alors que le poste est déjà enregistré : il garde son
+                    // enregistrement actuel et oublie la clé (le script d'ouverture de session peut garder une ancienne clé).
+                    credentials.EnrollmentKey = null;
+                    credentials.Save(stateDirectory);
+                    log?.Invoke("Clé d'enrôlement refusée (expirée ou changée) : le poste garde son enregistrement actuel.");
+                    return EnrollmentOutcome.NotNeeded;
+                }
 
-            credentials.Secret = body.Secret;
-            credentials.EnrollmentKey = null;
-            credentials.Save(stateDirectory);
-            log?.Invoke("Poste enregistré auprès de la console.");
-            return EnrollmentOutcome.Enrolled;
+                if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+                {
+                    return EnrollmentOutcome.KeyRefused;
+                }
+
+                if (response.StatusCode == HttpStatusCode.Conflict && attempt == 0)
+                {
+                    // La console connaît cet identifiant sous un autre secret (secret perdu ou illisible : mot de passe
+                    // Windows réinitialisé, profil restauré ; autre console à la même adresse ; console restaurée) : le
+                    // poste prend une nouvelle identité et s'enregistre comme nouveau poste. L'ancienne ligne de « Postes »
+                    // restera sans nouvelles (alerte habituelle) jusqu'à son retrait.
+                    agentId = AgentCredentials.RenewAgentId(stateDirectory);
+                    previous = null;
+                    log?.Invoke("La console connaissait déjà ce poste sous une autre identité : nouvel enregistrement.");
+                    continue;
+                }
+
+                response.EnsureSuccessStatusCode();
+                EnrollResponse? body = response.Content.ReadFromJsonAsync<EnrollResponse>(Json).GetAwaiter().GetResult();
+                if (body is null || string.IsNullOrEmpty(body.Secret) || body.AgentId != agentId)
+                {
+                    return EnrollmentOutcome.Unreachable;
+                }
+
+                credentials.Secret = body.Secret;
+                credentials.EnrollmentKey = null;
+                credentials.Save(stateDirectory);
+                log?.Invoke("Poste enregistré auprès de la console.");
+                return EnrollmentOutcome.Enrolled;
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or System.Threading.Tasks.TaskCanceledException or JsonException)
         {
@@ -343,6 +430,25 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AgentState.Load(stateDirectory).AgentId + "." + credentials.Secret);
         }
+    }
+
+    /// <summary>Client vers la console : certificat reconnu par Windows, ou empreinte donnée à l'installation.</summary>
+    private HttpClientHandler CreateHandler()
+    {
+        var handler = new HttpClientHandler();
+        if (pin is not null)
+        {
+            string expected = pin;
+            handler.ServerCertificateCustomValidationCallback = (_, certificate, _, errors) =>
+            {
+                bool accepted = errors == SslPolicyErrors.None
+                    || (certificate is not null && string.Equals(Convert.ToHexString(SHA256.HashData(certificate.RawData)), expected, StringComparison.Ordinal));
+                certificateMismatch = !accepted;
+                return accepted;
+            };
+        }
+
+        return handler;
     }
 
     private void Refused(string message)

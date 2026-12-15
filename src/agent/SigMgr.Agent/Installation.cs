@@ -87,18 +87,24 @@ internal static class Installation
             }
 
             var config = AgentConfig.Load(state);
+            // Même console (adresse et empreinte) : seul cas où le secret actuel est présenté. Sinon il n'est pas envoyé ; si
+            // la console connaît pourtant ce poste, il s'y enregistre sous une nouvelle identité.
+            bool sameConsole = SameConsole(config.Console, console) && string.Equals(config.CertificatePin, normalizedPin, StringComparison.Ordinal);
             config.Console = console;
             config.CertificatePin = normalizedPin;
             config.Save(state);
             if (enrollmentKey is not null)
             {
-                // Nouvelle installation auprès d'une console partagée : nouvel enrôlement avec la clé donnée.
-                new AgentCredentials { EnrollmentKey = enrollmentKey.Trim() }.Save(state);
+                // Installation auprès d'une console partagée : enrôlement avec la clé donnée. Réinstallation auprès de la
+                // même console (script d'ouverture de session) : le secret actuel est gardé et présenté, sans quoi la console
+                // refuse de réenregistrer un poste qu'elle connaît déjà.
+                string? previousSecret = sameConsole ? AgentCredentials.Load(state).Secret : null;
+                new AgentCredentials { EnrollmentKey = enrollmentKey.Trim(), Secret = previousSecret }.Save(state);
                 using var server = new HttpAgentServer(uri, TimeSpan.FromSeconds(20), state, normalizedPin, log);
                 switch (server.Enroll())
                 {
                     case EnrollmentOutcome.KeyRefused:
-                        log("La console refuse cette clé d'enrôlement : copiez à nouveau la commande affichée dans la console (la clé a peut-être été changée).");
+                        log("La console refuse cette clé d'enrôlement : copiez à nouveau la commande affichée dans la console (la clé a peut-être expiré ou été changée).");
                         return 3;
                     case EnrollmentOutcome.CertificateMismatch:
                         log("Le certificat de la console ne correspond pas à l'empreinte donnée : vérifiez la commande copiée depuis la console. Installation annulée.");
@@ -175,6 +181,15 @@ internal static class Installation
     /// Raccourci « Mes coordonnées (signature) » du menu Démarrer vers l'agent installé (<c>--mes-coordonnees</c>).
     /// Facultatif : en cas d'échec, une ligne dans le journal et l'installation continue.
     /// </summary>
+    /// <summary>Même console : mêmes schéma, hôte et port (casse et barre finale ignorées).</summary>
+    internal static bool SameConsole(string? previous, string current)
+    {
+        Uri? before = previous is null ? null : AgentLayout.TryConsole(previous, allowRemote: true);
+        Uri? after = AgentLayout.TryConsole(current, allowRemote: true);
+        return before is not null && after is not null
+            && Uri.Compare(before, after, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+    }
+
     private static void CreateDetailsShortcut(string target, Action<string> log)
     {
         string? error = WindowsStartup.CreateShortcut(DetailsShortcut, target, "--mes-coordonnees", "Compléter ou corriger les informations de ma signature de messagerie");

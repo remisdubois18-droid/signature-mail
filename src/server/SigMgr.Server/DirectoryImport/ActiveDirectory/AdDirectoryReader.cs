@@ -58,6 +58,21 @@ public static class AdDirectoryReader
     /// <summary>Type de destinataire Exchange (attribut du schéma Exchange, absent sans Exchange).</summary>
     public const string RecipientTypeAttribute = "msExchRecipientTypeDetails";
 
+    /// <summary>SID du compte (binaire, converti en « S-1-5-… » par le client LDAP).</summary>
+    public const string SidAttribute = "objectSid";
+
+    public const string LoginAttribute = "sAMAccountName";
+
+    public const string UpnAttribute = "userPrincipalName";
+
+    /// <summary>
+    /// Liens inverses des délégations Exchange, lus sur la personne déléguée : accès complet avec ajout automatique
+    /// (msExchDelegateListBL) et « envoyer de la part de » (publicDelegatesBL).
+    /// </summary>
+    public static readonly string[] DelegationAttributes = ["msExchDelegateListBL", "publicDelegatesBL"];
+
+    private static readonly string[] WindowsAccountAttributes = [SidAttribute, LoginAttribute, UpnAttribute, .. DelegationAttributes];
+
     /// <summary>Valeur « boîte aux lettres partagée » de msExchRecipientTypeDetails.</summary>
     public const long SharedMailboxRecipientType = 4;
 
@@ -82,6 +97,7 @@ public static class AdDirectoryReader
         {
             userAttributes.Add("userAccountControl");
             userAttributes.Add(RecipientTypeAttribute);
+            userAttributes.AddRange(WindowsAccountAttributes);
         }
 
         string[] attributes = [.. userAttributes.Distinct(StringComparer.OrdinalIgnoreCase)];
@@ -136,6 +152,7 @@ public static class AdDirectoryReader
 
         // 3. Conversion des personnes.
         string[] managed = BuildManagedFields(settings);
+        var converted = new Dictionary<string, (LdapEntry Entry, DirectoryRecord Record)>(StringComparer.OrdinalIgnoreCase);
         foreach ((string dn, LdapEntry entry) in users.OrderBy(u => u.Key, StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -211,7 +228,27 @@ public static class AdDirectoryReader
                 }
             }
 
+            if (settings.Flavor == LdapFlavor.ActiveDirectory)
+            {
+                record.WindowsSid = entry.First(SidAttribute) is { Length: > 0 } sid && sid.StartsWith("S-1-", StringComparison.Ordinal) ? sid : null;
+                record.WindowsLogin = entry.First(LoginAttribute) is { Length: > 0 } login ? login.Trim().ToLowerInvariant() : null;
+                record.WindowsUpn = entry.First(UpnAttribute) is { Length: > 0 } upn ? upn.Trim().ToLowerInvariant() : null;
+            }
+
             result.People.Add(record);
+            converted[dn] = (entry, record);
+        }
+
+        // 4. Délégations Exchange (liens inverses tenus par l'AD) : boîtes du périmètre synchronisé seulement.
+        if (settings.Flavor == LdapFlavor.ActiveDirectory)
+        {
+            foreach ((LdapEntry entry, DirectoryRecord record) in converted.Values)
+            {
+                List<string> delegated = [.. DelegationAttributes.SelectMany(entry.All).Select(NormalizeDn)
+                    .Select(mailbox => converted.TryGetValue(mailbox, out var target) && target.Record != record ? target.Record.Email : null)
+                    .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+                record.DelegatedMailboxes = delegated.Count > 0 ? delegated : null;
+            }
         }
 
         return result;

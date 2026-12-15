@@ -33,6 +33,9 @@ public sealed class AgentSettings
     /// incomplète (prénom, nom, fonction, téléphone).
     /// </summary>
     public bool InviteOwnDetails { get; set; } = true;
+
+    /// <summary>Console partagée : comptes des postes vérifiés par Windows ou déclarés (voir <see cref="AgentAccountCheck"/>).</summary>
+    public AgentAccountCheck AccountCheck { get; set; } = AgentAccountCheck.Automatic;
 }
 
 /// <summary>Mode strict d'un groupe : imposé (vrai) ou non (faux), quel que soit le réglage par défaut.</summary>
@@ -53,6 +56,8 @@ public sealed class AgentSettingsRequest
     public int? StaleHours { get; set; }
 
     public bool? InviteOwnDetails { get; set; }
+
+    public AgentAccountCheck? AccountCheck { get; set; }
 }
 
 /// <summary>Poste équipé de l'agent, tel que la console le connaît (dernier contact, état de chaque compte Outlook).</summary>
@@ -98,6 +103,9 @@ public sealed class AgentRecord
     /// <summary>Derniers comptes rendus, du plus récent au plus ancien ; les comptes rendus identiques sont regroupés.</summary>
     public List<AgentHistoryEntry> History { get; set; } = [];
 
+    /// <summary>Sessions Windows prouvées par ce poste (comptes vérifiés), de la plus récente à la plus ancienne.</summary>
+    public List<AgentWindowsUser> WindowsUsers { get; set; } = [];
+
     // Calculés par la console à chaque lecture (écran « Postes ») ; jamais enregistrés (null sur le disque).
 
     /// <summary>Mode strict attendu d'après les réglages et les groupes des personnes du poste.</summary>
@@ -121,6 +129,7 @@ public sealed class AgentRecord
         copy.Accounts = [.. Accounts];
         copy.Statuses = [.. Statuses];
         copy.History = [.. History];
+        copy.WindowsUsers = [.. WindowsUsers];
         return copy;
     }
 }
@@ -142,6 +151,9 @@ public static class AgentAlertKind
     public const string NoAccount = "NoAccount";
     public const string SendCheck = "SendCheck";
     public const string Refused = "Refused";
+
+    /// <summary>Comptes vérifiés par Windows : compte déclaré par le poste sans session Windows de son titulaire.</summary>
+    public const string Unverified = "Unverified";
 
     public const string SeverityError = "error";
     public const string SeverityWarning = "warning";
@@ -216,7 +228,8 @@ public sealed partial class WorkspaceStore
         new(Read<Dictionary<string, string>>("account-mappings.json") ?? [], StringComparer.OrdinalIgnoreCase);
 
     /// <exception cref="ArgumentException">Présentation invalide.</exception>
-    public async Task<AgentConfiguration> AgentCheckInAsync(AgentCheckIn checkIn)
+    /// <param name="withScope">Console partagée : joindre l'empreinte du périmètre du paquet de ce poste.</param>
+    public async Task<AgentConfiguration> AgentCheckInAsync(AgentCheckIn checkIn, bool withScope = false)
     {
         ArgumentNullException.ThrowIfNull(checkIn);
         if (!IsAgentId(checkIn.AgentId))
@@ -270,12 +283,16 @@ public sealed partial class WorkspaceStore
         }
 
         Dictionary<string, string> mappings = GetAccountMappings();
+        bool windowsCheck = WindowsAccountCheck();
+        List<string> trusted = windowsCheck && FindAgent(checkIn.AgentId!) is { } saved ? TrustedAccounts(saved) : windowsCheck ? [] : accounts;
         return new AgentConfiguration(Info.LastPublishedVersion,
-            accounts.Where(mappings.ContainsKey).ToDictionary(a => a, a => mappings[a], StringComparer.OrdinalIgnoreCase))
+            trusted.Where(mappings.ContainsKey).ToDictionary(a => a, a => mappings[a], StringComparer.OrdinalIgnoreCase))
         {
-            HideOtherSignatures = StrictFor(accounts, CreateAgentContext(forViews: false)).Strict,
+            HideOtherSignatures = StrictFor(windowsCheck ? trusted : accounts, CreateAgentContext(forViews: false)).Strict,
             InstallationId = Info.InstallationId,
-            CompleteDetails = AccountsToInvite(accounts) is { Count: > 0 } invite ? invite : null,
+            CompleteDetails = AccountsToInvite(trusted) is { Count: > 0 } invite ? invite : null,
+            PackageScope = withScope && ScopeOfAgent(checkIn.AgentId!) is { } scope ? PackageScopeHash(scope) : null,
+            VerifyWindowsUser = windowsCheck,
         };
     }
 
@@ -293,6 +310,7 @@ public sealed partial class WorkspaceStore
             Groups = settings.Groups,
             StaleHours = settings.StaleHours,
             InviteOwnDetails = settings.InviteOwnDetails,
+            AccountCheck = settings.AccountCheck,
         });
     }
 
@@ -301,6 +319,11 @@ public sealed partial class WorkspaceStore
     public async Task<AgentSettings> UpdateAgentSettingsAsync(AgentSettingsRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.AccountCheck is { } check && !Enum.IsDefined(check))
+        {
+            throw new ArgumentException("Origine des comptes des postes inconnue.");
+        }
+
         if (request.StaleHours is { } hours && (hours < 1 || hours > MaxStaleHours))
         {
             throw new ArgumentException("Le délai d'alerte doit être compris entre 1 et " + MaxStaleHours + " heures (30 jours).");
@@ -340,6 +363,7 @@ public sealed partial class WorkspaceStore
             settings.Groups = groups ?? settings.Groups;
             settings.StaleHours = request.StaleHours ?? settings.StaleHours;
             settings.InviteOwnDetails = request.InviteOwnDetails ?? settings.InviteOwnDetails;
+            settings.AccountCheck = request.AccountCheck ?? settings.AccountCheck;
             Write("agent-settings.json", settings);
             return settings;
         }
@@ -503,7 +527,11 @@ public sealed partial class WorkspaceStore
 
     /// <summary>Données communes au calcul des postes (lues une fois par requête, pas une fois par poste).</summary>
     private sealed record AgentContext(AgentSettings Settings, Dictionary<string, string> Mappings, Dictionary<string, DirectoryRecord> People,
-        long LatestVersion, DateTimeOffset? LatestPublishedUtc);
+        long LatestVersion, DateTimeOffset? LatestPublishedUtc)
+    {
+        /// <summary>Comptes vérifiés par Windows : comptes déclarés par le poste et non reconnus (null : comptes déclarés).</summary>
+        public Func<AgentRecord, List<string>>? Unverified { get; init; }
+    }
 
     /// <param name="forViews">Faux pour la présentation d'un agent (seul le mode strict compte : date de publication inutile).</param>
     private AgentContext CreateAgentContext(bool forViews = true)
@@ -518,7 +546,21 @@ public sealed partial class WorkspaceStore
             }
         }
 
-        return new AgentContext(GetAgentSettings(), GetAccountMappings(), people, Info.LastPublishedVersion, forViews ? LatestPublicationUtc() : null);
+        var context = new AgentContext(GetAgentSettings(), GetAccountMappings(), people, Info.LastPublishedVersion, forViews ? LatestPublicationUtc() : null);
+        if (forViews && WindowsAccountCheck())
+        {
+            List<DirectoryRecord> directory = GetDirectory();
+            context = context with
+            {
+                Unverified = agent =>
+                {
+                    HashSet<string> own = OwnVerifiedAddresses(agent, directory);
+                    return [.. agent.Accounts.Where(a => !own.Contains(a))];
+                },
+            };
+        }
+
+        return context;
     }
 
     /// <summary>
@@ -565,7 +607,9 @@ public sealed partial class WorkspaceStore
             view.History = [];
         }
 
-        (bool strict, string reason, List<string> persons) = StrictFor(record.Accounts, context);
+        // Comptes vérifiés : le mode strict suit les personnes vérifiées, pas les comptes déclarés.
+        List<string> unverifiedAccounts = context.Unverified?.Invoke(record) ?? [];
+        (bool strict, string reason, List<string> persons) = StrictFor(record.Accounts.Where(a => !unverifiedAccounts.Contains(a, StringComparer.OrdinalIgnoreCase)), context);
         view.StrictExpected = strict;
         view.StrictReason = reason;
         view.Persons = persons;
@@ -604,12 +648,22 @@ public sealed partial class WorkspaceStore
                 "Erreur sur " + string.Join(", ", errors.Select(e => e.Account + (e.Detail.Length > 0 ? " (" + e.Detail + ")" : string.Empty)))));
         }
 
-        List<string> unknown = [.. record.Statuses.Where(s => s.Status == AgentAccountState.Unknown).Select(s => s.Account)];
+        List<string> unverified = context.Unverified?.Invoke(record) ?? [];
+        List<string> unknown = [.. record.Statuses.Where(s => s.Status == AgentAccountState.Unknown && !unverified.Contains(s.Account, StringComparer.OrdinalIgnoreCase)).Select(s => s.Account)];
         if (unknown.Count > 0)
         {
             alerts.Add(new AgentAlert(AgentAlertKind.UnknownAccount, AgentAlertKind.SeverityWarning,
                 (unknown.Count == 1 ? "Compte sans signature : " : "Comptes sans signature : ") + string.Join(", ", unknown)
                 + " — adresse inconnue de la console : associez-la à une personne."));
+        }
+
+        if (unverified.Count > 0)
+        {
+            alerts.Add(new AgentAlert(AgentAlertKind.Unverified, AgentAlertKind.SeverityWarning,
+                (unverified.Count == 1 ? "Compte non vérifié : " : "Comptes non vérifiés : ") + string.Join(", ", unverified)
+                + (record.WindowsUsers.Count == 0
+                    ? " — ce PC n'a pas encore prouvé de session Windows (agent à mettre à jour, PC hors du domaine ou console appelée par son adresse IP)."
+                    : " — aucune session Windows de leur titulaire sur ce PC : pas de signature ni de « Mes coordonnées » pour ce compte.")));
         }
 
         if (record.Refusal is { } refusal)

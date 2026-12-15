@@ -8,6 +8,8 @@
     <PackageVersion Include="System.ServiceProcess.ServiceController" Version="10.0.16" />
     <!-- Lecture de l Active Directory / LDAP (chantier D ; MIT, Microsoft). -->
     <PackageVersion Include="System.DirectoryServices.Protocols" Version="10.0.16" />
+    <!-- Authentification Windows (Kerberos) des postes auprès de la console partagée (MIT, Microsoft, dotnet/aspnetcore). -->
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.Negotiate" Version="10.0.16" />
     <PackageVersion Include="MimeKit.Core" Version="5.0.0" />
     <!-- Assainissement du HTML « expert » des modèles (registre des licences : MIT, version évaluée). -->
     <PackageVersion Include="HtmlSanitizer" Version="10.0.1120" />

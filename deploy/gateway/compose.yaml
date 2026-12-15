@@ -26,7 +26,7 @@ services:
       # SIGMGR_ASSET_BASE_URL: "https://www.exemple.fr/signatures/"
       # Message adressé à la fois à des collègues et à des personnes extérieures : deux copies, chacune avec sa
       # signature (messages internes / vers l'extérieur). « no » : signature vers l'extérieur pour tous.
-      # SIGMGR_SPLIT_ENABLED: "yes"
+      # SIGMGR_SPLIT_ENABLED: "yes"                       # envoi séparé (désactivé par défaut, voir le guide)
       # SIGMGR_SPLIT_REINJECT_PORT: "10026"               # écoute locale du conteneur, jamais exposée
     volumes:
       - ./publication-key.public.json:/etc/sigmgr/trusted-key.json:ro

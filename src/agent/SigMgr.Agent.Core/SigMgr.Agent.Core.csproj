@@ -16,5 +16,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SigMgr.Agent.Tests" />
+    <InternalsVisibleTo Include="SigMgr.Server.Tests" />
   </ItemGroup>
 </Project>

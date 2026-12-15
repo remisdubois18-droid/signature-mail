@@ -228,6 +228,23 @@ public sealed class DkimTests : IDisposable
     }
 
     [Fact]
+    public void Domaine_expediteur_sans_cle_message_modifie_laisse_intact()
+    {
+        // DKIM activé mais aucune clé pour exemple.fr : la signature d'Alice serait ajoutée sans DKIM valide (échec DMARC
+        // probable) ; le message part donc intact, comme pour une clé inutilisable.
+        string empty = Path.Combine(store, "vide");
+        Directory.CreateDirectory(empty);
+        using var dkim = new DkimSigningService(DkimKeyStore.LoadAll(empty));
+        Assert.DoesNotContain("exemple.fr", dkim.Domains);
+        var mail = new RawMail("From: Alice Martin <alice@exemple.fr>\nTo: client@externe.example\nSubject: s\nMessage-ID: <d8@exemple.fr>\nContent-Type: text/html; charset=utf-8\n\n<p>Bonjour</p>\n");
+        ApplyResult result = Applier(dkim).Apply(mail.Headers, mail.Body, mail.Envelope);
+        Assert.Equal(ApplyOutcome.SkippedDkimFailure, result.Outcome);
+        Assert.Null(result.NewBody);
+        Assert.Contains("aucune clé DKIM", result.Detail, StringComparison.Ordinal);
+        Assert.Equal(ProcessedStamp.HeaderName, Assert.Single(result.HeaderChanges).Name);
+    }
+
+    [Fact]
     public void Cle_inutilisable_message_laisse_intact()
     {
         string broken = Path.Combine(store, "dkim", "casse.example");

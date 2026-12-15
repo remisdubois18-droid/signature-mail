@@ -214,3 +214,38 @@ Mesures ajoutées à la fusion : retrait d'un poste = retrait de son autorisatio
 - **T-93 — Messages internes / vers l'extérieur** : un message est interne seulement si **tous** ses destinataires le sont (domaines de l'organisation publiés dans le paquet signé : ceux de l'annuaire + liste des Réglages, validée ; ou utilisateur de l'annuaire Exchange de l'organisation) ; au moindre doute (adresse illisible, plus de 200 destinataires, aucun destinataire), c'est la signature vers l'extérieur : un destinataire extérieur ne reçoit jamais la version interne. Champs du paquet facultatifs (`internalDomains`, `internal`) ; sans règle « messages internes », paquet identique octet pour octet. L'agent lit les destinataires à l'envoi (À, Cc, Cci) seulement pour les comptes concernés, n'en envoie rien à la console et ne fait qu'échanger sa propre signature ; toute erreur laisse partir le message tel quel. Un agent d'une version antérieure ignore `internal` (signature habituelle pour tous). Testé (moteur, paquet, passerelle, agent, de la console à l'agent).
 - **T-94 — Envoi séparé par la passerelle** : la copie pour les destinataires extérieurs n'est remise qu'à une écoute **locale** (boucle locale seulement, sans module, `mynetworks` limité à 127.0.0.0/8) avec l'expéditeur d'enveloppe d'origine ; les destinataires extérieurs ne sont retirés de l'original qu'**après** l'acceptation de la copie (sinon, pas de séparation, signature vers l'extérieur pour tous : aucune perte). En-tête anti-boucle propre à l'installation ; messages signés ou chiffrés, rapports et invitations jamais séparés ; DKIM appliqué à chaque exemplaire. Le journal ne contient aucune adresse. Risque résiduel : double remise aux destinataires extérieurs si la session du module est coupée entre l'acceptation de la copie et le retrait des destinataires (fenêtre de quelques millisecondes). Testé avec un vrai Postfix (deux scénarios).
 
+### Révision 2026-12-15 — audit externe du 14 décembre
+
+- **T-48 (complément) — Prise de place d'un poste enrôlé** : la clé d'enrôlement permettait de réenrôler un identifiant
+  existant et d'en remplacer le secret. Désormais un identifiant déjà enrôlé n'est accepté qu'avec son secret actuel
+  (comparaison en temps constant), qu'il garde ; sinon `409` et entrée `enrolement-refuse` au journal (8 premiers caractères
+  de l'identifiant visé). L'agent qui reçoit `409` (secret perdu) prend une nouvelle identité : la clé permet toujours de
+  créer un poste, jamais de reprendre celui d'un autre. Le secret actuel n'est présenté qu'à la même console (adresse et
+  empreinte). **Clé par vague** : durée de 1 à 90 jours (14 par défaut), refus après expiration. **Reste** : clé commune
+  pendant la vague, comptes déclarés par le poste (T-89 ; validation des comptes à venir).
+- **Paquet par poste** (audit L1-03) : en console partagée, `/api/agent/packages/{v}` ne sert plus la publication complète
+  mais un paquet signé pour le poste authentifié, limité à ses comptes (fiches, alias, correspondances) et aux boîtes
+  partagées, pour toutes les versions. Remplacement à version égale seulement (`PackageStore.ReplaceActive`, jamais une
+  version plus ancienne), toujours vérifié (signature, installation, empreintes). **Reste** : les comptes sont ceux que le
+  poste déclare tant que leur validation n'est pas en place ; un agent pas encore mis à jour garde le paquet complet
+  (il l'efface au premier paquet limité) ; une délégation vers la boîte d'un autre utilisateur, non ouverte comme
+  compte, n'est plus servie (à déclarer par l'administrateur avec la validation des comptes). Coût : paquet assemblé à
+  la demande depuis un index par publication (3 en mémoire), constructions simultanées bornées.
+- **Comptes vérifiés par Windows** (même révision, réponse à L1-02 et au reste de L1-03) : un poste ne reçoit les
+  signatures et n'ouvre « Mes coordonnées » que pour les personnes dont il a prouvé une session Windows (Negotiate sur
+  `/api/agent/identity`, poste identifié par son secret dans `X-SigMgr-Agent-Auth`), leurs délégations Exchange et les
+  boîtes partagées. Rattachement : par SID quand Kerberos le fournit (console sous Windows), sans repli sur le nom ;
+  sans SID, nom principal complet ou « login@ROYAUME » du domaine de la fiche, jamais « DOMAINE\login » ni un login
+  seul ; refusé si plusieurs fiches conviennent ; jamais une boîte partagée ni une fiche désactivée. Negotiate n'est
+  branché que sur `/api/agent/identity` (déjà réservé aux postes enrôlés) : un client anonyme ne peut pas s'en servir
+  pour essayer des mots de passe du domaine. NTLM refusé (relais
+  d'authentification) : Kerberos impose le nom DNS de la console et, pour un alias, un SPN. Aucun schéma
+  d'authentification par défaut (les administrateurs et les autres points d'entrée des postes ne voient pas Negotiate).
+  **Reste** : un PC garde 30 jours les signatures d'un utilisateur qui s'y est connecté une fois (PC partagé, technicien) ;
+  un utilisateur malveillant sur son propre PC reste limité à ses propres données et délégations ; « Déclarés » (sans
+  Active Directory) garde l'ancien risque, à réserver aux petites structures. Kerberos réel non exécuté ici (simulé dans
+  les tests) : à vérifier au pilote.
+- **T-94 (complément)** : l'envoi séparé est désactivé par défaut tant que la reprise après une coupure entre les deux
+  remises n'est pas éprouvée (doublon possible).
+- **DKIM** : un message que la passerelle modifierait sans pouvoir le signer (clé absente ou inutilisable pour le domaine
+  expéditeur) part intact.

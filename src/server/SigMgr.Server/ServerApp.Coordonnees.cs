@@ -103,7 +103,7 @@ public static partial class ServerApp
             }
 
             string account = (request.Account ?? string.Empty).Trim();
-            if (!agent.Accounts.Contains(account, StringComparer.OrdinalIgnoreCase))
+            if (!store.TrustedAccounts(agent).Contains(account, StringComparer.OrdinalIgnoreCase))
             {
                 return Results.Json(new { Message = "Ce compte Outlook n'est pas celui de ce PC." }, statusCode: StatusCodes.Status403Forbidden);
             }

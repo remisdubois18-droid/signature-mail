@@ -4,6 +4,49 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Sécurité (2026-12-15) — correctifs issus de l'audit du 14 décembre
+- **Comptes des postes vérifiés par Windows** (audit L1-02 et L1-03, choix du 15/12) : en console partagée, chaque PC
+  prouve la session Windows ouverte (authentification Windows, Kerberos, `POST /api/agent/identity`, le poste restant
+  identifié par son secret). La console la rattache à la fiche Active Directory (SID, sinon identifiant ou nom
+  d'utilisateur principal, jamais en cas d'ambiguïté) et ne sert plus que les signatures de cette personne, des boîtes
+  qu'elle utilise par délégation dans Exchange (`msExchDelegateListBL`, `publicDelegatesBL`) et des boîtes partagées ;
+  « Mes coordonnées » n'ouvre que ses propres fiches. Les comptes qu'Outlook déclare sans preuve ne reçoivent rien et
+  sont signalés (« Compte non vérifié par Windows »). NTLM refusé (relayable). Session prouvée valable 30 jours.
+  Réglage dans Postes : Automatique (vérifiés quand la console tourne sous Windows et qu'une synchronisation Active
+  Directory a rapporté les comptes Windows), Vérifiés, Déclarés. Sans SID (console hors de Windows), seul le nom
+  principal, domaine compris, est reconnu. Negotiate n'est traité que sur ce point d'entrée (pas d'oracle de mots de
+  passe pour un client anonyme) ; le mode strict suit aussi les comptes vérifiés. La synchronisation AD lit `objectSid`, `sAMAccountName`, `userPrincipalName` et les délégations.
+  Nouvelle dépendance : Microsoft.AspNetCore.Authentication.Negotiate (MIT, Microsoft). Remplace la limite « comptes
+  déclarés » et la délégation non couverte notées ci-dessous.
+- **Paquet propre à chaque poste** (console partagée) : un poste ne reçoit plus les signatures de tout le parc, seulement
+  celles de ses comptes Outlook (adresses et alias de leurs fiches, correspondances) et des boîtes partagées, signées par
+  la console pour lui ; images communes. Toutes les versions servies aux postes sont filtrées ; la publication complète
+  reste réservée aux administrateurs (kit de la passerelle). Compte ajouté ou fiche modifiée : le poste reprend le paquet
+  de la même publication au cycle suivant (empreinte du périmètre transmise au passage). Le poste efface ensuite les
+  paquets complets reçus avant la mise à jour. Seules la dernière publication et la précédente sont servies aux postes.
+  Mode poste inchangé. **Limites connues** : un poste resté sur une version antérieure de l'agent reçoit déjà le paquet
+  limité, mais ne le reprend pas quand ses comptes changent (nouveau compte couvert à la publication suivante) ; une boîte d'un collègue utilisée en
+  « envoyer de la part de » sans être ouverte comme compte dans Outlook n'est plus couverte (les boîtes partagées le
+  restent) : adresses déléguées à déclarer par l'administrateur, prévu avec la validation des comptes.
+- **Clé d'enrôlement limitée dans le temps** (une vague d'installation) : 14 jours par défaut, de 1 à 90 jours au choix
+  (Comptes et sécurité). Une clé expirée ne permet plus d'équiper de PC (refus noté au journal, sans blocage de
+  l'adresse) ; un poste déjà enregistré dont le script d'ouverture de session garde l'ancienne clé continue de
+  fonctionner, sans même examiner la clé (son secret suffit). Une clé d'une version précédente reste valable 14 jours
+  à partir de la mise à jour, puis expire comme les autres.
+- **Enrôlement** : la clé d'enrôlement seule ne permet plus de prendre la place d'un poste déjà enrôlé (même
+  identifiant). Une réinstallation présente le secret actuel du poste, qui le garde (pas de rotation à chaque ouverture
+  de session) ; sinon refus `409`, noté au journal de sécurité. Un vrai poste dont le secret est perdu ou illisible (mot
+  de passe Windows réinitialisé, profil restauré) prend alors une nouvelle identité et s'enregistre seul ; l'ancienne
+  ligne de « Postes » reste sans nouvelles jusqu'à son retrait.
+- **Agent Outlook** : si le contrôle à l'envoi échoue après avoir joint les images de la signature, ces pièces jointes
+  cachées sont retirées (le message part tel qu'il était, sans images orphelines).
+- **Restauration d'une sauvegarde** : si la bascule échoue après la mise de côté des données actuelles, celles-ci sont
+  remises en place (la console n'est plus laissée sans dossier de données).
+- **Passerelle, DKIM** : DKIM activé mais aucune clé pour le domaine expéditeur → message laissé intact (comme une clé
+  inutilisable), au lieu d'un corps modifié sans signature DKIM qui échouerait probablement à DMARC.
+- **Passerelle, envoi séparé désactivé par défaut** (`SIGMGR_SPLIT_ENABLED=no`) : une coupure entre les deux remises peut
+  produire un doublon chez les destinataires extérieurs ; à activer explicitement, pas pour un premier pilote.
+
 ### Sécurité (2026-12-14) — CI de nouveau verte
 - **System.Text.Json 10.0.15 → 10.0.16** (et les autres paquets Microsoft 10.0.x alignés) : deux failles de gravité
   haute publiées début décembre (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) faisaient échouer la restauration verrouillée,

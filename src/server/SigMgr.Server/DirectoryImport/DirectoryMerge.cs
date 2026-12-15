@@ -272,6 +272,10 @@ public static class DirectoryMerge
 
             record.Source = DirectorySource.ActiveDirectory;
             record.ExternalId = person.ExternalId;
+            record.WindowsSid = person.WindowsSid;
+            record.WindowsLogin = person.WindowsLogin;
+            record.WindowsUpn = person.WindowsUpn;
+            record.DelegatedMailboxes = person.DelegatedMailboxes is { Count: > 0 } delegated ? [.. delegated] : null;
             record.ManagedFields = [.. person.ManagedFields];
             record.SyncedAtUtc = now;
             byEmail[record.Email] = record;
@@ -358,6 +362,10 @@ public static class DirectoryMerge
             LocalFields = source.LocalFields is null ? null : new Dictionary<string, LocalFieldEdit>(source.LocalFields, StringComparer.OrdinalIgnoreCase),
             HiddenFields = source.HiddenFields is null ? null : [.. source.HiddenFields],
             SignatureEmail = source.SignatureEmail,
+            WindowsSid = source.WindowsSid,
+            WindowsLogin = source.WindowsLogin,
+            WindowsUpn = source.WindowsUpn,
+            DelegatedMailboxes = source.DelegatedMailboxes is null ? null : [.. source.DelegatedMailboxes],
         };
     }
 
@@ -417,6 +425,8 @@ public static class DirectoryMerge
         Add(DirectoryValidation.EnabledKey, before is null ? null : YesNo(before.Enabled), after is null ? null : YesNo(after.Enabled));
         Add(DirectoryValidation.AliasesKey, JoinSorted(before?.Aliases), JoinSorted(after?.Aliases));
         Add(DirectoryValidation.GroupsKey, JoinSorted(before?.Groups), JoinSorted(after?.Groups));
+        Add(DirectoryValidation.WindowsAccountKey, WindowsAccount(before), WindowsAccount(after));
+        Add(DirectoryValidation.DelegatedKey, JoinSorted(before?.DelegatedMailboxes), JoinSorted(after?.DelegatedMailboxes));
         IEnumerable<string> keys = (before?.Fields.Keys ?? Enumerable.Empty<string>()).Concat(after?.Fields.Keys ?? Enumerable.Empty<string>())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(k => Order(k)).ThenBy(k => k, StringComparer.OrdinalIgnoreCase);
@@ -438,6 +448,10 @@ public static class DirectoryMerge
 
     private static string? JoinSorted(IEnumerable<string>? values) =>
         values is null ? null : string.Join(", ", values.Order(StringComparer.OrdinalIgnoreCase));
+
+    private static string? WindowsAccount(DirectoryRecord? record) =>
+        record is null || (record.WindowsLogin is null && record.WindowsUpn is null && record.WindowsSid is null) ? null
+            : string.Join(" ", new[] { record.WindowsLogin, record.WindowsUpn, record.WindowsSid }.Where(v => !string.IsNullOrEmpty(v)));
 
     private static void AddIfChanged(DirectoryChangeSet set, DirectoryRecord before, DirectoryRecord after)
     {

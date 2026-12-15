@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -32,11 +34,13 @@ public static partial class ServerApp
         // Agents de poste (Outlook classique, CR-001) : premier contact, présentation, paquet signé, compte rendu.
         api.MapGet("/agent/bootstrap", (WorkspaceStore store) => Results.Ok(store.AgentBootstrap()));
 
-        api.MapPost("/agent/checkin", async (AgentCheckIn checkIn, WorkspaceStore store) =>
+        api.MapPost("/agent/checkin", async (AgentCheckIn checkIn, ConsoleModeInfo mode, WorkspaceStore store) =>
         {
             try
             {
-                return Results.Ok(await store.AgentCheckInAsync(checkIn).ConfigureAwait(false));
+                // Console partagée : empreinte du périmètre du poste ; si elle change (compte ajouté, fiche modifiée), le
+                // poste reprend le paquet de la même publication.
+                return Results.Ok(await store.AgentCheckInAsync(checkIn, withScope: mode.IsServer).ConfigureAwait(false));
             }
             catch (ArgumentException ex)
             {
@@ -44,8 +48,60 @@ public static partial class ServerApp
             }
         }).RequireSameAgent<AgentCheckIn>(c => c.AgentId);
 
-        api.MapGet("/agent/packages/{version:long}", (long version, WorkspaceStore store) =>
-            store.BuildPackageArchive(version) is { } archive ? Results.File(archive, "application/zip") : Results.NotFound());
+        // Console partagée : chaque poste ne reçoit que le paquet de ses comptes (et des boîtes partagées), signé pour lui.
+        // Mode poste (console sur ce PC) : la publication complète, comme avant.
+        api.MapGet("/agent/packages/{version:long}", async (long version, HttpContext context, ConsoleModeInfo mode, WorkspaceStore store) =>
+        {
+            if (!mode.IsServer)
+            {
+                return store.BuildPackageArchive(version) is { } full ? Results.File(full, "application/zip") : Results.NotFound();
+            }
+
+            if (context.Items[NetworkSecurity.AgentItem] is not string agentId)
+            {
+                return Results.Unauthorized();
+            }
+
+            return await store.BuildAgentPackageArchiveAsync(version, agentId).ConfigureAwait(false) is { } archive ? Results.File(archive, "application/zip") : Results.NotFound();
+        });
+
+        // Comptes vérifiés : le poste prouve la session Windows ouverte (Kerberos). Le poste est identifié par son secret
+        // (en-tête X-SigMgr-Agent-Auth, l'en-tête Authorization portant l'échange Negotiate).
+        api.MapPost(IdentityPath["/api".Length..], async (HttpContext context, ConsoleModeInfo mode, WorkspaceStore store) =>
+        {
+            if (!mode.IsServer)
+            {
+                return Results.NotFound();
+            }
+
+            if (context.Items[NetworkSecurity.AgentItem] is not string agentId)
+            {
+                return Results.Unauthorized();
+            }
+
+            AuthenticateResult windows = await context.AuthenticateAsync(WindowsScheme).ConfigureAwait(false);
+            if (!windows.Succeeded || windows.Principal?.Identity is not { IsAuthenticated: true, Name: { Length: > 0 } name } identity)
+            {
+                return Results.Challenge(authenticationSchemes: [WindowsScheme]);
+            }
+
+            // NTLM (console appelée par son adresse IP, PC hors du domaine) : une authentification relayable, refusée.
+            if (string.Equals(identity.AuthenticationType, "NTLM", StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.Json(new AgentIdentityResponse(false, null,
+                    "Authentification Windows NTLM refusée : le PC doit joindre la console par son nom DNS (Kerberos)."), statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            string? sid = windows.Principal.FindFirst(ClaimTypes.PrimarySid)?.Value;
+            AgentIdentityOutcome outcome = await store.RecordAgentWindowsUserAsync(agentId, name, sid).ConfigureAwait(false);
+            if (!outcome.Known)
+            {
+                return Results.Unauthorized();
+            }
+
+            return Results.Ok(new AgentIdentityResponse(outcome.Person is not null, outcome.Person?.Email,
+                outcome.Person is null ? "Session Windows « " + name + " » sans fiche Active Directory reconnue." : null));
+        });
 
         api.MapPost("/agent/report", async (AgentReport report, WorkspaceStore store) =>
             await store.AgentReportAsync(report).ConfigureAwait(false) ? Results.Ok() : Results.NotFound())
@@ -65,6 +121,9 @@ public static partial class ServerApp
                 Agents = agents.OrderByDescending(a => a.LastSeenUtc),
                 Mappings = store.GetAccountMappings(),
                 Settings = store.GetAgentSettings(),
+
+                // Comptes des postes vérifiés par Windows (réglage « Automatique » résolu), ou déclarés.
+                WindowsAccountCheck = store.WindowsAccountCheck(),
                 Summary = new
                 {
                     Total = agents.Count,

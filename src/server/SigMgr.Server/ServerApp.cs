@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Negotiate;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -89,6 +91,12 @@ public sealed class ServerOptions
     /// <summary>Mode serveur : adresse d'écoute (tests : 127.0.0.1) ; par défaut, toutes les adresses de la machine.</summary>
     public IPAddress? BindAddress { get; set; }
 
+    /// <summary>
+    /// Mode serveur : schéma d'authentification Windows des postes (<see cref="ServerApp.WindowsScheme"/>). Par défaut :
+    /// Negotiate (Kerberos). Les tests le remplacent (pas de domaine ici).
+    /// </summary>
+    public Action<Microsoft.AspNetCore.Authentication.AuthenticationBuilder>? WindowsAuthentication { get; set; }
+
     public static string DefaultWorkspace() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SignatureManager", "poste");
 }
@@ -98,9 +106,18 @@ public static partial class ServerApp
 {
     public const long MaxUploadBytes = 5 * 1024 * 1024;
 
+    /// <summary>Schéma de l'authentification Windows des postes (Negotiate : Kerberos).</summary>
+    public const string WindowsScheme = "Negotiate";
+
+    /// <summary>Preuve de la session Windows d'un poste (comptes vérifiés).</summary>
+    public const string IdentityPath = "/api/agent/identity";
+
     public static WebApplication Build(ServerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+
+        // Un seul schéma d'authentification enregistré ne doit pas devenir le schéma par défaut de toutes les requêtes.
+        AppContext.SetSwitch("Microsoft.AspNetCore.Authentication.SuppressAutoDefaultScheme", true);
         bool serverMode = options.Mode == ConsoleMode.Serveur;
         ServerContext? server = serverMode ? options.Server ?? PrepareServer(options, Console.WriteLine) : null;
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [] });
@@ -145,6 +162,35 @@ public static partial class ServerApp
         builder.Services.AddSingleton(new ConsoleModeInfo(options.Mode, server));
         if (server is not null)
         {
+            // Authentification Windows des postes (comptes vérifiés) : seulement sur /api/agent/identity, jamais un schéma
+            // par défaut (les administrateurs gardent leur session, les postes leur secret).
+            AuthenticationBuilder authentication = builder.Services.AddAuthentication();
+            if (options.WindowsAuthentication is { } configure)
+            {
+                configure(authentication);
+            }
+            else
+            {
+                authentication.AddNegotiate(WindowsScheme, negotiate =>
+                {
+                    // NTLM (relayable) refusé dès l'authentification ; aucune identité gardée sur la connexion.
+                    negotiate.PersistNtlmCredentials = false;
+                    negotiate.PersistKerberosCredentials = false;
+                    negotiate.Events = new NegotiateEvents
+                    {
+                        OnAuthenticated = context =>
+                        {
+                            if (string.Equals(context.Principal?.Identity?.AuthenticationType, "NTLM", StringComparison.OrdinalIgnoreCase))
+                            {
+                                context.Fail("NTLM refusé : joindre la console par son nom DNS (Kerberos).");
+                            }
+
+                            return Task.CompletedTask;
+                        },
+                    };
+                });
+            }
+
             builder.Services.AddSingleton(server);
             builder.Services.AddSingleton(new BackupManager(server.Layout.BackupDirectory, store, server.Settings.BackupsKept));
             builder.Services.AddHostedService<DailyBackupService>();
@@ -159,6 +205,11 @@ public static partial class ServerApp
         else
         {
             app.UseNetworkSecurity(server, sessions, store);
+            // Negotiate seulement sur la preuve de session (déjà réservée aux postes enrôlés) : ailleurs, aucun échange
+            // Kerberos/NTLM n'est traité (pas d'oracle de mots de passe du domaine pour un client anonyme).
+            app.UseWhen(
+                context => context.Request.Path.Equals(IdentityPath, StringComparison.OrdinalIgnoreCase),
+                branch => branch.UseAuthentication());
         }
 
         app.MapEmbeddedConsole();

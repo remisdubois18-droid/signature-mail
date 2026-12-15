@@ -313,18 +313,28 @@ public sealed class SignatureApplier
                 {
                     withStamp.Add(new HeaderChange("DKIM-Signature", 0, signature, Prepend: true));
                 }
+                else if (result.NewBody is not null)
+                {
+                    // Aucune clé pour le domaine expéditeur (ni un domaine parent) : même règle qu'une signature en échec.
+                    return Unchanged("aucune clé DKIM pour le domaine expéditeur");
+                }
             }
             catch (Exception ex) when (ex is FormatException or InvalidOperationException or CryptographicException or IOException)
             {
-                // Délivrabilité d'abord : un corps modifié sans DKIM valide échouerait à DMARC, alors qu'intact
-                // il garde la signature DKIM éventuelle de la plateforme amont. On renonce donc à le modifier.
-                var unchanged = changes.Take(baseline).ToList();
-                unchanged.Add(new HeaderChange(ProcessedStamp.HeaderName, 0, stamp.Create(messageId, policy.Version, nameof(ApplyOutcome.SkippedDkimFailure))));
-                return new ApplyResult(ApplyOutcome.SkippedDkimFailure, "signature DKIM impossible (" + ex.Message + ") : message laissé intact", null, unchanged, null);
+                return Unchanged(ex.Message);
             }
         }
 
         return new ApplyResult(result.Outcome, detail, result.NewBody, withStamp, result.VariantId);
+
+        // Délivrabilité d'abord : un corps modifié sans DKIM valide échouerait à DMARC, alors qu'intact
+        // il garde la signature DKIM éventuelle de la plateforme amont. On renonce donc à le modifier.
+        ApplyResult Unchanged(string reason)
+        {
+            var unchanged = changes.Take(baseline).ToList();
+            unchanged.Add(new HeaderChange(ProcessedStamp.HeaderName, 0, stamp.Create(messageId, policy.Version, nameof(ApplyOutcome.SkippedDkimFailure))));
+            return new ApplyResult(ApplyOutcome.SkippedDkimFailure, "signature DKIM impossible (" + reason + ") : message laissé intact", null, unchanged, null);
+        }
     }
 
     private ApplyResult ApplyCore(IReadOnlyList<HeaderField> headers, byte[] body, MessageEnvelope envelope, List<HeaderChange> changes)

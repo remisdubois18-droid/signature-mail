@@ -85,7 +85,7 @@ Logiciel de l'utilisateur ──► Plateforme (M365, Google, Exchange…) ─�
 | `SIGMGR_DKIM_SELECTOR` | non | Sélecteur DKIM (par défaut `sigmgr-AAAAMM-xxxx`, unique). **Différent pour chaque instance.** |
 | `SIGMGR_REQUIRE_TOKEN` | non (`yes`) | `no` désactive le jeton de soumission : à réserver aux émetteurs dont les adresses ne sont **pas** partagées avec d'autres clients (section 6). |
 | `SIGMGR_INTERNAL_DOMAINS` | non | Si **tous** les destinataires sont dans ces domaines, la signature n'est pas imposée. Sauf si la console a prévu une **signature des messages internes** pour l'expéditeur : c'est alors elle qui est mise. |
-| `SIGMGR_SPLIT_ENABLED` | non (`yes`) | **Envoi séparé** d'un message qui mélange collègues et destinataires extérieurs : chacun reçoit sa signature (voir section 4 bis). `no` : signature vers l'extérieur pour tous dès qu'un destinataire est extérieur. |
+| `SIGMGR_SPLIT_ENABLED` | non (`no`) | `yes` : **envoi séparé** d'un message qui mélange collègues et destinataires extérieurs, chacun reçoit sa signature (voir section 4 bis). `no` (défaut) : signature vers l'extérieur pour tous dès qu'un destinataire est extérieur. Déconseillé pour un premier pilote : si la passerelle s'arrête entre les deux remises, les destinataires extérieurs peuvent recevoir le message deux fois. |
 | `SIGMGR_SPLIT_REINJECT_PORT` | non (`10026`) | Écoute locale de Postfix, sans module, qui reçoit la copie destinée à l'extérieur. |
 | `SIGMGR_HANDWRITTEN` | non (`replace`) | Signature **tapée à la main** sous la formule de politesse (« Cordialement, » puis nom, titre, téléphone…) : `replace` la remplace par la signature officielle quand c'est clairement une signature (lignes courtes, nom de la personne ou coordonnées ; au moindre doute rien n'est retiré) ; `keep` ne retire jamais rien (la signature officielle est ajoutée en dessous). |
 | `SIGMGR_ASSET_BASE_URL` | non | Adresse **https** où sont hébergées les images (logos) choisies sur le PC dans la console, par exemple `https://www.exemple.fr/signatures/` : copiez-y le contenu du dossier `paquet/assets` du kit à chaque publication qui change une image. **Vide** : la passerelle retire ces images des signatures qu'elle ajoute (le reste de la signature est inchangé). Les images déjà en ligne (adresse https dans le modèle) ne sont pas concernées. |
@@ -98,7 +98,9 @@ Volumes à conserver : `/var/lib/sigmgr` (politique active, clés DKIM, jeton, s
 
 Quand la console prévoit une signature différente pour les messages internes (« Pour quels messages ? » dans
 Destinataires et périodes) et qu'un message est adressé **à la fois** à des collègues et à des personnes extérieures,
-la passerelle le **livre en deux exemplaires** :
+la passerelle peut le **livrer en deux exemplaires** si l'envoi séparé est activé (`SIGMGR_SPLIT_ENABLED=yes` ;
+**désactivé par défaut**, déconseillé pour un premier pilote : si la passerelle s'arrête juste entre les deux remises,
+les destinataires extérieurs peuvent recevoir le message deux fois) :
 
 1. elle prépare l'exemplaire des destinataires extérieurs (signature vers l'extérieur, DKIM) et le remet à une écoute
    locale de Postfix sans module (`127.0.0.1:10026`) ;
@@ -110,7 +112,7 @@ Les en-têtes ne changent pas (« À », « Cc », identifiant du message) : cha
 Si la remise de la copie échoue (écoute absente, erreur, délai dépassé), le message n'est pas séparé : **tout le monde
 reçoit la signature vers l'extérieur**, rien n'est perdu ; le journal l'indique (« envoi non séparé », sans aucune
 adresse). Un message signé ou chiffré (S/MIME, PGP), un rapport ou une invitation n'est jamais séparé ; un exemplaire
-déjà séparé (en-tête `X-SigMgr-Split` de l'installation) ne l'est jamais deux fois. Le conteneur crée l'écoute tout seul.
+déjà séparé (en-tête `X-SigMgr-Split` de l'installation) ne l'est jamais deux fois. Avec `SIGMGR_SPLIT_ENABLED=yes`, le conteneur crée l'écoute tout seul.
 
 Postfix existant : ajouter dans `master.cf` (puis `postfix reload`) et lancer la passerelle avec `--split-reinject-port 10026`
 (ou `SIGMGR_SPLIT_ENABLED=yes scripts/configure-postfix.sh --milter-only`, qui ajoute ces lignes) :
@@ -152,6 +154,8 @@ Autres protections : compte de service sans privilèges pour le module, clés DK
 ## 7. DKIM, SPF, DMARC
 
 Dès qu'elle modifie un message, la passerelle **invalide** la signature DKIM éventuelle de la plateforme ; elle signe donc le message final avec la clé du domaine (rsa-sha256, relaxed/relaxed, en-tête inséré avant toute autre signature).
+
+**Chaque domaine expéditeur doit avoir sa clé** (`SIGMGR_DKIM_DOMAINS`, ou celle d'un domaine parent) : si DKIM est activé et qu'aucune clé ne convient, ou si la clé est inutilisable, la passerelle **n'ajoute pas** la signature et laisse le message intact (journal : « signature DKIM impossible »), plutôt que de le remettre modifié sans DKIM valide.
 
 - **Publier la clé** : `sigmgr dkim-records` affiche le nom (`<sélecteur>._domainkey.exemple.fr`) et la valeur TXT. Vérifier la publication :
   ```bash

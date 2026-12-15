@@ -20,7 +20,7 @@ PORT="${SIGMGR_MILTER_PORT:-8892}"
 [[ "$PORT" =~ ^[0-9]{2,5}$ ]] || fail "SIGMGR_MILTER_PORT invalide"
 MILTER="inet:127.0.0.1:$PORT"
 # Envoi séparé (collègues et personnes extérieures dans le même message) : écoute locale de réinjection, sans milter.
-SPLIT="${SIGMGR_SPLIT_ENABLED:-yes}"
+SPLIT="${SIGMGR_SPLIT_ENABLED:-no}"
 [[ "$SPLIT" =~ ^(yes|no)$ ]] || fail "SIGMGR_SPLIT_ENABLED : yes ou no"
 SPLIT_PORT="${SIGMGR_SPLIT_REINJECT_PORT:-10026}"
 [[ "$SPLIT_PORT" =~ ^[0-9]{2,5}$ ]] || fail "SIGMGR_SPLIT_REINJECT_PORT invalide"

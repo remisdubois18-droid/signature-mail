@@ -170,6 +170,58 @@ public sealed class SecurityUnitTests
         Directory.Delete(root, recursive: true);
     }
 
+    [Fact]
+    public void Restauration_interrompue_remet_les_donnees_d_origine()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "sigmgr-swap-" + Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(root, "donnees");
+        string staging = Path.Combine(root, "donnees-restauration");
+        Directory.CreateDirectory(data);
+        Directory.CreateDirectory(staging);
+        File.WriteAllText(Path.Combine(data, "workspace.json"), "actuel");
+        File.WriteAllText(Path.Combine(staging, "workspace.json"), "restaure");
+
+        // La mise de côté réussit, la bascule de la copie restaurée échoue (disque, antivirus, fichier verrouillé…).
+        int calls = 0;
+        void FailingMove(string from, string to)
+        {
+            if (++calls == 2)
+            {
+                throw new IOException("échec simulé");
+            }
+
+            Directory.Move(from, to);
+        }
+
+        IOException error = Assert.Throws<IOException>(() => BackupManager.Swap(staging, data, "t", FailingMove));
+        Assert.Contains("remises en place", error.Message, StringComparison.Ordinal);
+        Assert.Equal("actuel", File.ReadAllText(Path.Combine(data, "workspace.json")));
+        Assert.Equal("restaure", File.ReadAllText(Path.Combine(staging, "workspace.json")));
+        Assert.False(Directory.Exists(data + "-avant-restauration-t"));
+
+        // Remise en place impossible elle aussi : le message dit où sont les données d'origine.
+        int calls2 = 0;
+        void BothFail(string from, string to)
+        {
+            if (++calls2 >= 2)
+            {
+                throw new IOException("échec simulé " + calls2);
+            }
+
+            Directory.Move(from, to);
+        }
+
+        IOException stuck = Assert.Throws<IOException>(() => BackupManager.Swap(staging, data, "v", BothFail));
+        Assert.Contains(data + "-avant-restauration-v", stuck.Message, StringComparison.Ordinal);
+        Directory.Move(data + "-avant-restauration-v", data);
+
+        // Bascule normale : données d'origine mises de côté, copie restaurée en place.
+        Assert.Equal(data + "-avant-restauration-u", BackupManager.Swap(staging, data, "u", Directory.Move));
+        Assert.Equal("restaure", File.ReadAllText(Path.Combine(data, "workspace.json")));
+        Assert.Equal("actuel", File.ReadAllText(Path.Combine(data + "-avant-restauration-u", "workspace.json")));
+        Directory.Delete(root, recursive: true);
+    }
+
     [Theory]
     [InlineData("console", true)]
     [InlineData("console.exemple.local", true)]
