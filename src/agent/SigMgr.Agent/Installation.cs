@@ -125,7 +125,9 @@ internal static class Installation
         WindowsStartup.SetRunValue(AgentLayout.AutoStartName, command);
         bool watchdog = WindowsStartup.Schtasks("/Create", "/F", "/SC", "MINUTE", "/MO", "5", "/TN", AgentLayout.AutoStartName, "/TR", command);
         CreateDetailsShortcut(target, log);
-        Process.Start(new ProcessStartInfo(target, AgentLayout.BackgroundArgument) { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
+        // Lancé par le shell : l'agent n'hérite pas de la sortie de l'installation. Sinon un script de déploiement qui lit
+        // cette sortie (PowerShell, outil de télédistribution) attend sans fin que l'agent, resté en marche, la referme.
+        Process.Start(new ProcessStartInfo(target, AgentLayout.BackgroundArgument) { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden })?.Dispose();
 
         log("Agent installé dans " + Path.GetDirectoryName(target) + ".");
         log("Il démarre tout seul à chaque ouverture de session Windows, sans fenêtre"
