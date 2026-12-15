@@ -332,7 +332,12 @@ public sealed partial class WorkspaceStore
             }
             else
             {
-                return new EnrollmentKeyInfo(Encoding.UTF8.GetString(stored), null);
+                // Clé d'une version antérieure, sans date limite : elle reste valable, mais seulement
+                // <see cref="DefaultEnrollmentKeyDays"/> jours à partir de la mise à jour (les postes déjà enrôlés
+                // n'en ont plus besoin, voir l'enrôlement par l'ancien secret).
+                var migrated = new StoredEnrollmentKey(Encoding.UTF8.GetString(stored), DateTimeOffset.UtcNow.AddDays(DefaultEnrollmentKeyDays));
+                SecretProtector.Write(path, JsonSerializer.SerializeToUtf8Bytes(migrated, Json));
+                return new EnrollmentKeyInfo(migrated.Key, migrated.ExpiresAtUtc);
             }
         }
 

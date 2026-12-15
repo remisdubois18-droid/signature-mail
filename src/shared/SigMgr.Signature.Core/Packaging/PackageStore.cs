@@ -217,6 +217,26 @@ namespace SigMgr.Signature.Core.Packaging
             }
         }
 
+        /// <summary>
+        /// Efface toutes les versions sauf l'active, et les préparations en cours ou en échec : un poste qui reçoit
+        /// désormais un paquet limité à ses comptes ne garde pas d'anciennes publications complètes sur son disque.
+        /// </summary>
+        public void PurgeInactive()
+        {
+            long? active = ReadActiveVersion();
+            foreach (string directory in Directory.GetDirectories(PackagesRoot))
+            {
+                if (!active.HasValue || !string.Equals(Path.GetFileName(directory), active.Value.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                {
+                    TryDelete(directory);
+                }
+            }
+            foreach (string directory in Directory.GetDirectories(StagingRoot))
+            {
+                TryDelete(directory);
+            }
+        }
+
         private static void TryDelete(string directory)
         {
             try
@@ -235,6 +255,12 @@ namespace SigMgr.Signature.Core.Packaging
 
         private void Prune(long activeVersion)
         {
+            // Restes d'un remplacement interrompu (ReplaceActive) : jamais une version valide, toujours effacés.
+            foreach (string leftover in Directory.GetDirectories(PackagesRoot, "*.remplace-*"))
+            {
+                TryDelete(leftover);
+            }
+
             List<long> versions = Directory.GetDirectories(PackagesRoot)
                 .Select(Path.GetFileName)
                 .Select(name => long.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out long v) ? v : -1)

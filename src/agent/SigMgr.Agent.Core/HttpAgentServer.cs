@@ -155,6 +155,11 @@ public sealed class HttpAgentServer : IAgentServer, IDisposable
                     Content = JsonContent.Create(new { AgentId = agentId, Machine = Environment.MachineName, User = Environment.UserName, Key = credentials.EnrollmentKey, PreviousSecret = previous }, options: Json),
                 };
                 using HttpResponseMessage response = client.Send(request);
+                if (response.StatusCode == HttpStatusCode.TooManyRequests && previous is not null)
+                {
+                    return EnrollmentOutcome.NotNeeded; // poste déjà enregistré : il garde son secret, nouvel essai plus tard
+                }
+
                 if (response.StatusCode == HttpStatusCode.Forbidden && previous is not null)
                 {
                     // Clé refusée (vague terminée, clé changée) alors que le poste est déjà enregistré : il garde son

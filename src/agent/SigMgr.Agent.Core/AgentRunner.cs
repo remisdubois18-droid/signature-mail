@@ -762,9 +762,14 @@ public sealed class AgentRunner
                 }
             }
             else if (config.PackageScope is { Length: > 0 } scope && active > 0 && config.LatestVersion == active
-                && !string.Equals(scope, lastScopeRequested, StringComparison.Ordinal)
-                && !string.Equals(scope, ActiveScope(state), StringComparison.Ordinal))
+                && !string.Equals(scope, lastScopeRequested, StringComparison.Ordinal))
             {
+                if (string.Equals(scope, ActiveScope(state), StringComparison.Ordinal))
+                {
+                    lastScopeRequested = scope; // déjà le bon paquet : plus de vérification à chaque cycle
+                    return true;
+                }
+
                 // Console partagée : les comptes de ce poste (ou leurs fiches) ont changé depuis le paquet installé, ou le
                 // paquet installé est une publication complète d'une version antérieure : paquet de ce poste, même version.
                 Install(state, server.DownloadPackage(active), replaceActive: true);
@@ -928,6 +933,13 @@ public sealed class AgentRunner
         PackageVerificationResult result = replaceActive ? store.ReplaceActive(staging, Policy(state)) : store.Activate(staging, Policy(state));
         if (result.IsValid)
         {
+            if (store.LoadActive(Policy(state), out string? installed).IsValid && installed is not null
+                && File.Exists(Path.Combine(installed, "data", "scope.json")))
+            {
+                // Paquet limité à ce poste : aucune autre publication (complète) n'est gardée sur le disque.
+                store.PurgeInactive();
+            }
+
             log(replaceActive
                 ? "Publication n° " + result.Manifest!.Version + " : paquet de ce poste mis à jour (comptes ou fiches modifiés)."
                 : "Publication n° " + result.Manifest!.Version + " reçue et vérifiée.");

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -8,7 +7,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using SigMgr.Publishing;
+using SigMgr.Rendering;
 using SigMgr.Rules;
 using SigMgr.Signature.Core.Packaging;
 
@@ -19,15 +20,22 @@ namespace SigMgr.Server.Workspace;
 /// leurs fiches) et celles des boîtes partagées, au lieu des signatures de tout le parc. Le paquet est signé par la console
 /// comme la publication complète, qui reste réservée aux administrateurs et à la passerelle.
 /// </summary>
+/// <remarks>
+/// Tenue en charge (tout le parc télécharge après une publication) : chaque version est lue une seule fois et indexée
+/// (fragments JSON déjà sérialisés par adresse et par variante, images) ; un paquet de poste s'assemble par concaténation,
+/// est signé puis compressé rapidement ; le nombre de constructions simultanées est borné.
+/// </remarks>
 public sealed partial class WorkspaceStore
 {
-    /// <summary>Fichier ajouté au paquet d'un poste : empreinte des adresses couvertes (l'agent le compare à la console).</summary>
+    /// <summary>Fichier ajouté au paquet d'un poste : empreinte des adresses couvertes (l'agent la compare à la console).</summary>
     public const string ScopeFile = "data/scope.json";
 
-    private const int MaxCachedAgentPackages = 256;
-    private readonly ConcurrentDictionary<(long Version, string Scope), byte[]> agentPackages = new();
+    private const int IndexedVersions = 3;
+    private readonly Lock packageIndexLock = new();
+    private readonly List<PublicationIndex> packageIndexes = [];
+    private readonly SemaphoreSlim packageBuilds = new(Math.Max(2, Environment.ProcessorCount));
 
-    /// <summary>Adresses couvertes par le paquet d'un poste, et leur empreinte (16 caractères hexadécimaux).</summary>
+    /// <summary>Adresses couvertes par le paquet d'un poste, et leur empreinte (32 caractères hexadécimaux).</summary>
     public sealed record AgentScope(IReadOnlyCollection<string> Addresses, string Hash);
 
     /// <summary>
@@ -42,9 +50,9 @@ public sealed partial class WorkspaceStore
     }
 
     /// <summary>Périmètre pour une liste de comptes Outlook (voir <see cref="ScopeOfAgent"/>).</summary>
-    public AgentScope ScopeFor(IEnumerable<string> accounts)
+    public AgentScope ScopeFor(IEnumerable<string> accounts, List<DirectoryRecord>? directory = null)
     {
-        List<DirectoryRecord> directory = GetDirectory();
+        directory ??= GetDirectory();
         Dictionary<string, string> mappings = GetAccountMappings();
         var addresses = new SortedSet<string>(StringComparer.Ordinal);
         void AddPerson(DirectoryRecord person)
@@ -64,7 +72,7 @@ public sealed partial class WorkspaceStore
                 addresses.Add(mapped.ToLowerInvariant());
             }
 
-            if (PersonForAccount(account, directory) is { } person)
+            if (PersonForAccount(account, directory, mappings) is { } person)
             {
                 AddPerson(person);
             }
@@ -75,93 +83,190 @@ public sealed partial class WorkspaceStore
             AddPerson(shared);
         }
 
-        string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', addresses))), 0, 8);
+        string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', addresses))), 0, 16);
         return new AgentScope(addresses, hash);
     }
 
     /// <summary>
     /// Archive du paquet d'un poste pour une version publiée : affectations limitées à son périmètre, variantes qu'elles
-    /// utilisent, images communes, fichier <see cref="ScopeFile"/> ; signé par la clé de publication. <c>null</c> si la
+    /// utilisent et leurs images, fichier <see cref="ScopeFile"/> ; signé par la clé de publication. <c>null</c> si la
     /// version n'existe pas ou si le poste est inconnu.
     /// </summary>
     public byte[]? BuildAgentPackageArchive(long version, string agentId)
     {
         AgentScope? scope = ScopeOfAgent(agentId);
-        string package = PackageDirectory(version);
-        if (scope is null || !Directory.Exists(package))
+        if (scope is null || IndexOf(version) is not { } index)
         {
             return null;
         }
 
-        if (agentPackages.TryGetValue((version, scope.Hash), out byte[]? cached))
+        packageBuilds.Wait();
+        try
         {
-            return cached;
+            return BuildScopedArchive(index, scope);
         }
-
-        byte[] archive = BuildScopedArchive(version, package, scope);
-        if (agentPackages.Count >= MaxCachedAgentPackages)
+        finally
         {
-            agentPackages.Clear(); // simple et borné : les postes d'une même publication se partagent peu de périmètres
+            packageBuilds.Release();
         }
-
-        agentPackages[(version, scope.Hash)] = archive;
-        return archive;
     }
 
-    private byte[] BuildScopedArchive(long version, string package, AgentScope scope)
+    /// <summary>Contenu d'une version publiée, lu une fois : fragments JSON par adresse et par variante, images.</summary>
+    private sealed class PublicationIndex
     {
-        var addresses = new HashSet<string>(scope.Addresses, StringComparer.OrdinalIgnoreCase);
+        public long Version { get; init; }
+
+        public DateTimeOffset IssuedAtUtc { get; init; }
+
+        /// <summary>assignments.json sans ses affectations (dernière propriété : <c>"assignments":[]</c>).</summary>
+        public string AssignmentsShell { get; init; } = string.Empty;
+
+        public string VariantsShell { get; init; } = string.Empty;
+
+        public Dictionary<string, List<(string Json, string[] Variants)>> Assignments { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<string, (string Json, string[] Assets)> Variants { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, byte[]> Assets { get; } = new(StringComparer.Ordinal);
+    }
+
+    private PublicationIndex? IndexOf(long version)
+    {
+        lock (packageIndexLock)
+        {
+            if (packageIndexes.Find(i => i.Version == version) is { } known)
+            {
+                return known;
+            }
+
+            string package = PackageDirectory(version);
+            if (!Directory.Exists(package))
+            {
+                return null;
+            }
+
+            PublicationIndex index = BuildIndex(version, package);
+            packageIndexes.Insert(0, index);
+            if (packageIndexes.Count > IndexedVersions)
+            {
+                packageIndexes.RemoveAt(packageIndexes.Count - 1);
+            }
+
+            return index;
+        }
+    }
+
+    private static PublicationIndex BuildIndex(long version, string package)
+    {
         JsonObject assignments = ReadPackageJson(package, PublicationCompiler.AssignmentsFile);
         JsonObject variants = ReadPackageJson(package, PublicationCompiler.VariantsFile);
+        // Même date d'émission que la publication complète (manifest.json de la version).
+        PackageManifest manifest = JsonSerializer.Deserialize<PackageManifest>(File.ReadAllBytes(Path.Combine(package, "manifest.json")))
+            ?? throw new InvalidDataException("manifeste illisible");
 
-        var kept = new JsonArray();
-        var usedVariants = new HashSet<string>(StringComparer.Ordinal);
-        foreach (JsonNode? item in assignments["assignments"]?.AsArray() ?? [])
+        JsonArray assignmentList = assignments["assignments"]?.AsArray() ?? [];
+        JsonArray variantList = variants["variants"]?.AsArray() ?? [];
+        assignments.Remove("assignments");
+        assignments["assignments"] = new JsonArray();
+        variants.Remove("variants");
+        variants["variants"] = new JsonArray();
+        var index = new PublicationIndex
         {
-            if (item?["address"]?.GetValue<string>() is { } address && addresses.Contains(address))
-            {
-                CollectVariantIds(item, usedVariants);
-                kept.Add(item.DeepClone());
-            }
-        }
-
-        assignments["assignments"] = kept;
-        var keptVariants = new JsonArray();
-        foreach (JsonNode? variant in variants["variants"]?.AsArray() ?? [])
-        {
-            if (variant?["id"]?.GetValue<string>() is { } id && usedVariants.Contains(id))
-            {
-                keptVariants.Add(variant.DeepClone());
-            }
-        }
-
-        variants["variants"] = keptVariants;
-        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
-        {
-            [PublicationCompiler.AssignmentsFile] = Encoding.UTF8.GetBytes(assignments.ToJsonString()),
-            [PublicationCompiler.VariantsFile] = Encoding.UTF8.GetBytes(variants.ToJsonString()),
-            [ScopeFile] = JsonSerializer.SerializeToUtf8Bytes(new { version, scope = scope.Hash }),
+            Version = version,
+            IssuedAtUtc = manifest.IssuedAtUtc,
+            AssignmentsShell = assignments.ToJsonString(),
+            VariantsShell = variants.ToJsonString(),
         };
 
-        // Images (logos, bannières) : communes à tous, sans donnée personnelle ; reprises telles quelles.
+        foreach (JsonNode? item in assignmentList)
+        {
+            if (item?["address"]?.GetValue<string>() is { } address)
+            {
+                var ids = new HashSet<string>(StringComparer.Ordinal);
+                CollectVariantIds(item, ids);
+                if (!index.Assignments.TryGetValue(address, out List<(string, string[])>? list))
+                {
+                    index.Assignments[address] = list = [];
+                }
+
+                list.Add((item.ToJsonString(), [.. ids]));
+            }
+        }
+
+        foreach (JsonNode? variant in variantList)
+        {
+            if (variant?["id"]?.GetValue<string>() is { } id)
+            {
+                IEnumerable<string> images = AssetReference.Find(variant["html"]?.GetValue<string>() ?? string.Empty);
+                if (variant["removeImages"] is JsonArray removed)
+                {
+                    images = images.Concat(removed.Select(r => r?.GetValue<string>()).OfType<string>());
+                }
+
+                index.Variants[id] = (variant.ToJsonString(), [.. images.Distinct(StringComparer.Ordinal)]);
+            }
+        }
+
         string assets = Path.Combine(package, PublicationCompiler.AssetsDirectory.TrimEnd('/'));
         if (Directory.Exists(assets))
         {
-            foreach (string file in Directory.GetFiles(assets).OrderBy(f => f, StringComparer.Ordinal))
+            foreach (string file in Directory.GetFiles(assets))
             {
-                files[PublicationCompiler.AssetsDirectory + Path.GetFileName(file)] = File.ReadAllBytes(file);
+                index.Assets[Path.GetFileName(file)] = File.ReadAllBytes(file);
             }
         }
 
-        // Même date d'émission que la publication complète (manifest.json de la version).
-        PackageManifest published = JsonSerializer.Deserialize<PackageManifest>(File.ReadAllBytes(Path.Combine(package, "manifest.json")))
-            ?? throw new InvalidDataException("manifeste illisible");
-        string staging = Path.Combine(Path.GetTempPath(), "sigmgr-paquet-poste-" + Guid.NewGuid().ToString("N"));
+        return index;
+    }
+
+    private byte[] BuildScopedArchive(PublicationIndex index, AgentScope scope)
+    {
+        var assignmentParts = new List<string>();
+        var variantIds = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (string address in scope.Addresses)
+        {
+            if (index.Assignments.TryGetValue(address, out List<(string Json, string[] Variants)>? entries))
+            {
+                foreach ((string json, string[] ids) in entries)
+                {
+                    assignmentParts.Add(json);
+                    variantIds.UnionWith(ids);
+                }
+            }
+        }
+
+        var variantParts = new List<string>();
+        var assetNames = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (string id in variantIds)
+        {
+            if (index.Variants.TryGetValue(id, out (string Json, string[] Assets) variant))
+            {
+                variantParts.Add(variant.Json);
+                assetNames.UnionWith(variant.Assets);
+            }
+        }
+
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            [PublicationCompiler.AssignmentsFile] = Fill(index.AssignmentsShell, "\"assignments\":[]", "\"assignments\":[", assignmentParts),
+            [PublicationCompiler.VariantsFile] = Fill(index.VariantsShell, "\"variants\":[]", "\"variants\":[", variantParts),
+            [ScopeFile] = JsonSerializer.SerializeToUtf8Bytes(new { version = index.Version, scope = scope.Hash }),
+        };
+        foreach (string name in assetNames)
+        {
+            if (index.Assets.TryGetValue(name, out byte[]? content))
+            {
+                files[PublicationCompiler.AssetsDirectory + name] = content;
+            }
+        }
+
+        // Préparation dans le dossier de données (jamais dans le dossier temporaire du système), effacée aussitôt.
+        string staging = Path.Combine(Root, "tmp-paquets-postes", Guid.NewGuid().ToString("N"));
         try
         {
             using (ECDsa key = keys.LoadOrCreate(out string keyId))
             {
-                PackageWriter.Write(staging, Info.InstallationId, version, files, key, keyId, published.IssuedAtUtc);
+                PackageWriter.Write(staging, Info.InstallationId, index.Version, files, key, keyId, index.IssuedAtUtc);
             }
 
             using var buffer = new MemoryStream();
@@ -169,7 +274,7 @@ public sealed partial class WorkspaceStore
             {
                 foreach (string file in Directory.GetFiles(staging, "*", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
                 {
-                    zip.CreateEntryFromFile(file, Path.GetRelativePath(staging, file).Replace('\\', '/'), CompressionLevel.Optimal);
+                    zip.CreateEntryFromFile(file, Path.GetRelativePath(staging, file).Replace('\\', '/'), CompressionLevel.Fastest);
                 }
             }
 
@@ -182,6 +287,20 @@ public sealed partial class WorkspaceStore
                 Directory.Delete(staging, recursive: true);
             }
         }
+    }
+
+    /// <summary>Remplace le tableau vide final de <paramref name="shell"/> par les fragments donnés.</summary>
+    private static byte[] Fill(string shell, string empty, string open, List<string> parts)
+    {
+        int at = shell.LastIndexOf(empty, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            throw new InvalidDataException("structure du paquet inattendue");
+        }
+
+        var text = new StringBuilder(shell.Length + parts.Sum(p => p.Length + 1));
+        text.Append(shell, 0, at).Append(open).AppendJoin(',', parts).Append(']').Append(shell, at + empty.Length, shell.Length - at - empty.Length);
+        return Encoding.UTF8.GetBytes(text.ToString());
     }
 
     private static JsonObject ReadPackageJson(string package, string relativePath) =>

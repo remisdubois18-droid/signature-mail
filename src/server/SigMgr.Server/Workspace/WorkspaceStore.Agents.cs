@@ -216,7 +216,8 @@ public sealed partial class WorkspaceStore
         new(Read<Dictionary<string, string>>("account-mappings.json") ?? [], StringComparer.OrdinalIgnoreCase);
 
     /// <exception cref="ArgumentException">Présentation invalide.</exception>
-    public async Task<AgentConfiguration> AgentCheckInAsync(AgentCheckIn checkIn)
+    /// <param name="withScope">Console partagée : joindre l'empreinte du périmètre du paquet de ce poste.</param>
+    public async Task<AgentConfiguration> AgentCheckInAsync(AgentCheckIn checkIn, bool withScope = false)
     {
         ArgumentNullException.ThrowIfNull(checkIn);
         if (!IsAgentId(checkIn.AgentId))
@@ -276,6 +277,7 @@ public sealed partial class WorkspaceStore
             HideOtherSignatures = StrictFor(accounts, CreateAgentContext(forViews: false)).Strict,
             InstallationId = Info.InstallationId,
             CompleteDetails = AccountsToInvite(accounts) is { Count: > 0 } invite ? invite : null,
+            PackageScope = withScope ? ScopeFor(accounts).Hash : null,
         };
     }
 

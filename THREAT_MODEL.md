@@ -227,7 +227,10 @@ Mesures ajoutées à la fusion : retrait d'un poste = retrait de son autorisatio
   mais un paquet signé pour le poste authentifié, limité à ses comptes (fiches, alias, correspondances) et aux boîtes
   partagées, pour toutes les versions. Remplacement à version égale seulement (`PackageStore.ReplaceActive`, jamais une
   version plus ancienne), toujours vérifié (signature, installation, empreintes). **Reste** : les comptes sont ceux que le
-  poste déclare tant que leur validation n'est pas en place.
+  poste déclare tant que leur validation n'est pas en place ; un agent pas encore mis à jour garde le paquet complet
+  (il l'efface au premier paquet limité) ; une délégation vers la boîte d'un autre utilisateur, non ouverte comme
+  compte, n'est plus servie (à déclarer par l'administrateur avec la validation des comptes). Coût : paquet assemblé à
+  la demande depuis un index par publication (3 en mémoire), constructions simultanées bornées.
 - **T-94 (complément)** : l'envoi séparé est désactivé par défaut tant que la reprise après une coupure entre les deux
   remises n'est pas éprouvée (doublon possible).
 - **DKIM** : un message que la passerelle modifierait sans pouvoir le signer (clé absente ou inutilisable pour le domaine

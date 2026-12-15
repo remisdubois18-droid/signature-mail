@@ -36,10 +36,9 @@ public static partial class ServerApp
         {
             try
             {
-                AgentConfiguration config = await store.AgentCheckInAsync(checkIn).ConfigureAwait(false);
-                // Console partagée : empreinte du périmètre du poste ; s'il change (compte ajouté, fiche modifiée), le
+                // Console partagée : empreinte du périmètre du poste ; si elle change (compte ajouté, fiche modifiée), le
                 // poste reprend le paquet de la même publication.
-                return Results.Ok(mode.IsServer && store.ScopeOfAgent(checkIn.AgentId!) is { } scope ? config with { PackageScope = scope.Hash } : config);
+                return Results.Ok(await store.AgentCheckInAsync(checkIn, withScope: mode.IsServer).ConfigureAwait(false));
             }
             catch (ArgumentException ex)
             {
@@ -51,10 +50,17 @@ public static partial class ServerApp
         // Mode poste (console sur ce PC) : la publication complète, comme avant.
         api.MapGet("/agent/packages/{version:long}", (long version, HttpContext context, ConsoleModeInfo mode, WorkspaceStore store) =>
         {
-            byte[]? archive = mode.IsServer
-                ? context.Items[NetworkSecurity.AgentItem] is string agentId ? store.BuildAgentPackageArchive(version, agentId) : null
-                : store.BuildPackageArchive(version);
-            return archive is null ? Results.NotFound() : Results.File(archive, "application/zip");
+            if (!mode.IsServer)
+            {
+                return store.BuildPackageArchive(version) is { } full ? Results.File(full, "application/zip") : Results.NotFound();
+            }
+
+            if (context.Items[NetworkSecurity.AgentItem] is not string agentId)
+            {
+                return Results.Unauthorized();
+            }
+
+            return store.BuildAgentPackageArchive(version, agentId) is { } archive ? Results.File(archive, "application/zip") : Results.NotFound();
         });
 
         api.MapPost("/agent/report", async (AgentReport report, WorkspaceStore store) =>

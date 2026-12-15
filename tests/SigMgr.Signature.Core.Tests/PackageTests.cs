@@ -268,6 +268,29 @@ public sealed class PackageTests : IDisposable
     }
 
     [Fact]
+    public void Store_purge_garde_seulement_la_version_active()
+    {
+        string root = Path.Combine(workDir, "store-purge");
+        var store = new PackageStore(root);
+        for (long version = 1; version <= 2; version++)
+        {
+            string staging = store.CreateStagingDirectory();
+            PackageWriter.Write(staging, Installation, version, SampleFiles(), signingKey, "k1", DateTimeOffset.UtcNow);
+            Assert.True(store.Activate(staging, policy).IsValid);
+        }
+
+        // Restes possibles : téléchargement interrompu, ancien dossier d'un remplacement.
+        store.CreateStagingDirectory();
+        Directory.CreateDirectory(Path.Combine(root, "packages", "2.remplace-abc"));
+
+        // Un poste en console partagée ne garde aucune copie d'un paquet plus large que le sien.
+        store.PurgeInactive();
+        Assert.Equal("2", Path.GetFileName(Assert.Single(Directory.GetDirectories(Path.Combine(root, "packages")))));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(root, "staging")));
+        Assert.True(store.LoadActive(policy, out _).IsValid);
+    }
+
+    [Fact]
     public void Store_detecte_une_alteration_apres_activation()
     {
         var store = new PackageStore(Path.Combine(workDir, "store2"));

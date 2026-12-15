@@ -445,6 +445,14 @@ public static partial class ServerApp
                 return Problem(StatusCodes.Status429TooManyRequests, "Trop d'essais : patientez 15 minutes.");
             }
 
+            // Poste déjà enregistré qui se réinstalle (script d'ouverture de session) et présente son secret actuel : la clé
+            // n'est pas nécessaire (elle peut avoir expiré ou changé) ; rien n'est écrit, aucun essai n'est compté.
+            if (request.AgentId is { } existingId && WorkspaceStore.IsAgentId(existingId) && request.PreviousSecret is { Length: > 0 } previousSecret
+                && store.VerifyAgentSecret(existingId, previousSecret))
+            {
+                return Results.Ok(new { request.AgentId, Secret = previousSecret });
+            }
+
             if (!store.CheckEnrollmentKey(request.Key, out bool expired))
             {
                 if (expired)

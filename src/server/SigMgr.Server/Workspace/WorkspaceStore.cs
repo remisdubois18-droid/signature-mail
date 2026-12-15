@@ -59,7 +59,11 @@ public sealed partial class WorkspaceStore : IDisposable
         return options;
     }
 
-    public void Dispose() => gate.Dispose();
+    public void Dispose()
+    {
+        gate.Dispose();
+        packageBuilds.Dispose();
+    }
 
     public WorkspaceInfo Info => Read<WorkspaceInfo>("workspace.json") ?? throw new InvalidOperationException("Espace de travail non initialisé.");
 

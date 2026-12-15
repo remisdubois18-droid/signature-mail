@@ -9,11 +9,16 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
   celles de ses comptes Outlook (adresses et alias de leurs fiches, correspondances) et des boîtes partagées, signées par
   la console pour lui ; images communes. Toutes les versions servies aux postes sont filtrées ; la publication complète
   reste réservée aux administrateurs (kit de la passerelle). Compte ajouté ou fiche modifiée : le poste reprend le paquet
-  de la même publication au cycle suivant (empreinte du périmètre transmise au passage). Mode poste inchangé.
+  de la même publication au cycle suivant (empreinte du périmètre transmise au passage). Le poste efface ensuite les
+  paquets complets reçus avant la mise à jour. Mode poste inchangé. **Limites connues** : un poste resté sur une
+  version antérieure de l'agent garde le paquet complet jusqu'à sa mise à jour ; une boîte d'un collègue utilisée en
+  « envoyer de la part de » sans être ouverte comme compte dans Outlook n'est plus couverte (les boîtes partagées le
+  restent) : adresses déléguées à déclarer par l'administrateur, prévu avec la validation des comptes.
 - **Clé d'enrôlement limitée dans le temps** (une vague d'installation) : 14 jours par défaut, de 1 à 90 jours au choix
   (Comptes et sécurité). Une clé expirée ne permet plus d'équiper de PC (refus noté au journal, sans blocage de
   l'adresse) ; un poste déjà enregistré dont le script d'ouverture de session garde l'ancienne clé continue de
-  fonctionner. Les clés des versions précédentes restent valables, signalées « sans date limite ».
+  fonctionner, sans même examiner la clé (son secret suffit). Une clé d'une version précédente reste valable 14 jours
+  à partir de la mise à jour, puis expire comme les autres.
 - **Enrôlement** : la clé d'enrôlement seule ne permet plus de prendre la place d'un poste déjà enrôlé (même
   identifiant). Une réinstallation présente le secret actuel du poste, qui le garde (pas de rotation à chaque ouverture
   de session) ; sinon refus `409`, noté au journal de sécurité. Un vrai poste dont le secret est perdu ou illisible (mot

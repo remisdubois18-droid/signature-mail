@@ -63,10 +63,10 @@ public sealed partial class WorkspaceStore
     /// <summary>
     /// Fiche d'un compte Outlook : correspondance de compte définie dans la console, sinon adresse ou alias de l'annuaire.
     /// </summary>
-    public DirectoryRecord? PersonForAccount(string account, List<DirectoryRecord>? directory = null)
+    public DirectoryRecord? PersonForAccount(string account, List<DirectoryRecord>? directory = null, Dictionary<string, string>? mappings = null)
     {
         directory ??= GetDirectory();
-        string address = GetAccountMappings().GetValueOrDefault(account) ?? account;
+        string address = (mappings ?? GetAccountMappings()).GetValueOrDefault(account) ?? account;
         return directory.FirstOrDefault(p => p.Email.Equals(address, StringComparison.OrdinalIgnoreCase))
             ?? directory.FirstOrDefault(p => p.Aliases.Any(a => a.Equals(address, StringComparison.OrdinalIgnoreCase)));
     }

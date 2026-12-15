@@ -317,22 +317,34 @@ public sealed class AgentEnrollmentTests
                 }
             }
 
-            // Poste déjà enregistré dont le script d'ouverture de session garde l'ancienne clé : il garde son enregistrement.
+            // Poste déjà enregistré dont le script d'ouverture de session garde l'ancienne clé : son secret suffit,
+            // la clé expirée n'est même pas examinée (réinstallation du programme sans nouvelle vague).
             new AgentCredentials { EnrollmentKey = key, Secret = secret }.Save(state);
             using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, null))
             {
-                Assert.Equal(EnrollmentOutcome.NotNeeded, http.Enroll());
+                Assert.Equal(EnrollmentOutcome.Enrolled, http.Enroll());
                 Assert.True(new AgentRunner(new FakeOutlook(), http, state, _ => { }).RunCycle().ConsoleReached);
             }
 
             Assert.Null(AgentCredentials.Load(state).EnrollmentKey);
             Assert.Equal(secret, AgentCredentials.Load(state).Secret);
 
-            // Clé d'une version précédente (sans date limite) : toujours acceptée, signalée « sans limite ».
+            // Secret faux et clé expirée : refusé côté console ; le poste garde ce qu'il a sans boucler.
+            new AgentCredentials { EnrollmentKey = key, Secret = "faux" + secret[4..] }.Save(state);
+            using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, null))
+            {
+                Assert.Equal(EnrollmentOutcome.NotNeeded, http.Enroll());
+            }
+
+            Assert.Null(AgentCredentials.Load(state).EnrollmentKey);
+
+            // Clé d'une version précédente (sans date limite) : gardée, mais limitée à 14 jours à partir de la mise à jour.
             Security.SecretProtector.Write(keyFile, System.Text.Encoding.UTF8.GetBytes("ANCI-ENNE-CLE0"));
             security = JsonNode.Parse(await admin.GetStringAsync("/api/security"))!;
-            Assert.Null(security["enrollmentKeyExpiresUtc"]);
+            Assert.InRange(security["enrollmentKeyExpiresUtc"]!.GetValue<DateTimeOffset>() - DateTimeOffset.UtcNow, TimeSpan.FromDays(13.9), TimeSpan.FromDays(14));
             Assert.False(security["enrollmentKeyExpired"]!.GetValue<bool>());
+            Assert.Equal("ANCI-ENNE-CLE0", security["enrollmentKey"]!.GetValue<string>());
+            security = JsonNode.Parse(await admin.GetStringAsync("/api/security"))!;
             Assert.Equal("ANCI-ENNE-CLE0", security["enrollmentKey"]!.GetValue<string>());
 
             JsonNode journal = JsonNode.Parse(await admin.GetStringAsync("/api/security/journal"))!;
