@@ -110,7 +110,8 @@ public static class NetworkSecurity
         {
             value = header[prefix.Length..].Trim();
         }
-        else if (request.Headers[AgentAuthHeader].ToString() is { Length: > 0 and <= 300 } alternate)
+        else if (request.Path.Equals(ServerApp.IdentityPath, StringComparison.OrdinalIgnoreCase)
+            && request.Headers[AgentAuthHeader].ToString() is { Length: > 0 and <= 300 } alternate)
         {
             // Preuve de la session Windows : l'en-tête Authorization porte l'échange Negotiate.
             value = alternate.Trim();

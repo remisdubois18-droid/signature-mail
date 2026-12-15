@@ -288,7 +288,7 @@ public sealed partial class WorkspaceStore
         return new AgentConfiguration(Info.LastPublishedVersion,
             trusted.Where(mappings.ContainsKey).ToDictionary(a => a, a => mappings[a], StringComparer.OrdinalIgnoreCase))
         {
-            HideOtherSignatures = StrictFor(accounts, CreateAgentContext(forViews: false)).Strict,
+            HideOtherSignatures = StrictFor(windowsCheck ? trusted : accounts, CreateAgentContext(forViews: false)).Strict,
             InstallationId = Info.InstallationId,
             CompleteDetails = AccountsToInvite(trusted) is { Count: > 0 } invite ? invite : null,
             PackageScope = withScope && ScopeOfAgent(checkIn.AgentId!) is { } scope ? PackageScopeHash(scope) : null,
@@ -607,7 +607,9 @@ public sealed partial class WorkspaceStore
             view.History = [];
         }
 
-        (bool strict, string reason, List<string> persons) = StrictFor(record.Accounts, context);
+        // Comptes vérifiés : le mode strict suit les personnes vérifiées, pas les comptes déclarés.
+        List<string> unverifiedAccounts = context.Unverified?.Invoke(record) ?? [];
+        (bool strict, string reason, List<string> persons) = StrictFor(record.Accounts.Where(a => !unverifiedAccounts.Contains(a, StringComparer.OrdinalIgnoreCase)), context);
         view.StrictExpected = strict;
         view.StrictReason = reason;
         view.Persons = persons;

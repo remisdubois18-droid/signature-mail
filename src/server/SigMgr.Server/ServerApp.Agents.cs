@@ -67,7 +67,7 @@ public static partial class ServerApp
 
         // Comptes vérifiés : le poste prouve la session Windows ouverte (Kerberos). Le poste est identifié par son secret
         // (en-tête X-SigMgr-Agent-Auth, l'en-tête Authorization portant l'échange Negotiate).
-        api.MapPost("/agent/identity", async (HttpContext context, ConsoleModeInfo mode, WorkspaceStore store) =>
+        api.MapPost(IdentityPath["/api".Length..], async (HttpContext context, ConsoleModeInfo mode, WorkspaceStore store) =>
         {
             if (!mode.IsServer)
             {

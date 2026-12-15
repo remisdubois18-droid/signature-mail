@@ -109,6 +109,9 @@ public static partial class ServerApp
     /// <summary>Schéma de l'authentification Windows des postes (Negotiate : Kerberos).</summary>
     public const string WindowsScheme = "Negotiate";
 
+    /// <summary>Preuve de la session Windows d'un poste (comptes vérifiés).</summary>
+    public const string IdentityPath = "/api/agent/identity";
+
     public static WebApplication Build(ServerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -168,7 +171,24 @@ public static partial class ServerApp
             }
             else
             {
-                authentication.AddNegotiate(WindowsScheme, _ => { });
+                authentication.AddNegotiate(WindowsScheme, negotiate =>
+                {
+                    // NTLM (relayable) refusé dès l'authentification ; aucune identité gardée sur la connexion.
+                    negotiate.PersistNtlmCredentials = false;
+                    negotiate.PersistKerberosCredentials = false;
+                    negotiate.Events = new NegotiateEvents
+                    {
+                        OnAuthenticated = context =>
+                        {
+                            if (string.Equals(context.Principal?.Identity?.AuthenticationType, "NTLM", StringComparison.OrdinalIgnoreCase))
+                            {
+                                context.Fail("NTLM refusé : joindre la console par son nom DNS (Kerberos).");
+                            }
+
+                            return Task.CompletedTask;
+                        },
+                    };
+                });
             }
 
             builder.Services.AddSingleton(server);
@@ -185,7 +205,11 @@ public static partial class ServerApp
         else
         {
             app.UseNetworkSecurity(server, sessions, store);
-            app.UseAuthentication(); // échanges en plusieurs étapes de Negotiate (NTLM) ; aucun schéma par défaut
+            // Negotiate seulement sur la preuve de session (déjà réservée aux postes enrôlés) : ailleurs, aucun échange
+            // Kerberos/NTLM n'est traité (pas d'oracle de mots de passe du domaine pour un client anonyme).
+            app.UseWhen(
+                context => context.Request.Path.Equals(IdentityPath, StringComparison.OrdinalIgnoreCase),
+                branch => branch.UseAuthentication());
         }
 
         app.MapEmbeddedConsole();

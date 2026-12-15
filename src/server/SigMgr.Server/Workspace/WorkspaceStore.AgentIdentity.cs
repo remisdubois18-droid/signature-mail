@@ -36,7 +36,10 @@ public sealed record AgentIdentityOutcome(bool Known, DirectoryRecord? Person);
 /// </summary>
 public sealed partial class WorkspaceStore
 {
-    /// <summary>Durée de validité d'une session Windows prouvée par un poste (PC partagé : la dernière preuve compte).</summary>
+    /// <summary>
+    /// Durée de validité d'une session Windows prouvée par un poste. PC partagé : chaque utilisateur des
+    /// <see cref="WindowsUserDays"/> derniers jours (au plus <see cref="MaxWindowsUsers"/>) garde sa signature.
+    /// </summary>
     public const int WindowsUserDays = 30;
 
     /// <summary>Sessions Windows gardées par poste (les plus récentes).</summary>
@@ -57,14 +60,19 @@ public sealed partial class WorkspaceStore
         {
             AgentAccountCheck.Windows => true,
             AgentAccountCheck.Declared => false,
-            _ => OperatingSystem.IsWindows() && GetAdSettings() is { Enabled: true, Flavor: LdapFlavor.ActiveDirectory },
+            // Automatique : console sous Windows (SID fourni par Kerberos), Active Directory synchronisé, et comptes Windows
+            // déjà lus (au moins une fiche avec son SID) : jamais avant que la synchronisation ait rapporté les comptes.
+            _ => OperatingSystem.IsWindows() && GetAdSettings() is { Enabled: true, Flavor: LdapFlavor.ActiveDirectory }
+                && GetDirectory().Any(p => p.WindowsSid is not null),
         };
     }
 
     /// <summary>
-    /// Fiche Active Directory d'un compte Windows : par SID, sinon par nom (« DOMAINE\login », « login@domaine » ou nom
-    /// d'utilisateur principal) parmi les fiches sans SID ou de même SID. <c>null</c> si aucune ou plusieurs conviennent
-    /// (jamais de choix au hasard), et jamais une boîte partagée ni une fiche désactivée.
+    /// Fiche Active Directory d'un compte Windows : par SID (console sous Windows) ; sans SID (console hors de Windows),
+    /// par nom d'utilisateur principal, ou « login@ROYAUME » quand le royaume est le domaine du nom principal de la fiche
+    /// (jamais un « DOMAINE\login » sans SID, ni un login seul : un homonyme d'un domaine approuvé serait pris pour la
+    /// fiche). Seulement parmi les fiches sans SID ou de même SID. <c>null</c> si aucune ou plusieurs conviennent (jamais
+    /// de choix au hasard), et jamais une boîte partagée ni une fiche désactivée.
     /// </summary>
     public DirectoryRecord? PersonForWindowsUser(string name, string? sid, List<DirectoryRecord>? directory = null)
     {
@@ -73,46 +81,29 @@ public sealed partial class WorkspaceStore
         List<DirectoryRecord> people = [.. directory.Where(p => p.Enabled && p.Kind != PersonKind.SharedMailbox && p.Source == DirectorySource.ActiveDirectory)];
         if (!string.IsNullOrEmpty(sid))
         {
+            // Console sous Windows : le SID seul fait foi (un homonyme d'un autre domaine a un autre SID).
             List<DirectoryRecord> bySid = [.. people.Where(p => string.Equals(p.WindowsSid, sid, StringComparison.OrdinalIgnoreCase))];
-            if (bySid.Count > 0)
-            {
-                return bySid.Count == 1 ? bySid[0] : null;
-            }
-
-            // Une fiche dont le SID est connu et différent est un autre compte (homonyme d'un autre domaine).
-            people = [.. people.Where(p => p.WindowsSid is null)];
+            return bySid.Count == 1 ? bySid[0] : null;
         }
 
+        // Sans SID (console hors de Windows, Kerberos par keytab) : nom principal seulement, domaine compris.
         string normalized = name.Trim().ToLowerInvariant();
-        string login;
-        int slash = normalized.IndexOf('\\', StringComparison.Ordinal);
-        int at = normalized.IndexOf('@', StringComparison.Ordinal);
-        if (slash >= 0)
-        {
-            login = normalized[(slash + 1)..];
-        }
-        else if (at > 0)
-        {
-            List<DirectoryRecord> byUpn = [.. people.Where(p => p.WindowsUpn == normalized)];
-            if (byUpn.Count > 0)
-            {
-                return byUpn.Count == 1 ? byUpn[0] : null;
-            }
-
-            login = normalized[..at];
-        }
-        else
-        {
-            login = normalized;
-        }
-
-        if (login.Length == 0)
+        int at = normalized.LastIndexOf('@');
+        if (normalized.Contains('\\', StringComparison.Ordinal) || at <= 0)
         {
             return null;
         }
 
-        List<DirectoryRecord> byLogin = [.. people.Where(p => p.WindowsLogin == login)];
-        return byLogin.Count == 1 ? byLogin[0] : null;
+        List<DirectoryRecord> byUpn = [.. people.Where(p => p.WindowsUpn == normalized)];
+        if (byUpn.Count > 0)
+        {
+            return byUpn.Count == 1 ? byUpn[0] : null;
+        }
+
+        string user = normalized[..at];
+        string realm = normalized[(at + 1)..];
+        List<DirectoryRecord> byRealm = [.. people.Where(p => p.WindowsLogin == user && p.WindowsUpn is { } upn && upn.EndsWith("@" + realm, StringComparison.Ordinal))];
+        return byRealm.Count == 1 ? byRealm[0] : null;
     }
 
     /// <summary>

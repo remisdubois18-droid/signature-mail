@@ -222,6 +222,15 @@ public sealed class WindowsAccountsTests
 
             Assert.Contains("bruno.leroy@exemple.fr", await PackageAddresses(agent, version));
 
+            // Règles de rattachement sans SID : nom principal (domaine compris) seulement.
+            WorkspaceStore store = server.App.Services.GetRequiredService<WorkspaceStore>();
+            Assert.Null(store.PersonForWindowsUser(@"EXEMPLE\alice.martin", null));
+            Assert.Null(store.PersonForWindowsUser("alice.martin", null));
+            Assert.Null(store.PersonForWindowsUser("alice.martin@AUTRE.EXEMPLE", null));
+            Assert.Equal("alice.martin@exemple.fr", store.PersonForWindowsUser("alice.martin@EXEMPLE.FR", null)?.Email);
+            Assert.Equal("alice.martin@exemple.fr", store.PersonForWindowsUser(@"EXEMPLE\alice.martin", AliceSid)?.Email);
+            Assert.Null(store.PersonForWindowsUser(@"EXEMPLE\alice.martin", "S-1-5-21-9-9-9-1105"));
+
             // Sans secret de poste : la preuve Windows seule ne suffit pas.
             using HttpClient anonymous = server.Browser();
             anonymous.DefaultRequestHeaders.Add("X-SigMgr-Csrf", "1");
@@ -275,9 +284,19 @@ public sealed class WindowsAccountsTests
             Assert.Equal(HttpStatusCode.Unauthorized, challenge.StatusCode);
             Assert.Contains("Negotiate", challenge.Headers.WwwAuthenticate.Select(h => h.Scheme));
 
-            // Les autres requêtes ne sont pas soumises à Negotiate (aucun schéma par défaut).
-            Assert.Equal(HttpStatusCode.OK, (await agent.GetAsync("/api/agent/bootstrap")).StatusCode);
+            // L'en-tête de secret dédié ne vaut que pour la preuve de session ; les autres requêtes ne voient pas Negotiate.
+            Assert.Equal(HttpStatusCode.Unauthorized, (await agent.GetAsync("/api/agent/bootstrap")).StatusCode);
+            agent.DefaultRequestHeaders.Add("Authorization", "Bearer " + AgentState.Load(state).AgentId + "." + AgentCredentials.Load(state).Secret);
+            HttpResponseMessage bootstrap = await agent.GetAsync("/api/agent/bootstrap");
+            Assert.Equal(HttpStatusCode.OK, bootstrap.StatusCode);
+            Assert.Empty(bootstrap.Headers.WwwAuthenticate);
             Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/status")).StatusCode);
+            using var login = new HttpRequestMessage(HttpMethod.Post, "/api/session/login") { Content = JsonContent.Create(new { login = "x", password = "y" }) };
+            login.Headers.Add("Authorization", "Negotiate TlRMTVNTUAABAAAAB4IIogAAAAAAAAAAAAAAAAAAAAAKAGFKAAAADw==");
+            login.Headers.Add("X-SigMgr-Csrf", "1");
+            using HttpClient anonymous = server.Browser();
+            HttpResponseMessage refused = await anonymous.SendAsync(login);
+            Assert.Empty(refused.Headers.WwwAuthenticate); // pas d'échange NTLM ouvert hors de la preuve de session
         }
     }
 }

@@ -12,8 +12,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
   qu'elle utilise par délégation dans Exchange (`msExchDelegateListBL`, `publicDelegatesBL`) et des boîtes partagées ;
   « Mes coordonnées » n'ouvre que ses propres fiches. Les comptes qu'Outlook déclare sans preuve ne reçoivent rien et
   sont signalés (« Compte non vérifié par Windows »). NTLM refusé (relayable). Session prouvée valable 30 jours.
-  Réglage dans Postes : Automatique (vérifiés si la console tourne sous Windows et lit un Active Directory), Vérifiés,
-  Déclarés. La synchronisation AD lit `objectSid`, `sAMAccountName`, `userPrincipalName` et les délégations.
+  Réglage dans Postes : Automatique (vérifiés quand la console tourne sous Windows et qu'une synchronisation Active
+  Directory a rapporté les comptes Windows), Vérifiés, Déclarés. Sans SID (console hors de Windows), seul le nom
+  principal, domaine compris, est reconnu. Negotiate n'est traité que sur ce point d'entrée (pas d'oracle de mots de
+  passe pour un client anonyme) ; le mode strict suit aussi les comptes vérifiés. La synchronisation AD lit `objectSid`, `sAMAccountName`, `userPrincipalName` et les délégations.
   Nouvelle dépendance : Microsoft.AspNetCore.Authentication.Negotiate (MIT, Microsoft). Remplace la limite « comptes
   déclarés » et la délégation non couverte notées ci-dessous.
 - **Paquet propre à chaque poste** (console partagée) : un poste ne reçoit plus les signatures de tout le parc, seulement

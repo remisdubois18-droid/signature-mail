@@ -110,7 +110,7 @@ public sealed class HttpAgentServer : IAgentServer, IAgentIdentityServer, IDispo
     /// Tests seulement : en-têtes ajoutés à la preuve de session Windows (aucun domaine ni Kerberos dans les tests ; la
     /// console de test les lit à la place de Negotiate).
     /// </summary>
-    public IDictionary<string, string> IdentityTestHeaders { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+    internal IDictionary<string, string> IdentityTestHeaders { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>
     /// Prouve à la console (console partagée) la session Windows ouverte : authentification Windows (Kerberos) avec le

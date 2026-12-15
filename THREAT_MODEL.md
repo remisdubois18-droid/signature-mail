@@ -234,8 +234,11 @@ Mesures ajoutées à la fusion : retrait d'un poste = retrait de son autorisatio
 - **Comptes vérifiés par Windows** (même révision, réponse à L1-02 et au reste de L1-03) : un poste ne reçoit les
   signatures et n'ouvre « Mes coordonnées » que pour les personnes dont il a prouvé une session Windows (Negotiate sur
   `/api/agent/identity`, poste identifié par son secret dans `X-SigMgr-Agent-Auth`), leurs délégations Exchange et les
-  boîtes partagées. Rattachement : SID d'abord ; à défaut, identifiant ou UPN parmi les fiches sans SID ou de même SID,
-  refusé si plusieurs fiches conviennent ; jamais une boîte partagée ni une fiche désactivée. NTLM refusé (relais
+  boîtes partagées. Rattachement : par SID quand Kerberos le fournit (console sous Windows), sans repli sur le nom ;
+  sans SID, nom principal complet ou « login@ROYAUME » du domaine de la fiche, jamais « DOMAINE\login » ni un login
+  seul ; refusé si plusieurs fiches conviennent ; jamais une boîte partagée ni une fiche désactivée. Negotiate n'est
+  branché que sur `/api/agent/identity` (déjà réservé aux postes enrôlés) : un client anonyme ne peut pas s'en servir
+  pour essayer des mots de passe du domaine. NTLM refusé (relais
   d'authentification) : Kerberos impose le nom DNS de la console et, pour un alias, un SPN. Aucun schéma
   d'authentification par défaut (les administrateurs et les autres points d'entrée des postes ne voient pas Negotiate).
   **Reste** : un PC garde 30 jours les signatures d'un utilisateur qui s'y est connecté une fois (PC partagé, technicien) ;
