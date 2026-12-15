@@ -4,6 +4,20 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) — versions :
 
 ## [Non publié]
 
+### Sécurité (2026-12-15) — correctifs issus de l'audit du 14 décembre
+- **Enrôlement** : la clé d'enrôlement seule ne permet plus de prendre la place d'un poste déjà enrôlé (même
+  identifiant). Une réinstallation présente le secret actuel du poste, qui le garde (pas de rotation à chaque ouverture
+  de session) ; sinon refus `409`, noté au journal de sécurité, et l'agent l'indique à l'utilisateur. « Retirer le poste »
+  dans la console rend l'enrôlement à nouveau possible (automatique au cycle suivant).
+- **Agent Outlook** : si le contrôle à l'envoi échoue après avoir joint les images de la signature, ces pièces jointes
+  cachées sont retirées (le message part tel qu'il était, sans images orphelines).
+- **Restauration d'une sauvegarde** : si la bascule échoue après la mise de côté des données actuelles, celles-ci sont
+  remises en place (la console n'est plus laissée sans dossier de données).
+- **Passerelle, DKIM** : DKIM activé mais aucune clé pour le domaine expéditeur → message laissé intact (comme une clé
+  inutilisable), au lieu d'un corps modifié sans signature DKIM qui échouerait probablement à DMARC.
+- **Passerelle, envoi séparé désactivé par défaut** (`SIGMGR_SPLIT_ENABLED=no`) : une coupure entre les deux remises peut
+  produire un doublon chez les destinataires extérieurs ; à activer explicitement, pas pour un premier pilote.
+
 ### Sécurité (2026-12-14) — CI de nouveau verte
 - **System.Text.Json 10.0.15 → 10.0.16** (et les autres paquets Microsoft 10.0.x alignés) : deux failles de gravité
   haute publiées début décembre (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89) faisaient échouer la restauration verrouillée,

@@ -61,6 +61,7 @@ def environment(installation, **overrides):
         "SIGMGR_OUTBOUND_TLS": "may",  # le puits de test ne propose pas STARTTLS
         "SIGMGR_DKIM_DOMAINS": "exemple.fr",
         "SIGMGR_DKIM_SELECTOR": "sigmgr-ct",
+        "SIGMGR_SPLIT_ENABLED": "yes",  # désactivé par défaut : activé ici pour l'éprouver
     }
     env.update(overrides)
     return [x for k, v in env.items() if v is not None for x in ("-e", "%s=%s" % (k, v))]
@@ -131,7 +132,7 @@ def main():
         check("module exécuté sous le compte de service", user == "sigmgr", str(user))
         listener = docker("exec", NAME, "postconf", "-M", "127.0.0.1:10026/inet", check_rc=False).stdout
         check("écoute de réinjection locale sans milter (envoi séparé)", "smtpd_milters=" in listener and listener.startswith("127.0.0.1:10026"), listener.strip())
-        check("envoi séparé actif par défaut", wait_log('"event":"split","outcome":"On"', timeout=10))
+        check("envoi séparé actif (SIGMGR_SPLIT_ENABLED=yes)", wait_log('"event":"split","outcome":"On"', timeout=10))
 
         out = docker("exec", NAME, "sigmgr", "import", "/import").stdout.strip()
         check("publication importée", "activé" in out, out)

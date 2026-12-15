@@ -214,3 +214,14 @@ Mesures ajoutées à la fusion : retrait d'un poste = retrait de son autorisatio
 - **T-93 — Messages internes / vers l'extérieur** : un message est interne seulement si **tous** ses destinataires le sont (domaines de l'organisation publiés dans le paquet signé : ceux de l'annuaire + liste des Réglages, validée ; ou utilisateur de l'annuaire Exchange de l'organisation) ; au moindre doute (adresse illisible, plus de 200 destinataires, aucun destinataire), c'est la signature vers l'extérieur : un destinataire extérieur ne reçoit jamais la version interne. Champs du paquet facultatifs (`internalDomains`, `internal`) ; sans règle « messages internes », paquet identique octet pour octet. L'agent lit les destinataires à l'envoi (À, Cc, Cci) seulement pour les comptes concernés, n'en envoie rien à la console et ne fait qu'échanger sa propre signature ; toute erreur laisse partir le message tel quel. Un agent d'une version antérieure ignore `internal` (signature habituelle pour tous). Testé (moteur, paquet, passerelle, agent, de la console à l'agent).
 - **T-94 — Envoi séparé par la passerelle** : la copie pour les destinataires extérieurs n'est remise qu'à une écoute **locale** (boucle locale seulement, sans module, `mynetworks` limité à 127.0.0.0/8) avec l'expéditeur d'enveloppe d'origine ; les destinataires extérieurs ne sont retirés de l'original qu'**après** l'acceptation de la copie (sinon, pas de séparation, signature vers l'extérieur pour tous : aucune perte). En-tête anti-boucle propre à l'installation ; messages signés ou chiffrés, rapports et invitations jamais séparés ; DKIM appliqué à chaque exemplaire. Le journal ne contient aucune adresse. Risque résiduel : double remise aux destinataires extérieurs si la session du module est coupée entre l'acceptation de la copie et le retrait des destinataires (fenêtre de quelques millisecondes). Testé avec un vrai Postfix (deux scénarios).
 
+### Révision 2026-12-15 — audit externe du 14 décembre
+
+- **T-48 (complément) — Prise de place d'un poste enrôlé** : la clé d'enrôlement permettait de réenrôler un identifiant
+  existant et d'en remplacer le secret. Désormais un identifiant déjà enrôlé n'est accepté qu'avec son secret actuel
+  (comparaison en temps constant), qu'il garde ; sinon `409` et entrée `enrolement-refuse` au journal. Retrait du poste par un
+  administrateur = enrôlement à nouveau libre. **Reste** : clé commune et durable (enrôlement par vague à venir), comptes
+  déclarés par le poste (T-89) et paquet complet servi à chaque poste (paquet par poste à venir, décidé avant le pilote).
+- **T-94 (complément)** : l'envoi séparé est désactivé par défaut tant que la reprise après une coupure entre les deux
+  remises n'est pas éprouvée (doublon possible).
+- **DKIM** : un message que la passerelle modifierait sans pouvoir le signer (clé absente ou inutilisable pour le domaine
+  expéditeur) part intact.

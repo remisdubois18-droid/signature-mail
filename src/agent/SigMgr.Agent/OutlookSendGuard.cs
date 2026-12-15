@@ -206,6 +206,9 @@ internal sealed partial class OutlookSendGuard : IDisposable
 
     private void OnItemSend(object item, ref bool cancel)
     {
+        // Images jointes pendant ce passage : retirées si la suite échoue, pour ne pas envoyer de pièces jointes cachées
+        // sans la signature qui les affiche (le message part alors tel qu'il était).
+        var added = new System.Collections.Generic.List<dynamic>();
         try
         {
             dynamic mail = item;
@@ -283,6 +286,7 @@ internal sealed partial class OutlookSendGuard : IDisposable
                 }
 
                 dynamic attachment = mail.Attachments.Add(path, 1, 0, name);
+                added.Add(attachment);
                 attachment.PropertyAccessor.SetProperty(ContentIdProperty, name);
                 attachment.PropertyAccessor.SetProperty(HiddenProperty, true);
                 newBody = newBody.Replace(SignatureAssets.Scheme + name, "cid:" + name, StringComparison.Ordinal);
@@ -302,8 +306,30 @@ internal sealed partial class OutlookSendGuard : IDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // Appelé par Outlook : aucune exception ne doit remonter (le message part tel quel).
-            log("Contrôle à l'envoi : vérification impossible (" + ex.GetType().Name + ") — message envoyé tel quel.");
+            int removed = RemoveAttachments(added);
+            log("Contrôle à l'envoi : vérification impossible (" + ex.GetType().Name + ") — message envoyé tel quel"
+                + (removed > 0 ? " (" + removed.ToString(System.Globalization.CultureInfo.InvariantCulture) + " image(s) jointe(s) retirée(s))." : "."));
         }
+    }
+
+    /// <summary>Retire les pièces jointes ajoutées ; chacune indépendamment (une erreur n'empêche pas les autres).</summary>
+    private static int RemoveAttachments(System.Collections.Generic.List<dynamic> added)
+    {
+        int removed = 0;
+        foreach (dynamic attachment in added)
+        {
+            try
+            {
+                attachment.Delete();
+                removed++;
+            }
+            catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidComObjectException)
+            {
+                // Pièce jointe déjà retirée ou objet libéré : rien d'autre à faire.
+            }
+        }
+
+        return removed;
     }
 
     /// <summary>Ligne du journal après un changement de signature à l'envoi (sans contenu du message ni destinataire).</summary>

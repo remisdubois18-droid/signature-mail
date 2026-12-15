@@ -173,6 +173,96 @@ public sealed class AgentEnrollmentTests
     }
 
     [Fact]
+    public async Task La_cle_seule_ne_permet_pas_de_prendre_la_place_d_un_poste_enrole()
+    {
+        (ServerModeFixture server, HttpClient admin, string key) = await Start();
+        await using (server)
+        using (admin)
+        using (HttpClient raw = server.Browser())
+        {
+            raw.DefaultRequestHeaders.Add("X-SigMgr-Csrf", "1");
+            string agentId = new string('d', 32);
+            HttpResponseMessage first = await raw.PostAsJsonAsync("/api/agent/enroll", new { agentId, machine = "PC-1", user = "alice", key });
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            string secret = JsonNode.Parse(await first.Content.ReadAsStringAsync())!["secret"]!.GetValue<string>();
+
+            // Même identifiant, bonne clé, sans le secret actuel ou avec un faux : refus, le poste en place garde son secret.
+            HttpResponseMessage noSecret = await raw.PostAsJsonAsync("/api/agent/enroll", new { agentId, machine = "PIRATE", user = "x", key });
+            Assert.Equal(HttpStatusCode.Conflict, noSecret.StatusCode);
+            HttpResponseMessage wrongSecret = await raw.PostAsJsonAsync("/api/agent/enroll", new { agentId, machine = "PIRATE", user = "x", key, previousSecret = "faux-secret" });
+            Assert.Equal(HttpStatusCode.Conflict, wrongSecret.StatusCode);
+            using (var check = new HttpRequestMessage(HttpMethod.Get, "/api/agent/bootstrap"))
+            {
+                check.Headers.Add("Authorization", "Bearer " + agentId + "." + secret);
+                Assert.Equal(HttpStatusCode.OK, (await raw.SendAsync(check)).StatusCode);
+            }
+
+            // Réinstallation légitime (secret actuel présenté) : acceptée, même secret (pas de rotation).
+            HttpResponseMessage again = await raw.PostAsJsonAsync("/api/agent/enroll", new { agentId, machine = "PC-1", user = "alice", key, previousSecret = secret });
+            Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+            Assert.Equal(secret, JsonNode.Parse(await again.Content.ReadAsStringAsync())!["secret"]!.GetValue<string>());
+
+            // Poste retiré par un administrateur : l'enrôlement redevient libre.
+            Assert.Equal(HttpStatusCode.OK, (await admin.DeleteAsync("/api/agents/" + agentId)).StatusCode);
+            HttpResponseMessage fresh = await raw.PostAsJsonAsync("/api/agent/enroll", new { agentId, machine = "PC-1", user = "alice", key });
+            Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
+            Assert.NotEqual(secret, JsonNode.Parse(await fresh.Content.ReadAsStringAsync())!["secret"]!.GetValue<string>());
+
+            JsonNode journal = JsonNode.Parse(await admin.GetStringAsync("/api/security/journal"))!;
+            Assert.Contains(journal.AsArray(), e => e!["kind"]!.GetValue<string>() == "enrolement-refuse"
+                && e["detail"]?.GetValue<string>()?.Contains("déjà enrôlé", StringComparison.Ordinal) == true);
+        }
+    }
+
+    [Fact]
+    public async Task Agent_reinstalle_garde_son_secret_et_signale_un_conflit()
+    {
+        (ServerModeFixture server, HttpClient admin, string key) = await Start();
+        await using (server)
+        using (admin)
+        {
+            string state = StateDirectory();
+            new AgentCredentials { EnrollmentKey = key }.Save(state);
+            using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, null))
+            {
+                Assert.Equal(EnrollmentOutcome.Enrolled, http.Enroll());
+            }
+
+            string secret = AgentCredentials.Load(state).Secret!;
+
+            // Réinstallation (script d'ouverture de session) : clé en attente, secret actuel conservé et présenté.
+            new AgentCredentials { EnrollmentKey = key, Secret = secret }.Save(state);
+            using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, null))
+            {
+                Assert.Equal(EnrollmentOutcome.Enrolled, http.Enroll());
+            }
+
+            Assert.Equal(secret, AgentCredentials.Load(state).Secret);
+
+            // Secret perdu mais identifiant gardé : conflit signalé une seule fois par session, la clé reste en attente.
+            new AgentCredentials { EnrollmentKey = key }.Save(state);
+            var log = new List<string>();
+            using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, log.Add))
+            {
+                Assert.Equal(EnrollmentOutcome.AlreadyEnrolled, http.Enroll());
+                Assert.Equal(EnrollmentOutcome.AlreadyEnrolled, http.Enroll());
+                var runner = new AgentRunner(new FakeOutlook(), http, state, log.Add);
+                Assert.False(runner.RunCycle().ConsoleReached);
+            }
+
+            Assert.Contains(log, l => l.Contains("connaît déjà ce poste", StringComparison.Ordinal));
+            Assert.Equal(key, AgentCredentials.Load(state).EnrollmentKey);
+
+            // Retiré dans la console : enregistré à nouveau automatiquement au cycle suivant.
+            Assert.Equal(HttpStatusCode.OK, (await admin.DeleteAsync("/api/agents/" + AgentState.Load(state).AgentId)).StatusCode);
+            using (var http = new HttpAgentServer(server.BaseAddress, TimeSpan.FromSeconds(10), state, server.Pin, null))
+            {
+                Assert.Equal(EnrollmentOutcome.Enrolled, http.Enroll());
+            }
+        }
+    }
+
+    [Fact]
     public void Empreinte_normalisee()
     {
         string hex = string.Concat(Enumerable.Repeat("ab", 32));

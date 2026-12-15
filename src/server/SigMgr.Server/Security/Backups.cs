@@ -139,14 +139,37 @@ public sealed class BackupManager : IDisposable
             }
         }
 
+        return Swap(staging, target, stamp, System.IO.Directory.Move);
+    }
+
+    /// <summary>
+    /// Bascule : les données actuelles sont mises de côté, puis la copie restaurée prend leur place. Si cette seconde étape
+    /// échoue, les données actuelles sont remises en place (la console n'est jamais laissée sans dossier de données) et la
+    /// copie restaurée reste dans <paramref name="staging"/>.
+    /// </summary>
+    internal static string? Swap(string staging, string target, string stamp, Action<string, string> move)
+    {
         string? previous = null;
         if (System.IO.Directory.Exists(target))
         {
             previous = target + "-avant-restauration-" + stamp;
-            System.IO.Directory.Move(target, previous);
+            move(target, previous);
         }
 
-        System.IO.Directory.Move(staging, target);
+        try
+        {
+            move(staging, target);
+        }
+        catch (Exception ex) when (previous is not null && ex is IOException or UnauthorizedAccessException)
+        {
+            if (!System.IO.Directory.Exists(target))
+            {
+                move(previous, target);
+            }
+
+            throw new IOException("Restauration interrompue : les données d'origine ont été remises en place ; la copie restaurée est dans " + staging + ".", ex);
+        }
+
         return previous;
     }
 

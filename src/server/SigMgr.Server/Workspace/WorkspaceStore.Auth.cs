@@ -328,9 +328,15 @@ public sealed partial class WorkspaceStore
 
     public List<AgentCredential> GetAgentCredentials() => Read<List<AgentCredential>>(CredentialsFile) ?? [];
 
-    /// <summary>Enrôle (ou ré-enrôle) un poste : nouveau secret, renvoyé une seule fois ; seule son empreinte est conservée.</summary>
+    /// <summary>
+    /// Enrôle (ou ré-enrôle) un poste : nouveau secret, renvoyé une seule fois ; seule son empreinte est conservée.
+    /// Un poste déjà enrôlé ne l'est à nouveau que s'il présente son secret actuel (réinstallation par le script
+    /// d'ouverture de session) : la clé d'enrôlement seule ne permet pas de prendre la place d'un poste existant.
+    /// Il garde alors ce secret. Après « Retirer le poste » dans la console, l'enrôlement redevient libre.
+    /// </summary>
     /// <exception cref="ArgumentException">Identifiant de poste invalide ou nombre maximal atteint.</exception>
-    public async Task<string> EnrollAgentAsync(string? agentId, string? machine, string? user)
+    /// <exception cref="AgentAlreadyEnrolledException">Poste déjà enrôlé, secret actuel absent ou incorrect.</exception>
+    public async Task<string> EnrollAgentAsync(string? agentId, string? machine, string? user, string? previousSecret = null)
     {
         if (!AgentIdPattern().IsMatch(agentId ?? string.Empty))
         {
@@ -343,6 +349,20 @@ public sealed partial class WorkspaceStore
         try
         {
             List<AgentCredential> credentials = GetAgentCredentials();
+            AgentCredential? existing = credentials.Find(c => c.AgentId == agentId);
+            if (existing is not null && (string.IsNullOrEmpty(previousSecret)
+                || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(existing.SecretHash), Encoding.ASCII.GetBytes(SecretHash(previousSecret)))))
+            {
+                throw new AgentAlreadyEnrolledException();
+            }
+
+            if (existing is not null)
+            {
+                // Réinstallation du même poste avec son secret : il le garde (pas de rotation à chaque ouverture de session,
+                // ce qui laisse valables les sauvegardes de la console déjà faites).
+                return previousSecret!;
+            }
+
             credentials.RemoveAll(c => c.AgentId == agentId);
             if (credentials.Count >= MaxAgents)
             {
@@ -489,4 +509,23 @@ public sealed partial class WorkspaceStore
     }
 
     internal static string Invariant(long value) => value.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>Enrôlement refusé : ce poste est déjà enrôlé et ne présente pas son secret actuel.</summary>
+public sealed class AgentAlreadyEnrolledException : Exception
+{
+    public AgentAlreadyEnrolledException()
+        : base("Ce poste est déjà enregistré dans la console : retirez-le de la liste « Postes » pour l'enregistrer à nouveau.")
+    {
+    }
+
+    public AgentAlreadyEnrolledException(string message)
+        : base(message)
+    {
+    }
+
+    public AgentAlreadyEnrolledException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
 }

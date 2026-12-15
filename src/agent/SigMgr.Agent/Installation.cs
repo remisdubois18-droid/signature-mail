@@ -87,18 +87,25 @@ internal static class Installation
             }
 
             var config = AgentConfig.Load(state);
+            bool sameConsole = string.Equals(config.Console, console, StringComparison.OrdinalIgnoreCase);
             config.Console = console;
             config.CertificatePin = normalizedPin;
             config.Save(state);
             if (enrollmentKey is not null)
             {
-                // Nouvelle installation auprès d'une console partagée : nouvel enrôlement avec la clé donnée.
-                new AgentCredentials { EnrollmentKey = enrollmentKey.Trim() }.Save(state);
+                // Installation auprès d'une console partagée : enrôlement avec la clé donnée. Réinstallation auprès de la
+                // même console (script d'ouverture de session) : le secret actuel est gardé et présenté, sans quoi la console
+                // refuse de réenregistrer un poste qu'elle connaît déjà.
+                string? previousSecret = sameConsole ? AgentCredentials.Load(state).Secret : null;
+                new AgentCredentials { EnrollmentKey = enrollmentKey.Trim(), Secret = previousSecret }.Save(state);
                 using var server = new HttpAgentServer(uri, TimeSpan.FromSeconds(20), state, normalizedPin, log);
                 switch (server.Enroll())
                 {
                     case EnrollmentOutcome.KeyRefused:
                         log("La console refuse cette clé d'enrôlement : copiez à nouveau la commande affichée dans la console (la clé a peut-être été changée).");
+                        return 3;
+                    case EnrollmentOutcome.AlreadyEnrolled:
+                        log(HttpAgentServer.AlreadyEnrolledMessage);
                         return 3;
                     case EnrollmentOutcome.CertificateMismatch:
                         log("Le certificat de la console ne correspond pas à l'empreinte donnée : vérifiez la commande copiée depuis la console. Installation annulée.");

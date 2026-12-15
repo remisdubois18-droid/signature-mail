@@ -444,9 +444,15 @@ public static partial class ServerApp
 
             try
             {
-                string secret = await store.EnrollAgentAsync(request.AgentId, request.Machine, request.User).ConfigureAwait(false);
+                string secret = await store.EnrollAgentAsync(request.AgentId, request.Machine, request.User, request.PreviousSecret).ConfigureAwait(false);
                 store.Audit("poste-enrole", (request.Machine ?? "?") + " / " + (request.User ?? "?"), "poste enrôlé", Address(context));
                 return Results.Ok(new { request.AgentId, Secret = secret });
+            }
+            catch (AgentAlreadyEnrolledException ex)
+            {
+                // Clé correcte mais identifiant déjà enrôlé sans son secret : prise de place refusée, notée au journal.
+                store.Audit("enrolement-refuse", (request.Machine ?? "?") + " / " + (request.User ?? "?"), "poste déjà enrôlé, secret actuel absent ou incorrect", Address(context));
+                return Problem(StatusCodes.Status409Conflict, ex.Message);
             }
             catch (ArgumentException ex)
             {
@@ -495,5 +501,6 @@ public static partial class ServerApp
 
     public sealed record NewPasswordRequest(string? Password);
 
-    public sealed record EnrollRequest(string? AgentId, string? Machine, string? User, string? Key);
+    /// <summary>Demande d'enrôlement ; <c>PreviousSecret</c> : secret actuel du poste lors d'une réinstallation.</summary>
+    public sealed record EnrollRequest(string? AgentId, string? Machine, string? User, string? Key, string? PreviousSecret = null);
 }
